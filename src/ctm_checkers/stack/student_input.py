@@ -34,6 +34,8 @@ TRIG_SPACE = "To apply a trig function to its arguments you must use brackets, n
 COMMA = ("A comma in your expression appears in a strange way.  Commas are used to separate items in lists, sets etc.  "
          "You need to use a decimal point, not a comma, in floating point numbers.")
 FORBIDDEN_VARIABLE = "Forbidden variable or constant: {name}."
+FORBIDDEN_FUNCTION = "Forbidden function: {name}."
+FORBIDDEN_OPERATOR = "Forbidden operator: {name}."
 FORBIDDEN_WORD = "The expression {name} is forbidden."
 VARIABLE_CASE = "Input is case sensitive: {name} is an unknown variable. Did you mean {lower}?"
 FUNCTION_CASE = "Input is case sensitive: {name} is an unknown function. Did you mean {lower}?"
@@ -116,9 +118,11 @@ def _input_form(marked: str) -> str:
     return text.replace(_MARK, "_")
 
 
-def _readable(name: str, keys) -> bool:
+def _readable(name: str, keys, forbidden=frozenset()) -> bool:
     """cassecurity::is_allowed_to_read for a student (no allowed words)."""
     if name in stack_data.UNREADABLE:
+        return False
+    if name in forbidden:
         return False
     if name in stack_data.READABLE:
         return True
@@ -129,8 +133,10 @@ def _readable(name: str, keys) -> bool:
     return name[-1:].isdigit()
 
 
-def _callable(name: str, keys) -> bool:
+def _callable(name: str, keys, forbidden=frozenset()) -> bool:
     """cassecurity::is_allowed_to_call for a student (no allowed words)."""
+    if name in forbidden:
+        return False
     if name in stack_data.CALLABLE:
         return True
     if name in keys or name == "In":
@@ -145,12 +151,15 @@ def _case_message(name: str, cases, template):
     return None
 
 
-def identifier_messages(text: str, question_variables, author_names) -> list[str]:
+def identifier_messages(text: str, question_variables, author_names, forbidden=frozenset()) -> list[str]:
     """STACK's errors for the identifiers of an answer (998_security), in its
     order: the functions' (In, case), then the variables' (forbidden,
     three letters or more, case). `question_variables` are STACK's forbidden
     keys; `author_names` (question and feedback variables, S-01) are
-    forbidden."""
+    forbidden. `forbidden` is the set of the input's forbidden words, as
+    forbidden.expand_forbidden_words gives it: a function of that set is
+    "Forbidden function", a variable of it "Forbidden variable or constant"
+    (cassecurity::is_allowed_to_call and is_allowed_to_read)."""
     try:
         tokens = [(m.lastgroup, m.group(m.lastgroup)) for m in _LEX.finditer(text)]
     except (TypeError, ValueError):
@@ -172,14 +181,16 @@ def identifier_messages(text: str, question_variables, author_names) -> list[str
         message = _case_message(name, _FUNCTION_CASES, FUNCTION_CASE)
         if message:
             messages.append(message)
+        elif name in forbidden:
+            messages.append(FORBIDDEN_FUNCTION.format(name=name))
     for name in variables:
         before = len(messages)
         if name in stack_data.GLOBALLY_FORBIDDEN:
             messages.append(FORBIDDEN_WORD.format(name=name))
             continue
-        parts = [name] if _readable(name, keys) else list(dict.fromkeys(name.split("_")))
+        parts = [name] if _readable(name, keys, forbidden) else list(dict.fromkeys(name.split("_")))
         for part in parts:
-            if not (_readable(part, keys) or (part != name and _callable(part, keys))):
+            if not (_readable(part, keys, forbidden) or (part != name and _callable(part, keys, forbidden))):
                 messages.append(_case_message(part, _VARIABLE_CASES, VARIABLE_CASE) or FORBIDDEN_VARIABLE.format(name=part))
             elif len(part) > 1:
                 message = _case_message(part, _VARIABLE_CASES, VARIABLE_CASE)
@@ -189,3 +200,26 @@ def identifier_messages(text: str, question_variables, author_names) -> list[str
             # S-01: the names of question and feedback variables are forbidden.
             messages.append(FORBIDDEN_VARIABLE.format(name=name))
     return messages
+
+
+def operator_messages(tree, forbidden) -> list[str]:
+    """STACK's "Forbidden operator" errors for the operators of a parsed answer
+    that the input forbids (998_security.filter.php, is_allowed_as_operator):
+    each operator once, in the order of the answer."""
+    if not forbidden:
+        return []
+    found = []
+
+    def visit(node):
+        operator = None
+        if node.kind in ("binary", "unary", "logical"):
+            operator = "^" if node.value == "**" else node.value
+        elif node.kind == "equation":
+            operator = "="
+        if operator is not None and operator in forbidden and operator not in found:
+            found.append(operator)
+        for child in node.children:
+            visit(child)
+
+    visit(tree)
+    return [FORBIDDEN_OPERATOR.format(name=operator) for operator in found]

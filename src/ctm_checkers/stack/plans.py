@@ -101,4 +101,8 @@ def validate_plan(question, variant):
         require(all(type(k) is str and type(v) is str for k, v in test['inputs'].items()), where + '/inputs')
         for key, expected in test['expected'].items():
             require(type(key) is str, where + '/expected')
-            fields(expected, {'score': 'number', 'penalty': 'number', 'note': str}, where + '/expected/' + key)
+            # An empty expected score or penalty is None (STACK's null): the penalty is then the question's default.
+            require(isinstance(expected, dict) and type(expected.get('note')) is str, where + '/expected/' + key)
+            for field in ('score', 'penalty'):
+                require(field in expected and (expected[field] is None or number(expected[field])),
+                        where + '/expected/' + key + '/' + field)

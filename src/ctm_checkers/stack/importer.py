@@ -11,6 +11,8 @@ import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from .forbidden import split_items
+
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 TESTS = {"AlgEquiv", "Sets", "SameType", "EqualComAss", "FacForm", "SingleFrac", "LowestTerms",
@@ -18,12 +20,13 @@ TESTS = {"AlgEquiv", "Sets", "SameType", "EqualComAss", "FacForm", "SingleFrac",
 TESTS |= {"PythonChecker"}
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 
-# The question-level options of a STACK question that the engine does not
+# The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
 # sets another value would be graded or displayed as if it had not, so the
 # build stops. An absent option is the default. The second value of the last
 # two options only changes how a question writes products and matrices; the
 # engine writes both its own way, and the example questions use those values.
+# (The native Maxima engine applies every option: STACK_OPTIONS.)
 QUESTION_OPTIONS = {
     "complexno": ("i",),
     "decimals": (".",),
@@ -34,6 +37,24 @@ QUESTION_OPTIONS = {
     "multiplicationsign": ("dot", "none"),
     "matrixparens": ("[", "("),
 }
+# The question options of STACK (stack_options, stack/options.class.php, commit 3338304):
+# the values each accepts, the site default of a STACK without settings first. A value outside
+# the list is an error of STACK itself (its set_option throws). The native engine applies
+# the options before each CAS session as STACK does (get_cas_commands: make_multsgn,
+# make_complexJ, make_arccos, make_logic, texput_decimal, texput_scientificnotation, sqrtdispflag,
+# lmxchar); the question then carries `options`, the values that differ from the default.
+STACK_OPTIONS = {
+    "complexno": ("i", "j", "symi", "symj"),
+    "decimals": (".", ","),
+    "scientificnotation": ("*10", "E"),
+    "inversetrig": ("cos-1", "acos", "arccos", "arsinh"),
+    "logicsymbol": ("lang", "symbol"),
+    "sqrtsign": ("1", "0"),
+    "multiplicationsign": ("dot", "cross", "onum", "none", "space"),
+    "matrixparens": ("[", "(", "", "{", "|"),
+}
+# Input options (the `options` field of an input) that the native engine honours.
+INPUT_OPTIONS = ("hideanswer", "allowempty")
 
 
 def _matrix_config(q, element, where):
@@ -94,6 +115,20 @@ def _boolean(q, element, field, default="0"):
     value = _text(element, field, default).strip()
     _check(q, field, value in {"0", "1"}, "expected 0 or 1")
     return value == "1"
+
+
+def _optional_number(q, element, field):
+    """A number that STACK stores as null when the XML leaves it empty (questiontype.php, save of the
+    expected results), or None."""
+    raw = _text(element, field, "").strip()
+    if raw == "":
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise UnsupportedQuestion(q, field, f"invalid number {raw!r}") from exc
+    _check(q, field, math.isfinite(value), "number must be finite")
+    return value
 
 
 def _number(q, element, field, default="0"):
@@ -171,7 +206,7 @@ def _prt(q, element):
             "feedbackvariables": _rich(element, "feedbackvariables"), "nodes": nodes}
 
 
-def _input(q, element):
+def _input(q, element, native=False):
     name = _text(element, "name").strip()
     where = f"input[{name}]"
     typ = _text(element, "type").strip()
@@ -182,14 +217,24 @@ def _input(q, element):
            f"unsupported multiplication insertion mode {stars!r}; only 0 (explicit *) and 1 (adjacent implied products) are supported")
     _check(q, where + "/strictsyntax", _text(element, "strictsyntax", "1").strip() == "1", "non-strict syntax is unsupported")
     _check(q, where + "/allowwords", not _text(element, "allowwords").strip(), "allowwords is unsupported")
-    _check(q, where + "/syntaxattribute", _text(element, "syntaxattribute", "0").strip() == "0", "syntax attributes are unsupported")
-    _check(q, where + "/options", not _text(element, "options").strip(), "input-specific options are unsupported")
-    forbidwords = [x for x in re.split(r"[,\s]+", _text(element, "forbidwords").strip()) if x]
+    attribute = _text(element, "syntaxattribute", "0").strip()
+    if native:
+        _check(q, where + "/syntaxattribute", attribute in {"0", "1"},
+               f"unsupported syntax attribute {attribute!r}: 0 (the hint fills the box) and 1 (the hint is a placeholder) are supported")
+        flags = _input_options(q, where, _text(element, "options"))
+    else:
+        _check(q, where + "/syntaxattribute", attribute == "0", "syntax attributes are unsupported")
+        _check(q, where + "/options", not _text(element, "options").strip(), "input-specific options are unsupported")
+        flags = {}
+    # STACK reads the forbidden words as comma separated items, whole (stack_cas_security::list_to_map);
+    # expand_forbidden_words turns them into the identifiers they forbid.
+    forbidwords = split_items(_text(element, "forbidwords"))
     box = _text(element, "boxsize", "15").strip()
     _check(q, where + "/boxsize", bool(re.fullmatch(r"\d+", box)) and 1 <= int(box) <= 200,
            "boxsize must be an integer between 1 and 200")
     show = _text(element, "showvalidation", "1").strip()
-    _check(q, where + "/showvalidation", show in {"0", "1", "3"}, f"unsupported validation style {show!r}")
+    _check(q, where + "/showvalidation", show in ({"0", "1", "2", "3"} if native else {"0", "1", "3"}),
+           f"unsupported validation style {show!r}")
     result = {"name": name, "type": typ, "teacher": _text(element, "tans").strip(),
             "boxsize": int(box),
             "strictsyntax": _boolean(q, element, "strictsyntax", "1"),
@@ -198,9 +243,17 @@ def _input(q, element):
             "forbidfloat": _boolean(q, element, "forbidfloat"),
             "requirelowestterms": _boolean(q, element, "requirelowestterms"),
             "checkanswertype": _boolean(q, element, "checkanswertype"),
-            "mustverify": _boolean(q, element, "mustverify"),
+            # An absent mustverify is STACK's default, 1 (questiontype::import_xml_input).
+            "mustverify": _boolean(q, element, "mustverify", "1"),
             "showvalidation": show != "0",
             "syntaxhint": _text(element, "syntaxhint")}
+    # Only values that differ from STACK's defaults are added, so that questions without them keep their model.
+    if native and show in {"2", "3"}:
+        result["validationstyle"] = int(show)
+    if attribute == "1":
+        result["syntaxattribute"] = 1
+    if flags:
+        result["inputoptions"] = flags
     if element.find("matrix") is not None:
         _check(q, where, typ == "matrix", "matrix configuration requires matrix input type")
     if typ == "matrix":
@@ -208,15 +261,45 @@ def _input(q, element):
     return result
 
 
-def _question_options(name, element):
-    """S-07: a question option the engine does not read must be STACK's default
-    (or a value that changes only how the question writes things): the build
-    stops with every option that is not, and the values it supports."""
-    unsupported = []
-    for option, supported in QUESTION_OPTIONS.items():
+def _input_options(q, where, text):
+    """The `options` of an input as STACK reads them (inputbase::internal_construct):
+    comma separated `name` or `name:true|false`, case insensitive. The options the
+    engines honour are INPUT_OPTIONS; any other stops the build."""
+    flags = {}
+    for item in str(text or "").split(","):
+        if not item.strip():
+            continue
+        name, _, argument = item.partition(":")
+        name, argument = name.strip().lower(), argument.strip().lower()
+        _check(q, where + "/options", name in INPUT_OPTIONS,
+               f"input option {name!r} is unsupported (supported: {', '.join(INPUT_OPTIONS)})")
+        _check(q, where + "/options", argument in {"", "true", "false"}, f"input option {name} needs true or false")
+        flags[name] = argument != "false"
+    return flags
+
+
+def _question_options(name, element, native=False):
+    """The question options that the engine does not read must be STACK's default
+    (S-07): the build stops with every option that is not, and the values it
+    supports. With `native`, every value of STACK's (STACK_OPTIONS) is read, and
+    the options that differ from the default are returned as {name: value}; a
+    value that STACK's list does not hold stops the build, as it stops STACK."""
+    chosen, unsupported = {}, []
+    for option, supported in (STACK_OPTIONS if native else QUESTION_OPTIONS).items():
         found = element.find(option)
-        if found is not None and (found.text or "").strip() not in supported:
-            unsupported.append((option, (found.text or "").strip(), supported))
+        if found is None:
+            continue
+        value = (found.text or "").strip()
+        if value not in supported:
+            unsupported.append((option, value, supported))
+        elif value != supported[0]:
+            chosen[option] = value
+    if unsupported and native:
+        raise UnsupportedQuestion(
+            name, "question/" + unsupported[0][0],
+            "invalid question option" + ("s: " if len(unsupported) > 1 else ": ")
+            + "; ".join(f"{option} is {value!r}, STACK accepts " + ", ".join(repr(v) for v in supported)
+                        for option, value, supported in unsupported))
     if unsupported:
         raise UnsupportedQuestion(
             name, "question/" + unsupported[0][0],
@@ -224,14 +307,15 @@ def _question_options(name, element):
             + "; ".join(f"{option} is {value!r}, the engine supports " + " and ".join(repr(v) for v in supported)
                         for option, value, supported in unsupported)
             + ". The engine does not read these options, so the question would be graded as if they were not set")
+    return chosen
 
 
-def _question(element):
+def _question(element, native=False):
     name = _text(element, "name/text", "(unnamed)").strip()
     if element.get("type") != "stack":
         raise UnsupportedQuestion(name, "question/@type", f"unsupported question type {element.get('type')!r}")
-    _question_options(name, element)
-    inputs = [_input(name, x) for x in element.findall("input")]
+    options = _question_options(name, element, native)
+    inputs = [_input(name, x, native) for x in element.findall("input")]
     prts = [_prt(name, x) for x in element.findall("prt")]
     _check(name, "inputs", bool(inputs) and len({x["name"] for x in inputs}) == len(inputs), "requires unique inputs")
     _check(name, "prts", len({x["name"] for x in prts}) == len(prts), "requires unique response trees")
@@ -256,10 +340,14 @@ def _question(element):
         qtests.append({"testcase": _text(test, "testcase"),
                        "description": _text(test, "description"),
                        "inputs": {_text(v, "name"): _text(v, "value") for v in test.findall("testinput")},
+                       # STACK (questiontype::import_xml_qtest, questiontestresult): an expected score or
+                       # penalty left empty is null: the penalty then is the question's default penalty,
+                       # -1 for either means "do not compare"; a missing answer note is "1-0-T".
                        "expected": {_text(v, "name"): {
-                           "score": _number(name, v, "expectedscore"),
-                           "penalty": _number(name, v, "expectedpenalty"),
-                           "note": _text(v, "expectedanswernote").strip()}
+                           "score": _optional_number(name, v, "expectedscore"),
+                           "penalty": _optional_number(name, v, "expectedpenalty"),
+                           "note": ("1-0-T" if v.find("expectedanswernote") is None
+                                    else _text(v, "expectedanswernote").strip())}
                            for v in test.findall("expected")}})
     return {"name": name, "questiontext": _rich(element, "questiontext"),
             "generalfeedback": _rich(element, "generalfeedback"),
@@ -267,19 +355,25 @@ def _question(element):
             "questionnote": _rich(element, "questionnote"),
             "variables": _rich(element, "questionvariables"),
             "defaultgrade": _number(name, element, "defaultgrade", "1"),
-            "penalty": _number(name, element, "penalty"),
+            # STACK's default penalty for a question whose XML has none is 0.1 (questiontype::import_from_xml).
+            "penalty": _number(name, element, "penalty", "0.1"),
             "simplify": _boolean(name, element, "questionsimplify", "1"),
             "assumepositive": _boolean(name, element, "assumepositive"),
             "assumereal": _boolean(name, element, "assumereal"),
             "inputs": inputs, "prts": prts, "qtests": qtests,
-            "deployedseeds": [int(s.text) for s in element.findall("deployedseed") if s.text]}
+            "deployedseeds": [int(s.text) for s in element.findall("deployedseed") if s.text],
+            **({"options": options} if options else {})}
 
 
-def import_xml(source: str | Path, *, checker: str | None = None, checker_value=1, tests=None) -> list[dict]:
+def import_xml(source: str | Path, *, checker: str | None = None, checker_value=1, tests=None, native=False) -> list[dict]:
     """Read a STACK Moodle XML path or XML string, omitting category entries.
 
     Description questions are omitted as presentational Moodle content. Every
     other unknown question type raises instead of being silently translated.
+
+    `native` reads what only the native Maxima engine honours: every value of
+    the question options, a syntax hint as placeholder, the validation styles,
+    the input options hideanswer and allowempty.
     """
     if isinstance(source, Path) or (isinstance(source, str) and not source.lstrip().startswith("<")):
         root = ET.parse(source).getroot()
@@ -296,7 +390,7 @@ def import_xml(source: str | Path, *, checker: str | None = None, checker_value=
     for q in root.findall("question"):
         if q.get("type") in {"category", "description"}:
             continue
-        question = _question(q)
+        question = _question(q, native)
         if checker is not None:
             _check(question['name'], 'checker', not any(p['name'] == 'checker' for p in question['prts']),
                    'The checker response-tree name is reserved when a block checker is present')

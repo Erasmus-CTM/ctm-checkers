@@ -142,3 +142,20 @@ class QuestionOptionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeQuestionOptionTests(unittest.TestCase):
+    """The native engine (ctm-stack) reads the question options that the SymPy engine refuses."""
+
+    BASE = QuestionOptionTests.BASE
+
+    def test_native_import_keeps_the_options_that_differ_from_the_defaults(self):
+        xml = self.BASE.replace("<input>", "<complexno>j</complexno><multiplicationsign>cross</multiplicationsign><matrixparens>(</matrixparens><input>", 1)
+        question = import_xml(xml, native=True)[0]
+        self.assertEqual(question["options"], {"complexno": "j", "multiplicationsign": "cross", "matrixparens": "("})
+        self.assertNotIn("options", import_xml(self.BASE, native=True)[0])
+
+    def test_native_import_rejects_a_value_stack_does_not_have(self):
+        xml = self.BASE.replace("<input>", "<complexno>q</complexno><input>", 1)
+        with self.assertRaises(UnsupportedQuestion):
+            import_xml(xml, native=True)

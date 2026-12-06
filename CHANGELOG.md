@@ -6,6 +6,31 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.13.0 (Unreleased)
+
+### Grading changes
+
+- **PHP-1 (STACK PHP parity, batch 1):** the STACK engine follows STACK's PHP
+  (commit 3338304) where it differed silently. Forbidden words are the exact,
+  case sensitive identifiers of `stack_cas_security::list_to_map`: `[[BASIC-ALGEBRA]]`,
+  `[[BASIC-TRIG]]`, `[[BASIC-CALCULUS]]` and `[[BASIC-MATRIX]]` stand for their
+  function lists, `int` also forbids `integrate`, an operator can be
+  forbidden ("Forbidden operator: +.") and a function is named
+  ("Forbidden function: sin."); before, the match was case insensitive and
+  only for words. Question tests compare as `stack_question_test_result`: an
+  empty expected penalty is the question's penalty (default 0.1), -1 for a
+  score or penalty ignores it, scores and penalties are fixed to a continued
+  fraction of accuracy 4 and rounded to 3 places, `[`/`]`/`(`/`)` in the
+  expected note anchor as in `test_answer_note`; a missing expected score is
+  not zero. The importer reads mustverify as 1 and showvalidation as 1 when
+  absent. The importer option `native=True` (used by ctm-stack) reads the
+  question and input options of the native engine; the SymPy engine keeps
+  refusing them. Tests: `tests/stack/test_forbidden.py`, `test_qtest.py`,
+  `test_importer.py`. Golden diff: 56 rows changed, none added or removed:
+  4 forbidden-operator verdicts (bodmas.xml), 1 case-sensitive forbidden word
+  (`input-rules.xml`, `sin(x)` is allowed by the word `SIN` as in STACK) and
+  51 question-test rows.
+
 ## 0.12.0 (Unreleased)
 
 ### Grading changes
