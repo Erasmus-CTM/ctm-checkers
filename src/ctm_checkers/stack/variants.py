@@ -1,7 +1,9 @@
 """SymPy-owned STACK seed records, native authoring only (variants decision 20).
 
-Moodle's deployed seeds are deliberately not imported here. Maxima supplies
-its own generator and runtime provenance when that backend is available.
+Moodle's deployed seeds are deliberately not used here: SymPy's seeds are its
+own. The native Maxima producer (ctm-stack) offers the XML's deployed seeds
+first, then its own sequence, through `stack_randseed(seed)` as upstream STACK
+does; see docs/stack-variants.md.
 """
 from __future__ import annotations
 

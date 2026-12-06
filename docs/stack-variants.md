@@ -7,8 +7,14 @@ snapshot, opaque frozen plan and actual test results. Browser grading imports
 no native authoring code.
 
 `propose` visits increasing positive seeds, deduplicates question notes, and returns tested records with bounded diagnostics. Grading and authored-test failures stop generation with the question and seed (binding variants amendment 21). Literal finite random choices provide a conservative exhaustion bound; dynamic bounds retain the time and attempt limits. Wrong-answer probes retain their actual verdicts and flag accepted answers for review.
-Seeds from Moodle's `deployedseeds` are not imported or approved. Maxima owns
-its generator, reference version and eventual Moodle import contract.
+Seeds from Moodle's `deployedseeds` are not imported or approved by this
+SymPy producer, whose seeds are its own (Python's generator) and do not reproduce
+Moodle's variants. The native Maxima producer (ctm-stack's `NativeBackend.propose`)
+offers the XML's deployed seeds first, in XML order, and then its own sequence
+1, 2, 3, ...; a seed goes through `stack_randseed(seed)`, STACK's own first step,
+and draws the same question variables as a stock Maxima with the unchanged STACK
+library (evidence and limits: the
+[ctm-stack report](https://github.com/Erasmus-CTM/ctm-stack/blob/claude/nice-dirac-uz5r4x/reports/2026-11-sympy-maxima-parity.md#moodles-deployed-seeds)).
 
 Approval hashes include ordered generated CASText values, canonical model
 answers and effective input/PRT grading rules, backend and STACK provenance.
