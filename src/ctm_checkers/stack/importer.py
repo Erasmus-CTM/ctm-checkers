@@ -12,6 +12,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from .forbidden import split_items
+from .qtest import fix_approximate_thirds
 
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
@@ -115,6 +116,10 @@ def _boolean(q, element, field, default="0"):
     value = _text(element, field, default).strip()
     _check(q, field, value in {"0", "1"}, "expected 0 or 1")
     return value == "1"
+
+
+def _approximate_thirds(value):
+    return None if value is None else fix_approximate_thirds(value)
 
 
 def _optional_number(q, element, field):
@@ -345,7 +350,7 @@ def _question(element, native=False):
                        # -1 for either means "do not compare"; a missing answer note is "1-0-T".
                        "expected": {_text(v, "name"): {
                            "score": _optional_number(name, v, "expectedscore"),
-                           "penalty": _optional_number(name, v, "expectedpenalty"),
+                           "penalty": _approximate_thirds(_optional_number(name, v, "expectedpenalty")),
                            "note": ("1-0-T" if v.find("expectedanswernote") is None
                                     else _text(v, "expectedanswernote").strip())}
                            for v in test.findall("expected")}})
@@ -356,7 +361,7 @@ def _question(element, native=False):
             "variables": _rich(element, "questionvariables"),
             "defaultgrade": _number(name, element, "defaultgrade", "1"),
             # STACK's default penalty for a question whose XML has none is 0.1 (questiontype::import_from_xml).
-            "penalty": _number(name, element, "penalty", "0.1"),
+            "penalty": fix_approximate_thirds(_number(name, element, "penalty", "0.1")),
             "simplify": _boolean(name, element, "questionsimplify", "1"),
             "assumepositive": _boolean(name, element, "assumepositive"),
             "assumereal": _boolean(name, element, "assumereal"),

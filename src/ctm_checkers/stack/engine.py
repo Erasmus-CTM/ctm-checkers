@@ -24,7 +24,7 @@ from .logic import validate_logic
 from .rendering import render_castext
 from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, identifier_messages, operator_messages, space_messages, student_text
 from .forbidden import expand_forbidden_words
-from .qtest import answer_note_matches, prt_outcome
+from .qtest import answer_note_matches, empty_test_case, prt_outcome
 
 
 def _assumptions(question):
@@ -189,7 +189,8 @@ def instantiate(question: dict, seed: int = 1) -> dict:
                     precision_guard(inp[field], f"input[{inp['name']}]/{field}")
         for test in question.get("qtests", []):
             for source in test["inputs"].values():
-                precision_guard(source, f"qtest[{test['testcase']}]")
+                if source.strip():   # a blank test input is a blank response
+                    precision_guard(source, f"qtest[{test['testcase']}]")
         for prt in question["prts"]:
             dynamic = {inp["name"] for inp in question["inputs"]}
             for statement in re.split(r"[;\n]+", prt["feedbackvariables"]):
@@ -457,7 +458,7 @@ def _parse_answer(inp, raw, env, question):
             raise InvalidAnswer(" ".join(messages)) from exc
         raise
     # STACK lists the forbidden operators before the functions and variables (998_security.filter.php).
-    messages = operator_messages(tree, forbidden) + identifier_messages(text, set(env), names, forbidden)
+    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden)
     if messages:
         raise InvalidAnswer(" ".join(messages))
     return tree
@@ -791,6 +792,10 @@ def run_question_tests(question: dict, seeds=(1,), variants=None) -> dict:
         for test in question.get("qtests", []):
             raw, displayed = {}, {}
             for key, expression in test["inputs"].items():
+                if not str(expression).strip():
+                    # A test input the teacher left blank is a blank response (compute_response).
+                    raw[key] = displayed[key] = ""
+                    continue
                 try:
                     form = _input_uses_written_form(question, key)
                     raw[key] = _qtest_answer(question, expression, env, preserve_form=form)
@@ -818,8 +823,11 @@ def run_question_tests(question: dict, seeds=(1,), variants=None) -> dict:
                     question["penalty"])
                 checks.append({"prt": name, "passed": ok, "expected": expected,
                                "actual": {"score": observed_score, "penalty": observed_penalty, "note": observed_note}})
+            # STACK: a test whose inputs are all empty and whose expected notes are all NULL does not pass.
+            empty = empty_test_case(raw, question["inputs"], test["expected"])
             results.append({"testcase": test["testcase"], "seed": variant["seed"],
-                            "passed": bool(checks) and all(c["passed"] for c in checks),
+                            "passed": bool(checks) and all(c["passed"] for c in checks) and not empty,
+                            **({"empty": True} if empty else {}),
                             "inputs": raw, "checks": checks, "expected": test["expected"], "actual": actual})
         if question.get('authored_tests'):
             from .authored import run_tests

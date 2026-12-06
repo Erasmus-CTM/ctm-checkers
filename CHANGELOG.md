@@ -15,14 +15,22 @@ diff (docs/goldens.md).
   case sensitive identifiers of `stack_cas_security::list_to_map`: `[[BASIC-ALGEBRA]]`,
   `[[BASIC-TRIG]]`, `[[BASIC-CALCULUS]]` and `[[BASIC-MATRIX]]` stand for their
   function lists, `int` also forbids `integrate`, an operator can be
-  forbidden ("Forbidden operator: +.") and a function is named
+  forbidden ("Forbidden operator: +."; STACK also counts `(` and `)` for a
+  call or a bracketed group, `[` and `]` for a list or an index, `{` and `}`
+  for a set and `,` for a call, list or set of more than one item, lists them
+  before the other operators, and the answer is refused when the input forbids
+  one of them: forbidden words `(, )` refuse `2*(x+1)` and `sin(x)`, not
+  `x^2+3*x`; tested against STACK's own PHP) and a function is named
   ("Forbidden function: sin."); before, the match was case insensitive and
   only for words. Question tests compare as `stack_question_test_result`: an
   empty expected penalty is the question's penalty (default 0.1), -1 for a
   score or penalty ignores it, scores and penalties are fixed to a continued
   fraction of accuracy 4 and rounded to 3 places, `[`/`]`/`(`/`)` in the
   expected note anchor as in `test_answer_note`; a missing expected score is
-  not zero. The importer reads mustverify as 1 and showvalidation as 1 when
+  not zero; a test whose inputs are all empty and whose expected notes are all
+  NULL does not pass (`emptytestcase`); the question penalty and an expected
+  penalty near a third are stored as 0.3333333 and 0.6666667
+  (`fix_approximate_thirds`). The importer reads mustverify as 1 and showvalidation as 1 when
   absent. The importer option `native=True` (used by ctm-stack) reads the
   question and input options of the native engine; the SymPy engine keeps
   refusing them. Tests: `tests/stack/test_forbidden.py`, `test_qtest.py`,

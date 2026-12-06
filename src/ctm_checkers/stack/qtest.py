@@ -56,6 +56,18 @@ def rational_approximation(n: float, accuracy: int):
     return sign * p1, q1
 
 
+def fix_approximate_thirds(fraction):
+    """stack_utils::fix_approximate_thirds: Moodle stores a fraction between 0.33 and 0.34 as
+    0.3333333 and one between 0.66 and 0.67 as 0.6666667, and STACK applies this to the
+    question penalty and the expected penalty of a question test when it saves them."""
+    fraction = float(fraction)
+    if 0.33 <= fraction <= 0.34:
+        return 0.3333333
+    if 0.66 <= fraction <= 0.67:
+        return 0.6666667
+    return fraction
+
+
 def fix_to_continued_fraction(n, accuracy: int = ACCURACY) -> float:
     """stack_utils::fix_to_continued_fraction."""
     numerator, denominator = rational_approximation(float(n), accuracy)
@@ -162,3 +174,13 @@ def prt_outcome(prt_name: str, expected: dict, actual, question_penalty) -> tupl
     if not matches:
         reasons.append("answer note: " + " ".join(messages))
     return not reasons, reasons
+
+
+def empty_test_case(responses: dict, inputs, expected: dict) -> bool:
+    """stack_question_test::process_results: a test whose inputs are all empty and whose expected
+    answer notes are all NULL is an empty test case, which does not pass (the check is on the
+    responses that the test computes, for the inputs the question still has)."""
+    names = {inp["name"] if isinstance(inp, dict) else inp for inp in inputs}
+    if any(str(value if value is not None else "") != "" for key, value in responses.items() if key in names):
+        return False
+    return all((wanted.get("note") if isinstance(wanted, dict) else wanted) == "NULL" for wanted in expected.values())

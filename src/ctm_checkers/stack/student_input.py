@@ -202,24 +202,39 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
     return messages
 
 
-def operator_messages(tree, forbidden) -> list[str]:
+def operator_messages(tree, text, forbidden) -> list[str]:
     """STACK's "Forbidden operator" errors for the operators of a parsed answer
-    that the input forbids (998_security.filter.php, is_allowed_as_operator):
-    each operator once, in the order of the answer."""
+    that the input forbids (998_security.filter.php, is_allowed_as_operator).
+
+    STACK lists first the structural operators that the answer contains: `,` when
+    a call, list or set has more than one item; `(` and `)` for a call or a
+    bracketed group; `[` and `]` for a list or an index; `{` and `}` for a set.
+    The operators of the answer follow, each once, in the order of the answer."""
     if not forbidden:
         return []
     found = []
+    # Every parenthesis of a valid answer opens a call or a bracketed group, which STACK counts alike.
+    commas, parentheses, brackets, braces = False, "(" in text, False, False
 
     def visit(node):
+        nonlocal commas, brackets, braces
         operator = None
         if node.kind in ("binary", "unary", "logical"):
             operator = "^" if node.value == "**" else node.value
         elif node.kind == "equation":
             operator = "="
-        if operator is not None and operator in forbidden and operator not in found:
+        if operator is not None and operator not in found:
             found.append(operator)
+        if node.kind in ("list", "index"):
+            brackets = True
+        if node.kind == "set":
+            braces = True
+        if node.kind in ("call", "list", "set") and len(node.children) > 1:
+            commas = True
         for child in node.children:
             visit(child)
 
     visit(tree)
-    return [FORBIDDEN_OPERATOR.format(name=operator) for operator in found]
+    structural = ([","] if commas else []) + (["(", ")"] if parentheses else []) \
+        + (["[", "]"] if brackets else []) + (["{", "}"] if braces else [])
+    return [FORBIDDEN_OPERATOR.format(name=operator) for operator in structural + found if operator in forbidden]

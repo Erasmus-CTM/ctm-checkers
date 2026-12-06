@@ -8,7 +8,9 @@ list (`[[BASIC-ALGEBRA]]`, `[[BASIC-TRIG]]`, `[[BASIC-CALCULUS]]`,
 identifier also forbids its noun form and its aliases (`int` forbids `integrate`
 and `nounint`; `pi` forbids `%pi`). The set is consulted for function names,
 variable names and operators of the student's answer
-(is_allowed_to_call, is_allowed_to_read, is_allowed_as_operator).
+(is_allowed_to_call, is_allowed_to_read, is_allowed_as_operator). The operators include
+`(` `)`, `[` `]`, `{` `}` and `,`, which student_input.operator_messages and admission.js add for
+the calls, groups, lists, sets and indexes of the answer (998_security.filter.php).
 
 The keyword lists and the alias table are STACK's data, copied here by hand
 (the alias table holds the entries of stack/cas/security-map.json that have

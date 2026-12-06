@@ -93,19 +93,32 @@
       return !(keys.has(name) || name === 'In') && name.length <= 2;
     }
     const noWords = new Set();
-    // cassecurity::is_allowed_as_operator: the operators of the answer that the input forbids,
-    // each once, in the order of the answer (STACK lists them before functions and variables).
-    function operatorMessages(tree, forbiddenWords) {
+    // cassecurity::is_allowed_as_operator, as 998_security.filter.php calls it: the operators of the answer
+    // that the input forbids, each once. STACK lists first the structural ones that the answer contains
+    // (`,` when a call, list or set has more than one item; `(` and `)` for a call or a bracketed group;
+    // `[` `]` for a list or an index; `{` `}` for a set), then the operators in the order of the answer.
+    function operatorMessages(tree, text, forbiddenWords) {
       if (!forbiddenWords.size) return [];
+      // Every parenthesis of a valid answer opens a call or a bracketed group, which STACK counts alike.
+      let commas = false, parentheses = text.includes('('), brackets = false, braces = false;
       const found = [];
       (function visit(n) {
         let operator = null;
         if (['binary', 'unary', 'logical'].includes(n.kind)) operator = n.value === '**' ? '^' : n.value;
         else if (n.kind === 'equation') operator = '=';
-        if (operator !== null && forbiddenWords.has(operator) && !found.includes(operator)) found.push(operator);
+        if (operator !== null && !found.includes(operator)) found.push(operator);
+        if (n.kind === 'list' || n.kind === 'index') brackets = true;
+        if (n.kind === 'set') braces = true;
+        if (['call', 'list', 'set'].includes(n.kind) && n.children.length > 1) commas = true;
         n.children.forEach(visit);
       })(tree);
-      return found.map(operator => 'Forbidden operator: ' + operator + '.');
+      const structural = [];
+      if (commas) structural.push(',');
+      if (parentheses) structural.push('(', ')');
+      if (brackets) structural.push('[', ']');
+      if (braces) structural.push('{', '}');
+      return [...structural, ...found].filter(operator => forbiddenWords.has(operator))
+        .map(operator => 'Forbidden operator: ' + operator + '.');
     }
     function identifierMessages(text, keys, authorNames, forbiddenWords = noWords) {
       // finditer intentionally continues past gaps, as the Python reference
@@ -193,7 +206,7 @@
             take(')'); lhs = node('call', value.toLowerCase(), args);
           } else lhs = node('name', value);
         } else if (value === '+' || value === '-') lhs = node('unary', value, [expression(25, depth + 1)]);
-        else if (value === '(') { lhs = expression(0, depth + 1); take(')'); }
+        else if (value === '(') { lhs = expression(0, depth + 1); take(')') }
         else if (value === '[' || value === '{') {
           const closing = value === '[' ? ']' : '}', items = [];
           if (current() !== closing) do { items.push(expression(0, depth + 1)); if (current() !== ',') break; take(','); } while (true);
@@ -267,7 +280,7 @@
           }
           throw error;
         }
-        const messages = [...operatorMessages(tree, forbiddenSet), ...identifierMessages(normalized, keys, names, forbiddenSet)];
+        const messages = [...operatorMessages(tree, normalized, forbiddenSet), ...identifierMessages(normalized, keys, names, forbiddenSet)];
         if (messages.length) invalid(messages.join(' '));
         return {schema: 1, stackCommit: data.stackCommit, status: 'admitted', normalized, canonical: writtenText(tree), tree, feedback: ''};
       } catch (error) {
