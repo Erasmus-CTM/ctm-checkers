@@ -316,6 +316,11 @@ def test_stack_inputs_are_stack_sympys():
             if relative.as_posix() == 'python-checker.xml':
                 assert here == path.read_bytes().replace(b'"checker": "positive_multiple"', b'"checker": "check"')
                 continue
+            if relative.as_posix() == 'numerical-measurement.xml':
+                # PHP-2: the test input whose written zero matters is `RAW:17.50` (the native engine's
+                # way to send text unchanged; STACK writes a computed test input with stack_dispvalue).
+                assert here == path.read_bytes().replace(b'<value>17.50</value>', b'<value>RAW:17.50</value>')
+                continue
             if relative.as_posix() == 'policy.json':
                 # S-13 (0.6.0) brought three of STACK's fixture rows into the compliance
                 # runner's scope (the inverse trigonometric functions): the pinned scope
