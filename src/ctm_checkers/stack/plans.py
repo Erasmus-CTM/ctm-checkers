@@ -70,6 +70,7 @@ def validate_plan(question, variant):
         fields(prt, {'name': str, 'value': 'number', 'autosimplify': bool,
                      'feedbackvariables': str, 'nodes': list}, where)
         require(bool(prt['nodes']), where + '/nodes')
+        require(type(prt.get('feedbackstyle', 1)) is int and prt.get('feedbackstyle', 1) in {0, 1, 2, 3}, where + '/feedbackstyle')
         for node in prt['nodes']:
             fields(node, {'name': str, 'test': str, 'student': str, 'teacher': str,
                           'options': str, 'quiet': bool, 'true': dict, 'false': dict}, where + '/node')

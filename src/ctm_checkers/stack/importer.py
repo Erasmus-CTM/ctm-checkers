@@ -205,7 +205,8 @@ def _prt(q, element, native=False):
     ids = {n["name"] for n in nodes}
     _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids) and "0" in ids,
            "requires unique node names and root node 0")
-    _check(q, f"prt[{name}]/feedbackstyle", _text(element, "feedbackstyle", "1").strip() == "1",
+    style = _text(element, "feedbackstyle", "1").strip()
+    _check(q, f"prt[{name}]/feedbackstyle", style in {"0", "1", "2", "3"} and (native or style == "1"),
            "unsupported feedback style")
     edges = {}
     for node in nodes:
@@ -228,9 +229,14 @@ def _prt(q, element, native=False):
         done.add(identifier)
     visit("0")
     _check(q, f"prt[{name}]", len(done) == len(nodes), "unreachable node")
-    return {"name": name, "value": _number(q, element, "value", "1"),
-            "autosimplify": _boolean(q, element, "autosimplify", "1"),
-            "feedbackvariables": _rich(element, "feedbackvariables"), "nodes": nodes}
+    prt = {"name": name, "value": _number(q, element, "value", "1"),
+           "autosimplify": _boolean(q, element, "autosimplify", "1"),
+           "feedbackvariables": _rich(element, "feedbackvariables"), "nodes": nodes}
+    if style != "1":
+        # Only the native engine renders the other styles (0 formative, 2 compact, 3 symbolic); the key is absent for the
+        # standard style so that existing question models are unchanged.
+        prt["feedbackstyle"] = int(style)
+    return prt
 
 
 def _input(q, element, native=False):
