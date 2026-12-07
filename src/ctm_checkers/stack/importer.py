@@ -19,6 +19,15 @@ NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 TESTS = {"AlgEquiv", "Sets", "SameType", "EqualComAss", "FacForm", "SingleFrac", "LowestTerms",
          "NumAbsolute", "NumRelative", "NumDecPlaces"}
 TESTS |= {"PythonChecker"}
+# The answer tests of STACK's controller that the native Maxima engine runs (stack/answertest/controller.class.php:38-80;
+# `Validator` has no function in the pinned library; the Units* tests need the units declaration and the units
+# input, which the native engine does not have). Each is a call of the library's AT<name> function from a PRT node
+# (prt.class.php:603-637).
+NATIVE_TESTS = TESTS | {
+    "AlgEquivNouns", "EqualComAssRules", "CasEqual", "SubstEquiv", "SysEquiv", "Expanded", "PartFrac", "CompSquare",
+    "PropLogic", "Equiv", "EquivFirst", "GT", "GTE", "SigFigsStrict", "NumSigFigs", "NumDecPlacesWrong",
+    "Diff", "Int", "Antidiff", "AddConst", "String", "StringSloppy", "Levenshtein", "SRegExp",
+}
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 
 # The question-level options of a STACK question that the SymPy engine does not
@@ -118,6 +127,14 @@ def _boolean(q, element, field, default="0"):
     return value == "1"
 
 
+_PHP_NUMERIC = re.compile(r"^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$")
+
+
+def _php_numeric(text):
+    """PHP's is_numeric() for a decimal string: optional sign, digits with an optional point, an exponent, surrounding blanks."""
+    return bool(_PHP_NUMERIC.match(text))
+
+
 def _approximate_thirds(value):
     return None if value is None else fix_approximate_thirds(value)
 
@@ -146,10 +163,10 @@ def _number(q, element, field, default="0"):
     return value
 
 
-def _node(q, prtname, element):
+def _node(q, prtname, element, native=False):
     where = f"prt[{prtname}]/node[{_text(element, 'name')} ]".replace(" ]", "]")
     test = _text(element, "answertest").strip()
-    _check(q, where + "/answertest", test in TESTS, f"unsupported answer test {test!r}")
+    _check(q, where + "/answertest", test in (NATIVE_TESTS if native else TESTS), f"unsupported answer test {test!r}")
     node = {
         "name": _text(element, "name").strip(),
         "test": test,
@@ -165,7 +182,8 @@ def _node(q, prtname, element):
         nextnode = _text(element, branch + "nextnode", "-1").strip()
         _check(q, where + "/" + branch + "nextnode", re.fullmatch(r"-?\d+", nextnode), "invalid next node")
         penalty = _text(element, branch + "penalty").strip()
-        _check(q, where + "/" + branch + "penalty", not penalty, "branch-specific penalties are unsupported")
+        if not native:
+            _check(q, where + "/" + branch + "penalty", not penalty, "branch-specific penalties are unsupported")
         node[branch] = {
             "mode": mode,
             "score": _number(q, element, branch + "score"),
@@ -173,13 +191,17 @@ def _node(q, prtname, element):
             "note": _text(element, branch + "answernote").strip(),
             "feedback": _rich(element, branch + "feedback"),
         }
+        if penalty:
+            # questiontype.php:448-491: a number goes through fix_approximate_thirds, an empty value is null (the
+            # question's penalty then applies); anything else is a CAS expression (prt.class.php:705-730).
+            node[branch]["penalty"] = (fix_approximate_thirds(float(penalty)) if _php_numeric(penalty) else penalty)
     return node
 
 
-def _prt(q, element):
+def _prt(q, element, native=False):
     name = _text(element, "name").strip()
     _check(q, "prt/name", bool(NAME.fullmatch(name)), f"invalid response tree name {name!r}")
-    nodes = [_node(q, name, n) for n in element.findall("node")]
+    nodes = [_node(q, name, n, native) for n in element.findall("node")]
     ids = {n["name"] for n in nodes}
     _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids) and "0" in ids,
            "requires unique node names and root node 0")
@@ -321,7 +343,7 @@ def _question(element, native=False):
         raise UnsupportedQuestion(name, "question/@type", f"unsupported question type {element.get('type')!r}")
     options = _question_options(name, element, native)
     inputs = [_input(name, x, native) for x in element.findall("input")]
-    prts = [_prt(name, x) for x in element.findall("prt")]
+    prts = [_prt(name, x, native) for x in element.findall("prt")]
     _check(name, "inputs", bool(inputs) and len({x["name"] for x in inputs}) == len(inputs), "requires unique inputs")
     _check(name, "prts", len({x["name"] for x in prts}) == len(prts), "requires unique response trees")
     for prt in prts:
@@ -336,7 +358,8 @@ def _question(element, native=False):
                 _check(name, f"prt[{prt['name']}]/node[{node['name']}]/sans",
                        node["student"] in {inp["name"] for inp in inputs},
                        "PythonChecker requires a direct input name")
-            if node["test"] in {"EqualComAss", "FacForm", "SingleFrac", "LowestTerms"}:
+            # The SymPy engine reads these tests from the input itself; the Maxima engine, like STACK, passes any expression.
+            if not native and node["test"] in {"EqualComAss", "FacForm", "SingleFrac", "LowestTerms"}:
                 _check(name, f"prt[{prt['name']}]/node[{node['name']}]/sans",
                        node["student"] in {inp["name"] for inp in inputs},
                        f"{node['test']} requires a direct input to preserve answer form")
