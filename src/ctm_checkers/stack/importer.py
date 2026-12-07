@@ -20,7 +20,7 @@ TESTS = {"AlgEquiv", "Sets", "SameType", "EqualComAss", "FacForm", "SingleFrac",
          "NumAbsolute", "NumRelative", "NumDecPlaces"}
 TESTS |= {"PythonChecker"}
 # The answer tests of STACK's controller that the native Maxima engine runs (stack/answertest/controller.class.php:38-80;
-# `Validator` has no function in the pinned library; the Units* tests need the units declaration and the units
+# `Validator` applies a function that the teacher names (apply(SO,[SA]), stackmaxima.mac:1810), which the native engine does not accept; the Units* tests need the units declaration and the units
 # input, which the native engine does not have). Each is a call of the library's AT<name> function from a PRT node
 # (prt.class.php:603-637).
 NATIVE_TESTS = TESTS | {
@@ -127,12 +127,12 @@ def _boolean(q, element, field, default="0"):
     return value == "1"
 
 
-_PHP_NUMERIC = re.compile(r"^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$")
+_PHP_NUMERIC = re.compile(r"[ \t\n\r\v\f]*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?[ \t\n\r\v\f]*")
 
 
 def _php_numeric(text):
-    """PHP's is_numeric() for a decimal string: optional sign, digits with an optional point, an exponent, surrounding blanks."""
-    return bool(_PHP_NUMERIC.match(text))
+    """PHP's is_numeric() for a decimal string: optional sign, ASCII digits with an optional point, an exponent, surrounding ASCII blanks (no Unicode digit)."""
+    return bool(_PHP_NUMERIC.fullmatch(text))
 
 
 def _approximate_thirds(value):

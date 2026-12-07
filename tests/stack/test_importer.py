@@ -194,7 +194,7 @@ class NativeAnswerTestAndPenaltyTests(unittest.TestCase):
                 with self.assertRaises(UnsupportedQuestion):
                     import_xml(xml)
         self.assertTrue(TESTS < NATIVE_TESTS)
-        # no native function: the units tests need the units declaration and input, Validator has no function in the library
+        # no native function: the units tests need the units declaration and input, Validator applies a function that the teacher names
         for test in ("Units", "UnitsStrict", "UnitsAbsolute", "Validator", "NoSuchTest"):
             with self.subTest(refused=test), self.assertRaises(UnsupportedQuestion):
                 import_xml(self.xml(**{"<answertest>NumRelative</answertest>": f"<answertest>{test}</answertest>"}), native=True)
@@ -209,6 +209,18 @@ class NativeAnswerTestAndPenaltyTests(unittest.TestCase):
                 with self.assertRaisesRegex(UnsupportedQuestion, "branch-specific penalties are unsupported"):
                     import_xml(xml)
         self.assertNotIn("penalty", import_xml(self.PATH, native=True)[0]["prts"][0]["nodes"][0]["true"])
+
+    def test_a_penalty_is_numeric_as_php_is_numeric_reads_it_ascii_digits_only(self):
+        from ctm_checkers.stack.importer import _php_numeric
+        for text in ("0.25", " .5 ", "1e-1", "+3", "3.", "1\n"):
+            with self.subTest(numeric=text):
+                self.assertTrue(_php_numeric(text))
+        for text in ("\u0663", "\u0663.5", "1\u0663", "1\u00a0", "\uff11", "ans", "", "1e", "0x1"):
+            with self.subTest(expression=text):
+                self.assertFalse(_php_numeric(text))
+        xml = self.xml(**{"<truepenalty/>": "<truepenalty>\u0663</truepenalty>"})
+        # not a number: it stays text, which the native build then reads as a CAS expression and refuses
+        self.assertEqual(import_xml(xml, native=True)[0]["prts"][0]["nodes"][0]["true"]["penalty"], "\u0663")
 
     def test_the_native_importer_passes_any_expression_to_the_answer_form_tests(self):
         path = ROOT / "examples/stack/upstream/algmap-6-1.xml"

@@ -18,7 +18,9 @@ diff (docs/goldens.md).
   `NumSigFigs`, `NumDecPlacesWrong`, `String`, `StringSloppy`, `Levenshtein`, `SRegExp`) and
   keeps a branch-specific penalty (`prt.class.php`: a number as written after
   `fix_approximate_thirds`, any other text as a CAS expression). Without `native=True`
-  both are still refused, so no golden row changes. Test: `tests/stack/test_importer.py`.
+  both are still refused, so no golden row changes. A penalty is a number when PHP's `is_numeric` says so (ASCII
+  digits and blanks only; an Arabic-Indic digit is text, so a CAS expression). `Validator` stays unsupported because it
+  applies a function that the teacher names. Test: `tests/stack/test_importer.py`.
 - **PHP-2 (STACK PHP parity, batch 2), no grading change:** a question-test input
   written `RAW:text` is the student's text unchanged for the native engine (a
   computed test input of STACK goes through `stack_dispvalue`, so `17.50` is
