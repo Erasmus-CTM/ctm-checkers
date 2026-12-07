@@ -22,7 +22,9 @@ from .expressions import (MatrixValue, is_logical, is_collection, validate_colle
 from .collections import normalized_value, type_mismatch
 from .logic import validate_logic
 from .rendering import render_castext
-from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, identifier_messages, space_messages, student_text
+from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, identifier_messages, operator_messages, space_messages, student_text
+from .forbidden import expand_forbidden_words
+from .qtest import answer_note_matches, empty_test_case, prt_outcome
 
 
 def _assumptions(question):
@@ -187,7 +189,8 @@ def instantiate(question: dict, seed: int = 1) -> dict:
                     precision_guard(inp[field], f"input[{inp['name']}]/{field}")
         for test in question.get("qtests", []):
             for source in test["inputs"].values():
-                precision_guard(source, f"qtest[{test['testcase']}]")
+                if source.strip():   # a blank test input is a blank response
+                    precision_guard(source, f"qtest[{test['testcase']}]")
         for prt in question["prts"]:
             dynamic = {inp["name"] for inp in question["inputs"]}
             for statement in re.split(r"[;\n]+", prt["feedbackvariables"]):
@@ -437,6 +440,7 @@ def _parse_answer(inp, raw, env, question):
     computed inputs of question tests are validated by these rules too
     (run_question_tests)."""
     names = _author_names(question, env)
+    forbidden = frozenset(expand_forbidden_words(inp.get("forbidwords", ())))
     insertstars = inp.get("insertstars", 0)
     text = student_text(raw)
     spaces, trig = space_messages(text)
@@ -444,16 +448,17 @@ def _parse_answer(inp, raw, env, question):
         # STACK lists the spaces first, then its errors for the identifiers;
         # a trigonometric function before a space makes that product invalid,
         # and STACK checks no identifier in it (approximated: none).
-        raise InvalidAnswer(" ".join(spaces + ([] if trig else identifier_messages(text, set(env), names))))
+        raise InvalidAnswer(" ".join(spaces + ([] if trig else identifier_messages(text, set(env), names, forbidden))))
     try:
         tree = parse(text, insertstars=insertstars)
     except InvalidAnswer as exc:
         # STACK parses calls of any name; its messages for them (In, case) come first.
-        messages = identifier_messages(text, set(env), names) if str(exc).startswith("Function ") else []
+        messages = identifier_messages(text, set(env), names, forbidden) if str(exc).startswith("Function ") else []
         if messages:
             raise InvalidAnswer(" ".join(messages)) from exc
         raise
-    messages = identifier_messages(text, set(env), names)
+    # STACK lists the forbidden operators before the functions and variables (998_security.filter.php).
+    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden)
     if messages:
         raise InvalidAnswer(" ".join(messages))
     return tree
@@ -465,8 +470,6 @@ def _input_validation(inp, raw, env, assumptions, question=None):
         return {"valid": False, "latex": "", "feedback": "Enter an answer"}, None, None
     try:
         tree = _parse_answer(inp, raw, env, question)
-        if any(n.value.lower() in {w.lower() for w in inp["forbidwords"]} for n in _walk(tree) if n.kind in {"name", "call"}):
-            raise InvalidAnswer("Contains a forbidden word")
         if inp["forbidfloat"] and any(n.kind == "number" and ("." in n.value or "e" in n.value.lower()) for n in _walk(tree)):
             raise InvalidAnswer("Decimal numbers are forbidden")
         if inp["requirelowestterms"]:
@@ -607,35 +610,8 @@ def _author_form(source, env, assumptions):
 
 
 def _answer_note_matches(expected: str, actual: list[str]) -> bool:
-    """STACK questiontestresult::test_answer_note ordered-subsequence rules."""
-    expected = expected.strip()
-    if not expected:
-        return False
-    if expected == "()":
-        return True
-    if not actual:
-        return expected == "NULL"
-    if expected == "NULL":
-        return False
-    start = expected.startswith("[")
-    if expected[:1] in "[(":
-        expected = expected[1:]
-    end = not expected.endswith(")")
-    if expected.endswith(("]", ")")):
-        expected = expected[:-1]
-    wanted = [note.strip() for note in expected.split("|")]
-    if start and wanted[0] != actual[0].strip():
-        return False
-    if end and wanted[-1] != actual[-1].strip():
-        return False
-    position = 0
-    for note in wanted:
-        while position < len(actual) and actual[position].strip() != note:
-            position += 1
-        if position == len(actual):
-            return False
-        position += 1
-    return True
+    """STACK questiontestresult::test_answer_note (qtest.answer_note_matches)."""
+    return answer_note_matches(expected, actual)[0]
 
 
 def validate(question: dict, answers: Mapping[str, str], seed: int = 1, *, variant: dict | None = None) -> dict:
@@ -816,6 +792,10 @@ def run_question_tests(question: dict, seeds=(1,), variants=None) -> dict:
         for test in question.get("qtests", []):
             raw, displayed = {}, {}
             for key, expression in test["inputs"].items():
+                if not str(expression).strip():
+                    # A test input the teacher left blank is a blank response (compute_response).
+                    raw[key] = displayed[key] = ""
+                    continue
                 try:
                     form = _input_uses_written_form(question, key)
                     raw[key] = _qtest_answer(question, expression, env, preserve_form=form)
@@ -831,16 +811,23 @@ def run_question_tests(question: dict, seeds=(1,), variants=None) -> dict:
                 result = actual["prts"].get(name, {})
                 observed_score = result.get("score")
                 observed_note = result.get("note", "")
-                # STACK default penalty is charged on a wrong attempt; this
-                # runner compares only the initial attempt represented by XML.
+                # STACK's penalty of a PRT that is not fully right is the question's default penalty;
+                # this runner compares only the initial attempt represented by XML.
                 observed_penalty = question["penalty"] if observed_score is not None and observed_score < 1 else 0.0
-                ok = (observed_score is not None and abs(observed_score - expected["score"]) < 1e-8
-                      and abs(observed_penalty - expected["penalty"]) < 1e-8
-                      and _answer_note_matches(expected["note"], [n for n in result.get("notes", []) if n]))
+                # The comparison is STACK's (questiontestresult::get_prt_states): scores and penalties are rounded
+                # as it rounds them, an empty expected penalty is the question's default, -1 is "any".
+                ok, reasons = prt_outcome(
+                    name, expected,
+                    None if observed_score is None else {"score": observed_score, "penalty": observed_penalty,
+                                                         "notes": [n for n in result.get("notes", []) if n]},
+                    question["penalty"])
                 checks.append({"prt": name, "passed": ok, "expected": expected,
                                "actual": {"score": observed_score, "penalty": observed_penalty, "note": observed_note}})
+            # STACK: a test whose inputs are all empty and whose expected notes are all NULL does not pass.
+            empty = empty_test_case(raw, question["inputs"], test["expected"])
             results.append({"testcase": test["testcase"], "seed": variant["seed"],
-                            "passed": bool(checks) and all(c["passed"] for c in checks),
+                            "passed": bool(checks) and all(c["passed"] for c in checks) and not empty,
+                            **({"empty": True} if empty else {}),
                             "inputs": raw, "checks": checks, "expected": test["expected"], "actual": actual})
         if question.get('authored_tests'):
             from .authored import run_tests
