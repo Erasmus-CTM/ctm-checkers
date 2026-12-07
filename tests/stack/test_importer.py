@@ -170,3 +170,61 @@ def test_raw_prefix_of_a_question_test_input_is_kept_only_by_the_native_importer
     assert {t["inputs"].get("reported") for t in plain["qtests"]} >= {"17.50"}
     assert not any(v.startswith("RAW:") for t in plain["qtests"] for v in t["inputs"].values())
     assert any(v == "RAW:17.50" for t in native["qtests"] for v in t["inputs"].values())
+
+
+class NativeAnswerTestAndPenaltyTests(unittest.TestCase):
+    """STACK PHP parity, batch 3: the Maxima engine reads every answer test of STACK's controller (except the units tests and
+    Validator) and the penalty of a branch; the SymPy engine still refuses them."""
+
+    PATH = ROOT / "examples/stack/upstream/bodmas.xml"
+
+    def xml(self, **replace):
+        text = self.PATH.read_text()
+        for old, new in replace.items():
+            text = text.replace(old, new, 1)
+        return text
+
+    def test_the_native_importer_reads_the_answer_tests_of_the_controller(self):
+        from ctm_checkers.stack.importer import NATIVE_TESTS, TESTS
+        for test in ("Diff", "Int", "Antidiff", "AddConst", "CasEqual", "NumSigFigs", "GT", "PartFrac", "String", "SRegExp",
+                     "SubstEquiv", "EquivFirst", "Levenshtein", "SysEquiv", "PropLogic", "Expanded", "CompSquare", "EqualComAssRules"):
+            with self.subTest(test=test):
+                xml = self.xml(**{"<answertest>NumRelative</answertest>": f"<answertest>{test}</answertest>"})
+                self.assertEqual(import_xml(xml, native=True)[0]["prts"][0]["nodes"][0]["test"], test)
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(xml)
+        self.assertTrue(TESTS < NATIVE_TESTS)
+        # no native function: the units tests need the units declaration and input, Validator applies a function that the teacher names
+        for test in ("Units", "UnitsStrict", "UnitsAbsolute", "Validator", "NoSuchTest"):
+            with self.subTest(refused=test), self.assertRaises(UnsupportedQuestion):
+                import_xml(self.xml(**{"<answertest>NumRelative</answertest>": f"<answertest>{test}</answertest>"}), native=True)
+
+    def test_a_branch_penalty_is_kept_by_the_native_importer_only(self):
+        for text, expected in (("0.25", 0.25), ("0.34", 0.3333333), (" 0.67 ", 0.6666667), ("1e-1", 0.1), ("ans1/10", "ans1/10")):
+            with self.subTest(text=text):
+                xml = self.xml(**{"<truepenalty/>": f"<truepenalty>{text}</truepenalty>"})
+                node = import_xml(xml, native=True)[0]["prts"][0]["nodes"][0]
+                self.assertEqual(node["true"]["penalty"], expected)
+                self.assertNotIn("penalty", node["false"])
+                with self.assertRaisesRegex(UnsupportedQuestion, "branch-specific penalties are unsupported"):
+                    import_xml(xml)
+        self.assertNotIn("penalty", import_xml(self.PATH, native=True)[0]["prts"][0]["nodes"][0]["true"])
+
+    def test_a_penalty_is_numeric_as_php_is_numeric_reads_it_ascii_digits_only(self):
+        from ctm_checkers.stack.importer import _php_numeric
+        for text in ("0.25", " .5 ", "1e-1", "+3", "3.", "1\n"):
+            with self.subTest(numeric=text):
+                self.assertTrue(_php_numeric(text))
+        for text in ("\u0663", "\u0663.5", "1\u0663", "1\u00a0", "\uff11", "ans", "", "1e", "0x1"):
+            with self.subTest(expression=text):
+                self.assertFalse(_php_numeric(text))
+        xml = self.xml(**{"<truepenalty/>": "<truepenalty>\u0663</truepenalty>"})
+        # not a number: it stays text, which the native build then reads as a CAS expression and refuses
+        self.assertEqual(import_xml(xml, native=True)[0]["prts"][0]["nodes"][0]["true"]["penalty"], "\u0663")
+
+    def test_the_native_importer_passes_any_expression_to_the_answer_form_tests(self):
+        path = ROOT / "examples/stack/upstream/algmap-6-1.xml"
+        xml = path.read_text().replace("<sans>ans</sans>", "<sans>ans+0</sans>")
+        with self.assertRaisesRegex(UnsupportedQuestion, "EqualComAss requires a direct input"):
+            import_xml(xml)
+        self.assertTrue(import_xml(xml, native=True))
