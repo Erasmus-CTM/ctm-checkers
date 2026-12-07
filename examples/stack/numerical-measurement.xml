@@ -217,7 +217,7 @@ ta_area:p*q/2;</text>
       </testinput>
       <testinput>
         <name>reported</name>
-        <value>17.50</value>
+        <value>RAW:17.50</value>
       </testinput>
       <expected>
         <name>prt1</name>
@@ -285,7 +285,7 @@ ta_area:p*q/2;</text>
       </testinput>
       <testinput>
         <name>reported</name>
-        <value>17.50</value>
+        <value>RAW:17.50</value>
       </testinput>
       <expected>
         <name>prt1</name>

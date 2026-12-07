@@ -344,7 +344,7 @@ def _question(element, native=False):
     for test in element.findall("qtest"):
         qtests.append({"testcase": _text(test, "testcase"),
                        "description": _text(test, "description"),
-                       "inputs": {_text(v, "name"): _text(v, "value") for v in test.findall("testinput")},
+                       "inputs": {_text(v, "name"): _test_value(_text(v, "value"), native) for v in test.findall("testinput")},
                        # STACK (questiontype::import_xml_qtest, questiontestresult): an expected score or
                        # penalty left empty is null: the penalty then is the question's default penalty,
                        # -1 for either means "do not compare"; a missing answer note is "1-0-T".
@@ -368,6 +368,12 @@ def _question(element, native=False):
             "inputs": inputs, "prts": prts, "qtests": qtests,
             "deployedseeds": [int(s.text) for s in element.findall("deployedseed") if s.text],
             **({"options": options} if options else {})}
+
+
+def _test_value(value, native):
+    """A test input `RAW:text` is the student's text unchanged (STACK itself would write a computed input with
+    stack_dispvalue, so 17.50 would become 17.5). Only the native engine honours the prefix; the others read the text."""
+    return value if native or not value.startswith("RAW:") else value[4:]
 
 
 def import_xml(source: str | Path, *, checker: str | None = None, checker_value=1, tests=None, native=False) -> list[dict]:
