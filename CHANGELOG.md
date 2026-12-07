@@ -10,6 +10,12 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-2 (STACK PHP parity, batch 2), no grading change:** a question-test input
+  written `RAW:text` is the student's text unchanged for the native engine (a
+  computed test input of STACK goes through `stack_dispvalue`, so `17.50` is
+  written `17.5`); the importer without `native=True` reads the text after the
+  prefix. `examples/stack/numerical-measurement.xml` uses it for its `17.50`
+  input. Test: `tests/stack/test_importer.py`.
 - **PHP-1 (STACK PHP parity, batch 1):** the STACK engine follows STACK's PHP
   (commit 3338304) where it differed silently. Forbidden words are the exact,
   case sensitive identifiers of `stack_cas_security::list_to_map`: `[[BASIC-ALGEBRA]]`,

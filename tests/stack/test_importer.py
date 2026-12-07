@@ -159,3 +159,14 @@ class NativeQuestionOptionTests(unittest.TestCase):
         xml = self.BASE.replace("<input>", "<complexno>q</complexno><input>", 1)
         with self.assertRaises(UnsupportedQuestion):
             import_xml(xml, native=True)
+
+
+def test_raw_prefix_of_a_question_test_input_is_kept_only_by_the_native_importer(tmp_path=None):
+    from pathlib import Path
+    import ctm_checkers.stack.importer as importer
+    xml = Path(__file__).resolve().parents[2] / "examples/stack/numerical-measurement.xml"
+    plain = importer.import_xml(xml)[0]
+    native = importer.import_xml(xml, native=True)[0]
+    assert {t["inputs"].get("reported") for t in plain["qtests"]} >= {"17.50"}
+    assert not any(v.startswith("RAW:") for t in plain["qtests"] for v in t["inputs"].values())
+    assert any(v == "RAW:17.50" for t in native["qtests"] for v in t["inputs"].values())
