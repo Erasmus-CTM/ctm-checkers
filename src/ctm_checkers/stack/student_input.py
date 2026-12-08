@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 
 from .expressions import _AUTHOR_FUNCTIONS, INVERSE_TRIG_SYNONYMS, MAX_CHARS, MAX_TOKENS, InvalidAnswer, LOGIC_OPERATORS, _LEX, parse
-from . import stack_data
+from . import stack_data, stack_protected_data
 
 # STACK's messages (lang/en/qtype_stack.php), as plain text.
 FORBIDDEN_CHAR = "CAS commands may not contain the following characters: {char}."
@@ -219,7 +219,7 @@ def fix_items(items, bits: int):
     """STACK's filters that insert stars (stack/cas/parsingrules 402, 403, 406, 407, 410 and the lexer's own), in its
     order."""
     # STACK replaces the arc names (022) before the filters that split names.
-    known_functions, known_variables = stack_data.PROTECTED_FUNCTIONS | INVERSE_TRIG_SYNONYMS.keys(), stack_data.PROTECTED_VARIABLES
+    known_functions, known_variables = stack_protected_data.PROTECTED_FUNCTIONS | INVERSE_TRIG_SYNONYMS.keys(), stack_protected_data.PROTECTED_VARIABLES
     # The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
     # that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
     for index, item in enumerate(items):
