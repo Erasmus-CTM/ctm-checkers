@@ -250,3 +250,53 @@ class NativeFeedbackStyleTests(unittest.TestCase):
         for style in (4, -1, "x"):
             with self.subTest(refused=style), self.assertRaises(UnsupportedQuestion):
                 import_xml(self.xml(style), native=True)
+
+
+class ChoiceAndOptionTests(unittest.TestCase):
+    XML = (ROOT / "examples/stack/polynomial-expansion.xml").read_text()
+
+    def native(self, **fields):
+        xml = self.XML
+        for tag, value in fields.items():
+            xml = xml.replace(f"<{tag}>", f"<{tag}>{value}", 1) if tag == "options" else xml
+        return xml
+
+    def with_input(self, kind=None, options=None, mode=None):
+        xml = self.XML
+        if kind:
+            xml = xml.replace("<type>algebraic</type>", f"<type>{kind}</type>", 1)
+        if options is not None:
+            xml = xml.replace("<options></options>", f"<options>{options}</options>", 1) if "<options></options>" in xml \
+                else xml.replace("<options/>", f"<options>{options}</options>", 1)
+        if mode is not None:
+            xml = xml.replace("<insertstars>1</insertstars>", f"<insertstars>{mode}</insertstars>")
+        return xml
+
+    def test_choice_inputs_are_native_only(self):
+        for kind in ("dropdown", "checkbox", "radio", "boolean"):
+            with self.subTest(kind=kind):
+                question = import_xml(self.with_input(kind), native=True)[0]
+                self.assertEqual(question["inputs"][0]["type"], kind)
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(self.with_input(kind))
+
+    def test_the_display_of_a_choice_input_and_its_not_answered_choice(self):
+        question = import_xml(self.with_input("radio", "LaTeXdisplay, nonotanswered"), native=True)[0]
+        self.assertEqual(question["inputs"][0]["choice"], {"display": "LaTeXdisplay", "notanswered": False})
+        question = import_xml(self.with_input("dropdown"), native=True)[0]
+        self.assertEqual(question["inputs"][0]["choice"], {"display": "casstring", "notanswered": True})
+
+    def test_stacks_checks_of_the_options_give_its_messages(self):
+        for options, message in (("mindp:3, maxdp:2", "min"), ("mindp:x", "integer"), ("simp:maybe", "boolean"),
+                                 ("mindp:2, minsf:3", "")):
+            with self.subTest(options=options), self.assertRaises(UnsupportedQuestion) as raised:
+                import_xml(self.with_input("numerical", options), native=True)
+            self.assertIn(message, str(raised.exception).lower())
+
+    def test_the_modes_of_insertstars_are_native_only(self):
+        for mode in range(8):
+            with self.subTest(mode=mode):
+                self.assertEqual(import_xml(self.with_input(mode=str(mode)), native=True)[0]["inputs"][0]["insertstars"], mode)
+        for mode in ("8", "bogus"):
+            with self.subTest(mode=mode), self.assertRaises(UnsupportedQuestion):
+                import_xml(self.with_input(mode=mode), native=True)

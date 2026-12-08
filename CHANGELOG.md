@@ -10,6 +10,30 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-5 (STACK PHP parity, batch 5), no golden row changes:**
+  - `import_question(..., native=True)` accepts the input types `dropdown`, `checkbox`, `radio` and `boolean`, and the options
+    of a numerical input that the native engine now applies (`mindp`, `maxdp`, `minsf`, `maxsf`, `intnum`, `floatnum`,
+    `rationalnum`, `realnum`, `novars`, `hideanswer`, `allowempty` and, for the choice inputs, the display option of the
+    teacher's list). STACK's own checks of an option (`validate_extra_options`: an integer where one is wanted, `mindp`
+    not above `maxdp`, `dp` and `sf` together) give its messages. An option that the engine does not apply still stops the
+    build with a message. The model of a choice input carries `choice: {display, notanswered}`.
+  - The nine modes of `insertstars` (0 to 7) follow `stack_input_factory::convert_legacy_insert_stars` and STACK's filters
+    402, 403, 406, 407 and 410 (the stars that STACK inserts), 030 (a trigonometric function before a space), 990, 991 and 999
+    (what a mode lets through) and the security check that skips the products those mark invalid. The admission of the
+    shared JavaScript (`admission.js`) and the Python reference (`student_input.fix_stars`) agree on every vector of
+    `tests/stack/test_shared_admission.py`, which now runs the eight modes. A mode 0 answer that needs a star is refused
+    with STACK's own message ("You seem to be missing * characters. Perhaps you meant to type 2*x."). The data of the
+    protected variables and functions that the filters need is generated from STACK's security map
+    (`tools/stack_native/stack_input_data.py`: `PROTECTED_VARIABLES`, `PROTECTED_FUNCTIONS`). A call of an unknown name
+    of three letters or more is "Forbidden function: name." Limits that the engine's grammar keeps: a call of a function the
+    grammar does not know (`f(x)`) is still refused outside the modes that read it as a product (6 and 7), and a power of
+    a trigonometric function (`cos^2 x`, STACK's filter 025) is not refused by the admission itself.
+  - `student_input.decimal_digits`, `is_integer_answer` and `numerical_messages` are the port of `get_decimal_digits`,
+    `is_int` and the accuracy part of `validation_display`; `tests/stack/data/php-numerical-options.json.gz` records what
+    STACK prints for 2772 answers and option sets (`tests/stack/test_numerical_options.py`).
+  The golden tables reproduce unchanged (`tools/golden.py verify --adapter src`). Tests: `tests/stack/test_importer.py`,
+  `test_shared_admission.py`, `test_numerical_options.py`; the comparison with STACK's PHP over generated answers is in
+  ctm-stack (`tests/native/test_php_parity_inputs.py`).
 - **PHP-4 (STACK PHP parity, batch 4), no grading change:** `import_question(..., native=True)` accepts
   `feedbackstyle` 0 (formative), 2 (compact) and 3 (symbolic) of a response tree and carries it as `feedbackstyle` in
   the prt model; the key is absent for style 1, so no existing model or golden row changes. Without `native=True`

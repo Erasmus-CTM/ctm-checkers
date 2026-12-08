@@ -193,14 +193,14 @@ def check(request):
 def wire_request(question, variant, answers, *, node=None):
     """SymPy adapter: canonical comes from the engine's written AST form."""
     from .engine import _assumptions, _environment, _source
-    from .student_input import student_text
+    from .student_input import fix_stars, student_text
     env = _environment(question, variant)
     assumptions = _assumptions(question)
     # The engine admits text first. Re-print that parsed tree without algebraic
     # simplification: identity factors, decimals and input order remain visible.
     from .expressions import written_text
     inputs = {inp['name']: {'type': inp['type'], 'raw': answers.get(inp['name'], ''),
-              'canonical': written_text(parse(student_text(answers.get(inp['name'], '')), insertstars=inp['insertstars']))}
+              'canonical': written_text(_starred(student_text(answers.get(inp['name'], '')), inp['insertstars'], fix_stars, parse))}
               for inp in question['inputs']}
     return dict(checker=question.get('checker', ''), inputs=inputs,
         teacher={inp['name']: _source(evaluate(inp['teacher'], env, assumptions=assumptions)) for inp in question['inputs']},
@@ -253,3 +253,9 @@ def preflight(question, variants):
                 raise CheckerError('Teacher answers must produce valid grading')
         except (CheckerError, ValueError) as error:
             raise UnsupportedQuestion(question['name'], 'checker/model', str(error)) from error
+
+
+def _starred(text, insertstars, fix_stars, parse):
+    """The answer with the stars of the input's mode, parsed."""
+    fixed = fix_stars(text, insertstars)
+    return parse(fixed.text if fixed is not None else text, insertstars=1, _written=fixed is not None)

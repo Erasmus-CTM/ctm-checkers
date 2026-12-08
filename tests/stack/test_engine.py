@@ -87,7 +87,7 @@ class EngineTests(unittest.TestCase):
         q["inputs"][0]["insertstars"] = 0
         strict = validate(q, {"ans": implied}, variant=variant)
         self.assertEqual(strict["status"], "invalid")
-        self.assertIn("Missing *", strict["inputs"]["ans"]["feedback"])
+        self.assertIn("You seem to be missing * characters. Perhaps you meant to type x**2+8*x+15.", strict["inputs"]["ans"]["feedback"])
         self.assertEqual(grade(q, {"ans": implied}, variant=variant)["status"], "invalid")
         self.assertEqual(grade(q, {"ans": "x**2+8*x+15"}, variant=variant)["score"], 1)
 

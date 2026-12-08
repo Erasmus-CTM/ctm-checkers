@@ -318,12 +318,15 @@ def _tokens(source: str, *, written: bool = False) -> list[tuple[str, str, int, 
 
 
 class _Parser:
-    def __init__(self, source: str, insertstars: int = 0, *, written: bool = False):
+    def __init__(self, source: str, insertstars: int = 0, *, written: bool = False, report=None):
         if insertstars not in (0, 1):
             raise Unsupported(f"Unsupported insertstars mode {insertstars!r}")
         self.tokens = _tokens(source, written=written)
         self.pos = 0
         self.insertstars = insertstars
+        # `report` (student_input.fix_stars): the offsets of the products STACK tags invalid, and the token ranges
+        # of the ones the parse finds; STACK's parser nests a product on the right, which the report needs.
+        self.report = report
 
     @property
     def current(self):
@@ -337,6 +340,7 @@ class _Parser:
     def expression(self, minimum: int = 0, depth: int = 0) -> Node:
         if depth > MAX_DEPTH:
             raise InvalidAnswer("Expression nested too deeply")
+        begin = self.pos
         kind, val = self.tokens[self.pos][:2]
         self.pos += 1
         if val in {"not", "nounnot"}:
@@ -405,7 +409,10 @@ class _Parser:
                 raise InvalidAnswer("Missing * for multiplication (this input requires an explicit *)")
             if not implied:
                 self.pos += 1
-            rhs = self.expression(bp if op in ("^", "**") else bp + 1, depth + 1)
+            operator = self.pos - 1
+            rhs = self.expression(bp if op in ("^", "**") or (self.report is not None and bp == 20) else bp + 1, depth + 1)
+            if self.report is not None and not implied and self.tokens[operator][2] in self.report["invalid"]:
+                self.report["ranges"].append((begin, self.pos))
             if not implied and op in LOGIC_OPERATORS:
                 lhs = Node("logical", LOGIC_OPERATORS[op], (lhs, rhs))
             elif not implied and op == "=":
@@ -423,8 +430,8 @@ UNENCAPSULATED_COMMA = ("A comma in your expression appears in a strange way.  C
                         "You need to use a decimal point, not a comma, in floating point numbers.")
 
 
-def parse(text: str, *, insertstars: int = 0, _written: bool = False) -> Node:
-    parser = _Parser(text, insertstars, written=_written)
+def parse(text: str, *, insertstars: int = 0, _written: bool = False, report=None) -> Node:
+    parser = _Parser(text, insertstars, written=_written, report=report)
     node = parser.expression()
     if parser.tokens[parser.pos][0] != "end":
         if parser.tokens[parser.pos][1] == ",":

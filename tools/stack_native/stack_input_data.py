@@ -66,6 +66,10 @@ def generate(source):
     # get_case_variants: the identifiers of a kind, in the map's order (their spellings by lower case).
     variables = [k for k, v in security.items() if 'variable' in v or 'constant' in v]
     functions = [k for k, v in security.items() if 'function' in v]
+    # get_protected_identifiers: the identifiers with the feature at any level but "f" (the filters that split names).
+    protected_variables = sorted(k for k, v in security.items()
+                                 if v.get('variable', 'f') != 'f' or v.get('constant', 'f') != 'f')
+    protected_functions = sorted(k for k, v in security.items() if v.get('function', 'f') != 'f')
     replacements = list(symbols.items()) + list(letters.items())
     commit = commit_of(source)
     parts = [
@@ -110,6 +114,10 @@ def generate(source):
         '# The variables and constants, and the functions, in the map\'s order (get_case_variants).',
         f'VARIABLES = {literal(variables)}',
         f'FUNCTIONS = {literal(functions)}',
+        '',
+        '# The variables, constants and functions the filters that insert stars do not split (get_protected_identifiers).',
+        f'PROTECTED_VARIABLES = frozenset({literal(protected_variables)})',
+        f'PROTECTED_FUNCTIONS = frozenset({literal(protected_functions)})',
         '',
         '# Characters STACK replaces in an answer before it parses it, in its order (symbols, then letters).',
         f'REPLACEMENTS = {literal(replacements)}',
