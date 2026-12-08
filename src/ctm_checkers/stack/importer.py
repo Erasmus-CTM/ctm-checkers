@@ -347,12 +347,14 @@ def _input_options(q, where, typ, text):
                 given.append(name)
                 continue
             if typ in {"dropdown", "checkbox", "radio"}:
-                if name in CHOICE_DISPLAY:
-                    choice["display"] = CHOICE_DISPLAY[name]
-                elif name == "nonotanswered":
+                # The display words are matched on the whole option (a switch on the lower-cased text): `latex:x` is no option.
+                word = item.strip().lower()
+                if word in CHOICE_DISPLAY:
+                    choice["display"] = CHOICE_DISPLAY[word]
+                elif word == "nonotanswered":
                     choice["nonotanswered"] = True
                 else:
-                    errors.append(f"This input does not support the option '{name}'.")
+                    errors.append(f"This input does not support the option '{word}'.")
                 continue
             if name not in kinds:
                 errors.append(f"This input does not support the option '{name}'.")

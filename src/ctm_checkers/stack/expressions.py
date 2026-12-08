@@ -44,7 +44,7 @@ MAX_COLLECTION_NODES = 128
 MAX_MATRIX_ROWS = 16
 MAX_MATRIX_COLS = 16
 MAX_MATRIX_ENTRIES = 64
-_LEX = re.compile(r"\s*(?:(?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<name>%?[A-Za-z_][A-Za-z_0-9]*)|(?P<op>\*\*|\+\-|[=+*/^(),{}\[\]-]))", re.ASCII)
+_LEX = re.compile(r"\s*(?:(?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<name>[%_A-Za-z][%_A-Za-z0-9]*)|(?P<op>\*\*|\+\-|[=+*/^(),{}\[\]-]))", re.ASCII)
 # STACK's constants (stackmaxima.mac:45-50: e, pi, Pi, PI, i) and Maxima's own
 # %e, %pi, %i. E and I are variables, as in STACK (S-02): a physics answer
 # I^2*R is a current, and E an energy, not Euler's number.

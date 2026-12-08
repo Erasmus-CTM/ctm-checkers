@@ -87,7 +87,8 @@ def vectors():
                   '(' * 40 + 'x' + ')' * 40, '(' * 41 + 'x' + ')' * 41,
                   'not ' * 42 + 'x'])
     rng = random.Random(20261027)
-    atoms = ['x', 'a', '1', '2.00', 'pi', 'sin(x)', '[1,2]', '{1,2}', 'true']
+    atoms = ['x', 'a', '1', '2.00', 'pi', 'sin(x)', '[1,2]', '{1,2}', 'true', '[1]', '{1}', '%e', '%pi', '%pix', 'x %e']
+    texts.update(['[1]x', '{1}x', '[1,2]x', 'x %e', '2 %pi', '%pix', '[1] x', '{a} {b}', '10[1]', 'x{1}', '{1} (x)', 'x%pi'])
     def expression(depth):
         if depth == 0 or rng.random() < .35:
             return rng.choice(atoms)

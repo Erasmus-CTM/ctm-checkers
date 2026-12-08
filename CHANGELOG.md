@@ -28,6 +28,14 @@ diff (docs/goldens.md).
     of three letters or more is "Forbidden function: name." Limits that the engine's grammar keeps: a call of a function the
     grammar does not know (`f(x)`) is still refused outside the modes that read it as a product (6 and 7), and a power of
     a trigonometric function (`cos^2 x`, STACK's filter 025) is not refused by the admission itself.
+  - Review fixes: the identifiers that the star filters do not split are generated into `stack_protected_data.py` (`stack_data.py`
+    is unchanged, as the audit of the 4.14 migration requires). Identifiers are read as STACK's lexer reads them
+    (`[%_A-Za-z][%_A-Za-z0-9]*`, so `x%pi` is one name and `%pix` is `%pi*x` in the modes that split names); a list, a set or a
+    closing bracket followed by a name, a number or `{` is a product (`[1]x`, `{1}x`), a number before `[` too, and a space
+    after `]` or `}` before a name makes a fixed space, but a list or set followed by `(` is kept as written. A choice word
+    with an argument (`latex:x`) is no option, as STACK switches on the whole option text. The Python
+    `numerical_messages`, `decimal_digits` and `is_integer_answer` are used by no engine (the browser engine has its own); they are the
+    reference for the comparison with PHP.
   - `student_input.decimal_digits`, `is_integer_answer` and `numerical_messages` are the port of `get_decimal_digits`,
     `is_int` and the accuracy part of `validation_display`; `tests/stack/data/php-numerical-options.json.gz` records what
     STACK prints for 2772 answers and option sets (`tests/stack/test_numerical_options.py`).

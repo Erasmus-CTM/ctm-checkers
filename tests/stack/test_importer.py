@@ -280,6 +280,13 @@ class ChoiceAndOptionTests(unittest.TestCase):
                 with self.assertRaises(UnsupportedQuestion):
                     import_xml(self.with_input(kind))
 
+    def test_a_choice_word_with_an_argument_is_no_option(self):
+        # STACK switches on the whole option text: `latex:foo` is not LaTeX.
+        for word in ("latex:foo", "nonotanswered:1", "LaTeX:"):
+            with self.subTest(word=word):
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(self.with_input("radio", word), native=True)
+
     def test_the_display_of_a_choice_input_and_its_not_answered_choice(self):
         question = import_xml(self.with_input("radio", "LaTeXdisplay, nonotanswered"), native=True)[0]
         self.assertEqual(question["inputs"][0]["choice"], {"display": "LaTeXdisplay", "notanswered": False})

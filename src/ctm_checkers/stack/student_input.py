@@ -53,7 +53,8 @@ _SAFE_SPACES = [(" or ", "STACKOR"), (" and ", "STACKAND"), ("not ", "STACKNOT")
                 (" implies ", "STACKIMPLIES"), (" nounor ", "STACKNOUNOR"), (" nounand ", "STACKNOUNAND"),
                 (" else if ", "%%STACKELSEIF%%"), (" if ", "%%STACKIF%%"), (":if ", ":%%STACKIF%%"),
                 (" then ", "%%STACKTHEN%%"), (" else ", "%%STACKELSE%%")]
-_FIXED_SPACE = re.compile(r"([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(]+)", re.ASCII)
+_FIXED_SPACE = re.compile(r"([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(%{]+)", re.ASCII)
+_FIXED_SPACE_AFTER_BRACKET = re.compile(r"([\]}])[ ]([A-Za-z0-9_%{]+)", re.ASCII)
 _MARK = "@@Is@@"
 
 
@@ -93,9 +94,11 @@ def mark_spaces(text: str):
     for key, placeholder in _SAFE_SPACES:
         marked = marked.replace(key, placeholder)
     fixed = False
-    while _FIXED_SPACE.search(marked):
-        fixed = True
-        marked = _FIXED_SPACE.sub(r"\1" + _MARK + r"\2", marked)
+    # A list or a set followed by a bracket is a call of it (STACK keeps {1} (x) as it is): no fixed space there.
+    for pattern in (_FIXED_SPACE, _FIXED_SPACE_AFTER_BRACKET):
+        while pattern.search(marked):
+            fixed = True
+            marked = pattern.sub(r"\1" + _MARK + r"\2", marked)
     for key, placeholder in _SAFE_SPACES:
         marked = marked.replace(placeholder, key)
     return marked if fixed else None
@@ -127,7 +130,7 @@ def _input_form(marked: str) -> str:
 # 1 stars, 2 spaces, 4 single-letter variables, 16 unknown functions. Mode 0 allows neither stars nor spaces.
 MODE_BITS = (0, 1, 1 | 4, 2, 1 | 2, 1 | 4 | 2, 1 | 2 | 16, 1 | 2 | 16 | 4)
 MISSING_STARS = "You seem to be missing * characters. Perhaps you meant to type {cmd}."
-_ITEM = re.compile(r"([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|(%?[A-Za-z_][A-Za-z_0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))")
+_ITEM = re.compile(r"([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))")
 _OPEN, _CLOSE = ("(", "[", "{"), (")", "]", "}")
 
 
@@ -238,8 +241,9 @@ def fix_items(items, bits: int):
             items[j].frozen = True
     for index in range(1, len(items)):
         a, b = items[index - 1], items[index]
-        if (b.star is None and b.pre == "" and b.v not in LOGIC_OPERATORS and (a.k == "number" or a.v == ")")
-                and (b.k == "name" or b.v == "(" or (a.v == ")" and b.k == "number"))):
+        if (b.star is None and b.pre == "" and b.v not in LOGIC_OPERATORS and (a.k == "number" or a.v in (")", "]", "}") or (a.k == "name" and not _is_word(a.v) and b.v == "{"))
+                and not (a.v in ("]", "}") and b.v == "(")
+                and (b.k == "name" or b.v in ("(", "{") or (a.k == "number" and b.v == "[") or (a.v in (")", "]", "}") and b.k == "number"))):
             b.star = "space" if _seen_space(items, index - 1) else "insert"
     # 402: a prefix before the name of a known function (xsin(x)).
     index = 0
@@ -308,7 +312,7 @@ def fix_items(items, bits: int):
         while index < len(items):
             item = items[index]
             if (item.k == "name" and not item.call and not _is_word(item.v) and len(item.v) >= 2
-                    and item.v[0] != "%" and item.v not in known_variables):
+                    and item.v not in known_variables):
                 split = None
                 for l in range(len(item.v) - 1, 0, -1):
                     if item.v[:l] not in known_variables:

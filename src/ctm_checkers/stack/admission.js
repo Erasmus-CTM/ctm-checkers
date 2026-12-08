@@ -58,10 +58,12 @@
       if (!collapsed.includes(' ')) return null;
       let marked = collapsed, fixed = false;
       for (const [key, placeholder] of safeSpaces) marked = replace(marked, key, placeholder);
-      const pattern = /([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(]+)/g;
-      while (pattern.test(marked)) {
-        pattern.lastIndex = 0; fixed = true;
-        marked = marked.replace(pattern, '$1' + mark + '$2');
+      // A list or a set followed by a bracket is a call of it (STACK keeps {1} (x) as it is): no fixed space there.
+      for (const pattern of [/([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(%{]+)/g, /([\]}])[ ]([A-Za-z0-9_%{]+)/g]) {
+        while (pattern.test(marked)) {
+          pattern.lastIndex = 0; fixed = true;
+          marked = marked.replace(pattern, '$1' + mark + '$2');
+        }
       }
       for (const [key, placeholder] of safeSpaces) marked = replace(marked, placeholder, key);
       return fixed ? marked : null;
@@ -91,7 +93,7 @@
     // (null, 'insert': a missing *, 'space': a fixed space, 'func': an unknown function's) and `call` when it is
     // a function's name. Null when the text has a character that the grammar's lexer refuses.
     function starItems(marked) {
-      const pattern = /([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|(%?[A-Za-z_][A-Za-z_0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/y;
+      const pattern = /([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/y;
       const items = [];
       let pos = 0, space = false;
       while (pos < marked.length) {
@@ -147,8 +149,9 @@
       });
       for (let i = 1; i < items.length; i++) {
         const a = items[i - 1], b = items[i];
-        if (b.star === null && b.pre === '' && !logic.has(b.v) && (a.k === 'number' || a.v === ')')
-          && (b.k === 'name' || b.v === '(' || (a.v === ')' && b.k === 'number'))) {
+        if (b.star === null && b.pre === '' && !logic.has(b.v) && (a.k === 'number' || [')', ']', '}'].includes(a.v) || (a.k === 'name' && !isWord(a.v) && b.v === '{'))
+          && !([']', '}'].includes(a.v) && b.v === '(')
+          && (b.k === 'name' || b.v === '(' || b.v === '{' || (a.k === 'number' && b.v === '[') || ([')', ']', '}'].includes(a.v) && b.k === 'number'))) {
           b.star = seenSpace(items, i - 1) ? 'space' : 'insert';
         }
       }
@@ -210,7 +213,7 @@
       // 410: names of several letters are products of single letters and known names.
       if (bits & 4) for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.k !== 'name' || item.call || isWord(item.v) || item.v.length < 2 || item.v[0] === '%' || protectedVariables.has(item.v)) continue;
+        if (item.k !== 'name' || item.call || isWord(item.v) || item.v.length < 2 || protectedVariables.has(item.v)) continue;
         let split = null;
         for (let l = item.v.length - 1; l > 0; l--) {
           if (!protectedVariables.has(item.v.slice(0, l))) continue;
@@ -273,7 +276,7 @@
         ranges: insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []};
     }
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
-    const lex = () => /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|(%?[A-Za-z_][A-Za-z_0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/g;
+    const lex = () => /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/g;
     const tokenKind = m => m[1] !== undefined ? 'number' : m[2] !== undefined ? 'name' : 'op';
     function caseMessage(name, variants, kind) {
       const spellings = variants.get(name.toLowerCase()) || [];
