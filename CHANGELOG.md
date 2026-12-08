@@ -10,6 +10,11 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** the first node of a response tree is the one node that no
+  branch of another node leads to (`questiontype.php:380-402`), not the node named 0: a tree whose nodes are named 1, 2, ...
+  (a library that deleted its first node) imports, and the SymPy engine and the plan check start there. A tree with no such
+  node (a cycle through every node) or with several is still refused, with a message that says which.
+
 - **PHP-5 (STACK PHP parity, batch 5), no golden row changes:**
   - `import_question(..., native=True)` accepts the input types `dropdown`, `checkbox`, `radio` and `boolean`, and the options
     of a numerical input that the native engine now applies (`mindp`, `maxdp`, `minsf`, `maxsf`, `intnum`, `floatnum`,

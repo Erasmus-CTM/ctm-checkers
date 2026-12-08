@@ -5,7 +5,7 @@ an admission rule for learner answers. Unknown fields remain additive.
 """
 import math
 
-from .importer import UnsupportedQuestion
+from .importer import UnsupportedQuestion, prt_root
 
 
 def validate_plan(question, variant):
@@ -79,7 +79,7 @@ def validate_plan(question, variant):
                                       'note': str, 'feedback': str}, where + '/node/' + branch)
                 require(node[branch]['mode'] in {'=', '+', '-'}, where + '/node/' + branch + '/mode')
         ids = {node['name'] for node in prt['nodes']}
-        require(len(ids) == len(prt['nodes']) and '0' in ids, where + '/node/names')
+        require(len(ids) == len(prt['nodes']) and prt_root(prt['nodes']) is not None, where + '/node/names')
         edges = {node['name']: [str(node[b]['next']) for b in ('true', 'false')
                                 if node[b]['next'] != -1] for node in prt['nodes']}
         require(all(dest in ids for targets in edges.values() for dest in targets), where + '/node/next')
@@ -93,7 +93,7 @@ def validate_plan(question, variant):
                 visit(dest)
             active.remove(key)
             done.add(key)
-        visit('0')
+        visit(prt_root(prt['nodes']))
         require(done == ids, where + '/node/unreachable')
     require(len({item['name'] for item in question['prts']}) == len(question['prts']), 'prt/names')
     for index, test in enumerate(question['qtests']):

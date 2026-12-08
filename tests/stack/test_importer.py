@@ -45,6 +45,27 @@ class ImporterTests(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedQuestion, "dangling next node"):
             import_xml(xml)
 
+    def test_first_node_is_the_only_root_whatever_its_name(self):
+        # questiontype.php:380-402: the first node of a tree is the one node that no branch leads to; names need not start at 0.
+        path = ROOT / "examples/stack/upstream/bodmas.xml"
+        xml = path.read_text()
+        self.assertEqual(xml.count("<node>\n        <name>0</name>"), 1, "the fixture has one node named 0")
+        renamed = xml.replace("<node>\n        <name>0</name>", "<node>\n        <name>7</name>")
+        prt = import_xml(renamed)[0]["prts"][0]
+        self.assertEqual([n["name"] for n in prt["nodes"]], ["7"])
+        from ctm_checkers.stack.importer import prt_root
+        self.assertEqual(prt_root(prt["nodes"]), "7")
+        # Two nodes, the second reached from the first: the first is the root even when it is named 3 and the second 1.
+        node = prt["nodes"][0]
+        second = {**node, "name": "1", "true": {**node["true"], "next": -1}, "false": {**node["false"], "next": -1}}
+        first = {**node, "name": "3", "true": {**node["true"], "next": 1}, "false": {**node["false"], "next": -1}}
+        self.assertEqual(prt_root([second, first]), "3")
+        # Two nodes that nothing leads to, or none, is no tree.
+        self.assertIsNone(prt_root([second, {**second, "name": "2"}]))
+        cycle_a = {**node, "name": "0", "true": {**node["true"], "next": 1}, "false": {**node["false"], "next": -1}}
+        cycle_b = {**node, "name": "1", "true": {**node["true"], "next": 0}, "false": {**node["false"], "next": -1}}
+        self.assertIsNone(prt_root([cycle_a, cycle_b]))
+
     def test_categories_and_descriptions_are_not_assessments(self):
         xml = '<quiz><question type="category"><category><text>x</text></category></question>' \
               '<question type="description"><name><text>Intro</text></name></question></quiz>'

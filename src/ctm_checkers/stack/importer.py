@@ -227,13 +227,31 @@ def _node(q, prtname, element, native=False):
     return node
 
 
+def prt_root(nodes):
+    """The first node of a response tree: the one node that no branch of another node leads to.
+
+    questiontype.php:380-402 builds the tree's graph from the node names (+1) and takes its only root as the first node; a
+    tree with no root or several roots is malformed (the import then fails). Node names are non-negative integers and need
+    not start at 0 (the question editor numbers them from 0, but a library may delete the first node).
+    """
+    targets = {str(n[b]["next"]) for n in nodes for b in ("true", "false") if n[b]["next"] != -1}
+    roots = [n["name"] for n in nodes if n["name"] not in targets]
+    return roots[0] if len(roots) == 1 else None
+
+
 def _prt(q, element, native=False):
     name = _text(element, "name").strip()
     _check(q, "prt/name", bool(NAME.fullmatch(name)), f"invalid response tree name {name!r}")
     nodes = [_node(q, name, n, native) for n in element.findall("node")]
     ids = {n["name"] for n in nodes}
-    _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids) and "0" in ids,
-           "requires unique node names and root node 0")
+    _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids), "requires unique node names")
+    root = prt_root(nodes)
+    if root is None:
+        # No node free of incoming branches means a cycle through every node; several mean nodes that nothing leads to.
+        targets = {str(n[b]["next"]) for n in nodes for b in ("true", "false") if n[b]["next"] != -1}
+        _check(q, f"prt[{name}]", any(n["name"] not in targets for n in nodes),
+               "cycle in response tree (no node is free of incoming branches)")
+        _check(q, f"prt[{name}]", False, "requires exactly one root node (a node that no other node leads to)")
     style = _text(element, "feedbackstyle", "1").strip()
     _check(q, f"prt[{name}]/feedbackstyle", style in {"0", "1", "2", "3"} and (native or style == "1"),
            "unsupported feedback style")
@@ -256,7 +274,7 @@ def _prt(q, element, native=False):
             visit(dest)
         active.remove(identifier)
         done.add(identifier)
-    visit("0")
+    visit(root)
     _check(q, f"prt[{name}]", len(done) == len(nodes), "unreachable node")
     prt = {"name": name, "value": _number(q, element, "value", "1"),
            "autosimplify": _boolean(q, element, "autosimplify", "1"),

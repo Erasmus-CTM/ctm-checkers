@@ -14,7 +14,7 @@ import sympy as sp
 from .assessment import answer_test
 from .expressions import (InvalidAnswer, Node, Unsupported, assignment_statements, assignments, canonical_form, evaluate, form_latex, parse,
                           source_text)
-from .importer import UnsupportedQuestion
+from .importer import UnsupportedQuestion, prt_root
 from .messages import feedback_html, message
 from .expressions import (MatrixValue, is_logical, is_collection, validate_collection, collection_items,
                           AUTHOR_COLLECTION_FUNCTIONS, SCALAR_FUNCTIONS, FUNCTION_ALIASES,
@@ -669,7 +669,7 @@ def grade(question: dict, answers: Mapping[str, str], seed: int = 1, *, variant:
             except (InvalidAnswer, Unsupported) as exc:
                 raise UnsupportedQuestion(question["name"], f"prt[{prt['name']}]/feedbackvariables", str(exc)) from exc
         nodes = {n["name"]: n for n in prt["nodes"]}
-        current = "0"
+        current = prt_root(prt["nodes"])
         score, notes, feedback, branches, messages, feedback_parts = 0.0, [], [], [], [], []
         while current != "-1":
             node = nodes[current]
