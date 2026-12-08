@@ -10,6 +10,11 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-4 (STACK PHP parity, batch 4), no grading change:** `import_question(..., native=True)` accepts
+  `feedbackstyle` 0 (formative), 2 (compact) and 3 (symbolic) of a response tree and carries it as `feedbackstyle` in
+  the prt model; the key is absent for style 1, so no existing model or golden row changes. Without `native=True`
+  a style other than 1 is still refused. The native engine renders the symbol of the score for 2 and 3. Test:
+  `tests/stack/test_importer.py`.
 - **PHP-3 (STACK PHP parity, batch 3), no grading change:** `import_question(..., native=True)`
   accepts the answer tests whose result the native engine now computes as STACK's
   `stack_ans_test_controller` does (`Diff`, `Int`, `Antidiff`, `AddConst`, `CasEqual`,

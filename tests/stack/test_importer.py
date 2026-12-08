@@ -228,3 +228,25 @@ class NativeAnswerTestAndPenaltyTests(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedQuestion, "EqualComAss requires a direct input"):
             import_xml(xml)
         self.assertTrue(import_xml(xml, native=True))
+
+
+class NativeFeedbackStyleTests(unittest.TestCase):
+    """STACK PHP parity, batch 4: the native importer reads feedbackstyle 0 to 3 of a response tree."""
+
+    PATH = ROOT / "examples/stack/upstream/bodmas.xml"
+
+    def xml(self, style):
+        text = self.PATH.read_text()
+        self.assertIn("<feedbackstyle>1</feedbackstyle>", text)
+        return text.replace("<feedbackstyle>1</feedbackstyle>", f"<feedbackstyle>{style}</feedbackstyle>")
+
+    def test_styles_are_kept_for_the_native_importer_only(self):
+        self.assertNotIn("feedbackstyle", import_xml(self.xml(1), native=True)[0]["prts"][0])
+        for style in (0, 2, 3):
+            with self.subTest(style=style):
+                self.assertEqual(import_xml(self.xml(style), native=True)[0]["prts"][0]["feedbackstyle"], style)
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(self.xml(style))
+        for style in (4, -1, "x"):
+            with self.subTest(refused=style), self.assertRaises(UnsupportedQuestion):
+                import_xml(self.xml(style), native=True)
