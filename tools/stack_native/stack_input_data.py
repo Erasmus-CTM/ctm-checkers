@@ -26,6 +26,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_data.py'
+PROTECTED_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_protected_data.py'
 
 
 def commit_of(source):
@@ -66,6 +67,10 @@ def generate(source):
     # get_case_variants: the identifiers of a kind, in the map's order (their spellings by lower case).
     variables = [k for k, v in security.items() if 'variable' in v or 'constant' in v]
     functions = [k for k, v in security.items() if 'function' in v]
+    # get_protected_identifiers: the identifiers with the feature at any level but "f" (the filters that split names).
+    protected_variables = sorted(k for k, v in security.items()
+                                 if v.get('variable', 'f') != 'f' or v.get('constant', 'f') != 'f')
+    protected_functions = sorted(k for k, v in security.items() if v.get('function', 'f') != 'f')
     replacements = list(symbols.items()) + list(letters.items())
     commit = commit_of(source)
     parts = [
@@ -115,7 +120,14 @@ def generate(source):
         f'REPLACEMENTS = {literal(replacements)}',
         '',
     ]
-    return '\n'.join(parts)
+    text = '\n'.join(parts)
+    # The audit of the 4.14 migration compares stack_data.py with its earlier text: the identifiers that the star filters do not split are in a module of their own.
+    header = '\n'.join(parts[:parts.index('STACK_COMMIT = ' + repr(commit))]).replace("STACK's data for its input rules (S-13).", "STACK's data for its filters that insert stars (S-13).", 1)
+    protected = '\n'.join([header, f'STACK_COMMIT = {commit!r}', '',
+        '# The variables, constants and functions the filters that insert stars do not split (get_protected_identifiers).',
+        f'PROTECTED_VARIABLES = frozenset({literal(protected_variables)})',
+        f'PROTECTED_FUNCTIONS = frozenset({literal(protected_functions)})', ''])
+    return text, protected
 
 
 def main():
@@ -123,16 +135,17 @@ def main():
     parser.add_argument('--stack-source', type=Path, required=True, help='STACK checkout (native-stack.yml: .stack-upstream-reference)')
     parser.add_argument('--check', action='store_true', help='fail when the committed module differs')
     options = parser.parse_args()
-    text = generate(options.stack_source.resolve())
+    text, protected = generate(options.stack_source.resolve())
     if options.check:
         current = TARGET.read_text(encoding='utf-8')
-        if current != text:
+        if current != text or PROTECTED_TARGET.read_text(encoding='utf-8') != protected:
             print(f'{TARGET.relative_to(ROOT)} is not what STACK at {commit_of(options.stack_source)} gives: '
                   'run python tools/stack_native/stack_input_data.py --stack-source …', file=sys.stderr)
             return 1
         print(f'{TARGET.relative_to(ROOT)} is current.')
         return 0
     TARGET.write_text(text, encoding='utf-8')
+    PROTECTED_TARGET.write_text(protected, encoding='utf-8')
     print(f'Wrote {TARGET.relative_to(ROOT)} ({len(text.encode("utf-8"))} bytes).')
     return 0
 

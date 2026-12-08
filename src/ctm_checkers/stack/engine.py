@@ -22,7 +22,7 @@ from .expressions import (MatrixValue, is_logical, is_collection, validate_colle
 from .collections import normalized_value, type_mismatch
 from .logic import validate_logic
 from .rendering import render_castext
-from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, identifier_messages, operator_messages, space_messages, student_text
+from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, fix_stars, identifier_messages, operator_messages, skipped_tokens, space_messages, student_text
 from .forbidden import expand_forbidden_words
 from .qtest import answer_note_matches, empty_test_case, prt_outcome
 
@@ -443,14 +443,21 @@ def _parse_answer(inp, raw, env, question):
     forbidden = frozenset(expand_forbidden_words(inp.get("forbidwords", ())))
     insertstars = inp.get("insertstars", 0)
     text = student_text(raw)
-    spaces, trig = space_messages(text)
-    if spaces:
-        # STACK lists the spaces first, then its errors for the identifiers;
-        # a trigonometric function before a space makes that product invalid,
-        # and STACK checks no identifier in it (approximated: none).
-        raise InvalidAnswer(" ".join(spaces + ([] if trig else identifier_messages(text, set(env), names, forbidden))))
+    # STACK's filters insert the missing stars and fix the spaces; the mode decides whether they are errors.
+    fixed = fix_stars(text, insertstars)
+    if fixed is not None:
+        text = fixed.text
+        if fixed.errors:
+            # STACK's security check does not look inside the products that it has marked invalid.
+            raise InvalidAnswer(" ".join(fixed.errors + identifier_messages(
+                text, set(env), names, forbidden, set(fixed.trig), skipped_tokens(fixed))))
+    else:
+        spaces, trig = space_messages(text)
+        if spaces:
+            # STACK lists the spaces first, then its errors for the identifiers.
+            raise InvalidAnswer(" ".join(spaces + identifier_messages(text, set(env), names, forbidden, trig)))
     try:
-        tree = parse(text, insertstars=insertstars)
+        tree = parse(text, insertstars=1, _written=fixed is not None)
     except InvalidAnswer as exc:
         # STACK parses calls of any name; its messages for them (In, case) come first.
         messages = identifier_messages(text, set(env), names, forbidden) if str(exc).startswith("Function ") else []

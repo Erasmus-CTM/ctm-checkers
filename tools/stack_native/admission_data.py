@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
-from ctm_checkers.stack import expressions as grammar, stack_data
+from ctm_checkers.stack import expressions as grammar, stack_data, stack_protected_data
 
 TARGET = ROOT / 'src/ctm_checkers/stack/admission-data.json'
 
@@ -20,11 +20,12 @@ def generated():
             'limits': {name: getattr(grammar, name) for name in
                        ('MAX_CHARS', 'MAX_TOKENS', 'MAX_DEPTH', 'MAX_DIGITS')},
             'functions': sorted(grammar._AUTHOR_FUNCTIONS),
+            'arcSynonyms': sorted(grammar.INVERSE_TRIG_SYNONYMS),
             'logic': grammar.LOGIC_OPERATORS,
             'logicPrecedence': grammar.LOGIC_PRECEDENCE}
     for name in ('READABLE', 'UNREADABLE', 'CALLABLE', 'TRIG_FUNCTIONS',
-                 'GLOBALLY_FORBIDDEN', 'VARIABLES', 'FUNCTIONS', 'REPLACEMENTS'):
-        value = getattr(stack_data, name)
+                 'GLOBALLY_FORBIDDEN', 'VARIABLES', 'FUNCTIONS', 'REPLACEMENTS', 'PROTECTED_VARIABLES', 'PROTECTED_FUNCTIONS'):
+        value = getattr(stack_protected_data if name.startswith('PROTECTED') else stack_data, name)
         data[name] = sorted(value) if isinstance(value, frozenset) else value
     return json.dumps(data, ensure_ascii=True, indent=2) + '\n'
 

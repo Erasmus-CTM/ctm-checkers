@@ -78,7 +78,7 @@ def vectors():
     texts.update(['', ' ', 'x\n+1', '\t', '\x1b', '\x00', '\ud800', '🙂', 'x²+y³', '2 x+abc', 'Sin x+abc',
                   'abc+Sin(x)', 'a_b', 'v_0', 'k_1', 'constructor', '__proto__', 'toString',
                   'constructor(x)', 'x;quit()', "'x", '"x"', '\\x', 'x+@', 'x+$', 'x[1]',
-                  'x+(y+z)', 'x*(y*z)', '(x^y)^z', 'x^(y^z)', '-x^2', 'x^-2', '1.00+x+x',
+                  'x+(y+z)', 'x*(y*z)', 'x y', '2 x y', 'sin x', 'xsin(x)', 'a2b3', 'x(x+1)', 'f(x)', 'abc', 'x+ 2t', '2 sin x', 'cos ^2 x', '(x^y)^z', 'x^(y^z)', '-x^2', 'x^-2', '1.00+x+x',
                   'a=b=c', 'x+-1', '2x', '2(x+1)', '(x+1)2', 'not A and B or C',
                   '[1,{2,3},matrix([4])]', 'matrix([1,2],[3,4])',
                   '1' * expressions.MAX_DIGITS, '1' * (expressions.MAX_DIGITS + 1),
@@ -87,7 +87,8 @@ def vectors():
                   '(' * 40 + 'x' + ')' * 40, '(' * 41 + 'x' + ')' * 41,
                   'not ' * 42 + 'x'])
     rng = random.Random(20261027)
-    atoms = ['x', 'a', '1', '2.00', 'pi', 'sin(x)', '[1,2]', '{1,2}', 'true']
+    atoms = ['x', 'a', '1', '2.00', 'pi', 'sin(x)', '[1,2]', '{1,2}', 'true', '[1]', '{1}', '%e', '%pi', '%pix', 'x %e']
+    texts.update(['[1]x', '{1}x', '[1,2]x', 'x %e', '2 %pi', '%pix', '[1] x', '{a} {b}', '10[1]', 'x{1}', '{1} (x)', 'x%pi'])
     def expression(depth):
         if depth == 0 or rng.random() < .35:
             return rng.choice(atoms)
@@ -97,7 +98,7 @@ def vectors():
     texts.update(''.join(rng.choice(alphabet) for _ in range(rng.randrange(1, 35))) for _ in range(500))
     cases = []
     for raw in sorted(texts):
-        for insertstars in (0, 1):
+        for insertstars in range(8):
             options = dict(insertstars=insertstars, questionVariables=['k', 'a_b', 'alpha', 'v_0'],
                            authorNames=['k', 'a_b', 'alpha', 'v_0', 'd', 'ta'])
             cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
@@ -154,7 +155,7 @@ const results = [api, bundled.CTMCheckersStack.admission].map(a => p.cases.map(c
 p.data.READABLE.push('constructor'); p.data.functions.push('constructor');
 if (api.admitExpression('constructor').status !== 'invalid') throw Error('Mutable policy');
 if (!Object.isFrozen(api)) throw Error('Mutable API');
-for (const options of [{insertstars: 2}, {authorNames: '__proto__'}, {questionVariables: [null]}]) {
+for (const options of [{insertstars: 8}, {insertstars: -1}, {insertstars: 1.5}, {authorNames: '__proto__'}, {questionVariables: [null]}]) {
   let rejected = false;
   try { api.admitExpression('x', options); } catch (e) { rejected = e.name === 'TypeError'; }
   if (!rejected) throw Error('Malformed author options accepted');

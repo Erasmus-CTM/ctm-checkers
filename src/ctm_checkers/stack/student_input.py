@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import re
 
-from .expressions import InvalidAnswer, LOGIC_OPERATORS, _LEX
-from . import stack_data
+from .expressions import _AUTHOR_FUNCTIONS, INVERSE_TRIG_SYNONYMS, MAX_CHARS, MAX_TOKENS, InvalidAnswer, LOGIC_OPERATORS, _LEX, parse
+from . import stack_data, stack_protected_data
 
 # STACK's messages (lang/en/qtype_stack.php), as plain text.
 FORBIDDEN_CHAR = "CAS commands may not contain the following characters: {char}."
@@ -53,7 +53,8 @@ _SAFE_SPACES = [(" or ", "STACKOR"), (" and ", "STACKAND"), ("not ", "STACKNOT")
                 (" implies ", "STACKIMPLIES"), (" nounor ", "STACKNOUNOR"), (" nounand ", "STACKNOUNAND"),
                 (" else if ", "%%STACKELSEIF%%"), (" if ", "%%STACKIF%%"), (":if ", ":%%STACKIF%%"),
                 (" then ", "%%STACKTHEN%%"), (" else ", "%%STACKELSE%%")]
-_FIXED_SPACE = re.compile(r"([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(]+)", re.ASCII)
+_FIXED_SPACE = re.compile(r"([A-Za-z0-9_)]+)[ ]([A-Za-z0-9_(%{]+)", re.ASCII)
+_FIXED_SPACE_AFTER_BRACKET = re.compile(r"([\]}])[ ]([A-Za-z0-9_%{]+)", re.ASCII)
 _MARK = "@@Is@@"
 
 
@@ -83,25 +84,32 @@ def student_text(raw: str) -> str:
     return text
 
 
-def space_messages(text: str):
-    """A space between two terms (2 x, sin x, (x+1) (x-1)) is an error, as in
-    STACK (with or without insertstars): STACK shows the answer with an
-    underscore for each such space, and a trigonometric function followed by
-    a space gets its own hint. Returns the messages and the names of those
-    functions."""
-    collapsed = re.sub(r"\s+", " ", text.strip(), flags=re.ASCII)
+def mark_spaces(text: str):
+    """The text with a mark for each space between two terms (STACK's lexer reads such a space as a multiplication that
+    it tags as a fixed space), or None when there is none."""
+    collapsed = re.sub(r"[ \t\n\r\f\v]+", " ", text.strip())
     if " " not in collapsed:
-        return [], set()
+        return None
     marked = collapsed
     for key, placeholder in _SAFE_SPACES:
         marked = marked.replace(key, placeholder)
     fixed = False
-    while _FIXED_SPACE.search(marked):
-        fixed = True
-        marked = _FIXED_SPACE.sub(r"\1" + _MARK + r"\2", marked)
+    # A list or a set followed by a bracket is a call of it (STACK keeps {1} (x) as it is): no fixed space there.
+    for pattern in (_FIXED_SPACE, _FIXED_SPACE_AFTER_BRACKET):
+        while pattern.search(marked):
+            fixed = True
+            marked = pattern.sub(r"\1" + _MARK + r"\2", marked)
     for key, placeholder in _SAFE_SPACES:
         marked = marked.replace(placeholder, key)
-    if not fixed:
+    return marked if fixed else None
+
+
+def space_messages(text: str):
+    """A space between two terms (2 x, sin x, (x+1) (x-1)): STACK shows the answer with an underscore for each such
+    space, and a trigonometric function followed by a space gets its own hint. Returns the messages and the names of
+    those functions. (fix_stars is the rule of the modes of `insertstars`; this is the text without them.)"""
+    marked = mark_spaces(text)
+    if marked is None:
         return [], set()
     messages, trig = [SPACES.format(expr=_input_form(marked))], set()
     for name in re.findall(r"([A-Za-z0-9_%]+)" + re.escape(_MARK), marked):
@@ -114,8 +122,290 @@ def space_messages(text: str):
 def _input_form(marked: str) -> str:
     """The answer as STACK prints it in the spaces message: no spaces around
     operators, an underscore for each space between two terms."""
-    text = re.sub(r"\s*([-+*/^=,()\[\]{}<>])\s*", r"\1", marked)
+    text = re.sub(r"[ \t\n\r\f\v]*([-+*/^=,()\[\]{}<>])[ \t\n\r\f\v]*", r"\1", marked)
     return text.replace(_MARK, "_")
+
+
+# The input's `insertstars` mode as STACK's filters (stack_input_factory::convert_legacy_insert_stars):
+# 1 stars, 2 spaces, 4 single-letter variables, 16 unknown functions. Mode 0 allows neither stars nor spaces.
+MODE_BITS = (0, 1, 1 | 4, 2, 1 | 2, 1 | 4 | 2, 1 | 2 | 16, 1 | 2 | 16 | 4)
+MISSING_STARS = "You seem to be missing * characters. Perhaps you meant to type {cmd}."
+_ITEM = re.compile(r"([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))")
+_OPEN, _CLOSE = ("(", "[", "{"), (")", "]", "}")
+
+
+class _Item:
+    """A token of the answer: `pre` is the whitespace before it, `star` the star that precedes it (None, "insert": a
+    missing *, "space": a fixed space, "func": an unknown function's), `call` is true for a function's name."""
+    __slots__ = ("k", "v", "pre", "star", "call", "frozen", "trig", "made", "group")
+
+    def __init__(self, k, v, pre="", star=None, call=False):
+        self.k, self.v, self.pre, self.star, self.call = k, v, pre, star, call
+        self.frozen = self.trig = self.made = False
+        self.group = None
+
+    def copy(self, **changes):
+        item = _Item(self.k, self.v, self.pre, self.star, self.call)
+        item.frozen, item.trig, item.made, item.group = self.frozen, self.trig, self.made, self.group
+        for name, value in changes.items():
+            setattr(item, name, value)
+        return item
+
+
+def _is_word(value: str) -> bool:
+    return value in LOGIC_OPERATORS or value in ("true", "false")
+
+
+def star_items(marked: str):
+    """The text as items, or None when the grammar's lexer refuses a character of it."""
+    items, pos, space = [], 0, False
+    while pos < len(marked):
+        if not marked[pos:].strip():
+            break
+        match = _ITEM.match(marked, pos)
+        if match is None:
+            return None
+        pos = match.end()
+        if match.group(2) is not None:
+            space = True
+            continue
+        value = match.group(3) or match.group(4) or match.group(5)
+        if value == "+-":
+            return None
+        kind = "number" if match.group(3) is not None else "name" if match.group(4) is not None else "op"
+        items.append(_Item(kind, value, match.group(1), "space" if space else None))
+        space = False
+    for index, item in enumerate(items):
+        item.call = item.k == "name" and index + 1 < len(items) and items[index + 1].v == "(" and items[index + 1].star != "space"
+    return items
+
+
+def _part(value: str, star) -> _Item:
+    return _Item("number" if value.isascii() and value.isdigit() else "name", value, "", star)
+
+
+def _mark_call(items, index, group):
+    """The items of a call, from its name to its closing bracket, belong to the product that STACK builds."""
+    depth = 0
+    for j in range(index, len(items)):
+        if items[j].group is None:
+            items[j].group = group
+        depth += 1 if items[j].v == "(" else -1 if items[j].v == ")" else 0
+        if depth == 0 and j > index:
+            break
+
+
+def _seen_space(items, index: int) -> bool:
+    """STACK's parser calls an inserted star a fixed space when it has seen whitespace since its last reduction: the
+    whitespace before the operand that ends at items[index], or before the opening brackets and prefix operators that
+    lead to it; a closing bracket, an infix operator or an earlier star reduces first."""
+    def leading(k):
+        item = items[k]
+        if item.v in ("(", "[", "{", "not", "nounnot"):
+            return True
+        if item.v not in ("+", "-"):
+            return False
+        return k == 0 or (items[k - 1].k == "op" and items[k - 1].v not in _CLOSE) or (
+            items[k - 1].v in LOGIC_OPERATORS and items[k - 1].k != "number")
+
+    if items[index].v in _CLOSE or items[index].star is not None:
+        return False
+    for k in range(index, -1, -1):
+        if k < index and (not leading(k) or items[k].star is not None):
+            return False
+        if items[k].pre != "":
+            return True
+    return False
+
+
+def fix_items(items, bits: int):
+    """STACK's filters that insert stars (stack/cas/parsingrules 402, 403, 406, 407, 410 and the lexer's own), in its
+    order."""
+    # STACK replaces the arc names (022) before the filters that split names.
+    known_functions, known_variables = stack_protected_data.PROTECTED_FUNCTIONS | INVERSE_TRIG_SYNONYMS.keys(), stack_protected_data.PROTECTED_VARIABLES
+    # The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
+    # that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
+    for index, item in enumerate(items):
+        if not (item.k == "name" and not item.call and item.v in stack_data.TRIG_FUNCTIONS
+                and index + 1 < len(items) and items[index + 1].trig):
+            continue
+        depth = 0
+        for j in range(index, len(items)):
+            v = items[j].v
+            if j > index and depth == 0 and (v in ("+", "-", "=", ",", ")", "]", "}") or v in LOGIC_OPERATORS):
+                break
+            if v in _OPEN:
+                depth += 1
+            elif v in _CLOSE:
+                depth -= 1
+            items[j].frozen = True
+    for index in range(1, len(items)):
+        a, b = items[index - 1], items[index]
+        if (b.star is None and b.pre == "" and b.v not in LOGIC_OPERATORS and (a.k == "number" or a.v in (")", "]", "}") or (a.k == "name" and not _is_word(a.v) and b.v == "{"))
+                and not (a.v in ("]", "}") and b.v == "(")
+                and (b.k == "name" or b.v in ("(", "{") or (a.k == "number" and b.v == "[") or (a.v in (")", "]", "}") and b.k == "number"))):
+            b.star = "space" if _seen_space(items, index - 1) else "insert"
+    # 402: a prefix before the name of a known function (xsin(x)).
+    index = 0
+    while index < len(items):
+        item = items[index]
+        if item.call and len(item.v) > 1 and item.v not in known_functions and not item.frozen:
+            for n in range(len(item.v) - 1, 0, -1):
+                suffix = item.v[-n:]
+                if suffix not in known_functions:
+                    continue
+                group = object()
+                prefix = item.copy(v=item.v[:len(item.v) - n], call=False, group=group)
+                name = _Item("name", suffix, "", "insert", True)
+                name.group, name.made = group, True
+                items[index:index + 1] = [prefix, name]
+                _mark_call(items, index + 1, group)
+                index += 1
+                break
+        index += 1
+    # 403: letters after digits (a2b3 is a2*b3).
+    index = 0
+    while index < len(items):
+        item = items[index]
+        if item.k == "name" and not item.call and not _is_word(item.v) and not item.frozen:
+            splits, alpha, last = [], True, 0
+            for j in range(1, len(item.v)):
+                c = item.v[j]
+                if alpha and "0" <= c <= "9":
+                    alpha = False
+                elif not alpha and c.isascii() and c.isalpha():
+                    alpha = False
+                    splits.append(item.v[last:j])
+                    last = j
+            splits.append(item.v[last:])
+            if len(splits) > 1:
+                group = item.group if item.group is not None else object()
+                pieces = []
+                for n, value in enumerate(splits):
+                    if n:
+                        piece = _part(value, "insert")
+                        piece.group, piece.made = group, True
+                    else:
+                        piece = item.copy(v=value, group=group)
+                    pieces.append(piece)
+                items[index:index + 1] = pieces
+                index += len(splits) - 1
+        index += 1
+    # 406: a name that the answer also uses as a variable is not a function (x(x+1)).
+    used = {item.v for item in items if item.k == "name" and not item.call and not _is_word(item.v)}
+    for index, item in enumerate(items):
+        if item.call and not item.frozen and item.v in used:
+            item.call = False
+            items[index + 1].star, items[index + 1].made = "insert", True
+            if item.group is None:
+                item.group = object()
+            _mark_call(items, index, item.group)
+    # 407: any other function is a product (f(x) is f*(x)).
+    if bits & 16:
+        for index, item in enumerate(items):
+            if item.call and item.v not in known_functions:
+                item.call = False
+                items[index + 1].star = "func"
+    # 410: names of several letters are products of single letters and known names.
+    if bits & 4:
+        index = 0
+        while index < len(items):
+            item = items[index]
+            if (item.k == "name" and not item.call and not _is_word(item.v) and len(item.v) >= 2
+                    and item.v not in known_variables):
+                split = None
+                for l in range(len(item.v) - 1, 0, -1):
+                    if item.v[:l] not in known_variables:
+                        continue
+                    rest = item.v[l:]
+                    split = False if rest[0] == "_" else (item.v[:l], rest)
+                    break
+                if split is None:
+                    split = False if item.v[0] == "_" or item.v[1] == "_" else (item.v[0], item.v[1:])
+                if split:
+                    group = item.group if item.group is not None else object()
+                    second = _part(split[1], "insert")
+                    second.group, second.made = group, True
+                    items[index:index + 1] = [item.copy(v=split[0], group=group), second]
+            index += 1
+    return items
+
+
+def _written(items, space_mark: str, offsets=None) -> str:
+    text = ""
+    for index, item in enumerate(items):
+        if index:
+            text += item.pre
+        if item.star:
+            if offsets is not None and ((not offsets["spaces"] or item.trig) if item.star == "space"
+                                        else item.star == "insert" and not offsets["stars"] and not item.made):
+                offsets["set"].add(len(text))
+            text += space_mark if item.star == "space" else "*"
+        text += item.v
+    return text
+
+
+def _form_of(text: str) -> str:
+    return re.sub(r"[ \t\n\r\f\v]*([-+*/^=,()\[\]{}<>])[ \t\n\r\f\v]*", r"\1", text)
+
+
+class Fixed:
+    """The result of fix_stars: STACK's errors for the stars and spaces its filters insert, the names of the
+    trigonometric functions before a space, the starred text, and the products its security check does not look
+    inside (`invalid`: offsets of their stars, `ranges`: token ranges)."""
+    def __init__(self, errors, trig, text, invalid, ranges):
+        self.errors, self.trig, self.text, self.invalid, self.ranges = errors, trig, text, invalid, ranges
+
+
+def fix_stars(text: str, insertstars: int):
+    """STACK's filters that insert stars and fix spaces, then the mode's verdict on them (S-13). None when the text
+    has a character that the grammar's lexer refuses."""
+    bits = MODE_BITS[insertstars]
+    items = star_items(mark_spaces(text) or text)
+    if items is None:
+        return None
+    # The limits are those of the answer as written; the starred text has up to twice the tokens.
+    if not text.strip() or len(text) > MAX_CHARS:
+        raise InvalidAnswer("Empty or oversized expression")
+    if len(items) > MAX_TOKENS:
+        raise InvalidAnswer("Too many tokens")
+    # 030: a trigonometric function before a space (not the power of the next operand).
+    trig_items = [item for index, item in enumerate(items)
+                  if item.k == "name" and not item.call and item.v in stack_data.TRIG_FUNCTIONS
+                  and index + 1 < len(items) and items[index + 1].star == "space"
+                  and not (index > 0 and items[index - 1].v in ("^", "**"))]
+    trig = [item.v for item in trig_items]
+    for item in trig_items:
+        items[items.index(item) + 1].trig = True
+    fix_items(items, bits)
+    errors = []
+    if not bits & 1 and any(item.star == "insert" for item in items):
+        errors.append(MISSING_STARS.format(cmd=_form_of(_written(items, "*"))))
+    if not bits & 2 and any(item.star == "space" for item in items):
+        errors.append(SPACES.format(expr=_form_of(_written(items, "_"))))
+    offsets = {"spaces": insertstars == 0 or bool(bits & 2), "stars": insertstars == 0 or bool(bits & 1), "set": set()}
+    starred = _written(items, "*", offsets)
+    groups, token = {}, -1
+    for item in items:
+        token += 2 if item.star else 1
+        if item.group is not None:
+            first = groups.setdefault(id(item.group), [token - (1 if item.star else 0), token])
+            first[1] = token
+    ranges = [(a, b + 1) for a, b in groups.values()] if insertstars == 3 else []
+    return Fixed(errors + [TRIG_SPACE.format(trig=name + "(...)") for name in trig], trig, starred, offsets["set"], ranges)
+
+
+def skipped_tokens(fixed: Fixed):
+    """The tokens inside the products that STACK has marked invalid, from a parse of the starred text."""
+    report = {"invalid": fixed.invalid, "ranges": []}
+    try:
+        parse(fixed.text, insertstars=1, report=report, _written=True)
+    except (InvalidAnswer, ValueError):
+        report["ranges"] = []
+    skipped = set()
+    for start, end in report["ranges"] + list(fixed.ranges):
+        skipped.update(range(start, end))
+    return skipped
 
 
 def _readable(name: str, keys, forbidden=frozenset()) -> bool:
@@ -151,7 +441,7 @@ def _case_message(name: str, cases, template):
     return None
 
 
-def identifier_messages(text: str, question_variables, author_names, forbidden=frozenset()) -> list[str]:
+def identifier_messages(text: str, question_variables, author_names, forbidden=frozenset(), skip=frozenset(), skip_tokens=frozenset()) -> list[str]:
     """STACK's errors for the identifiers of an answer (998_security), in its
     order: the functions' (In, case), then the variables' (forbidden,
     three letters or more, case). `question_variables` are STACK's forbidden
@@ -166,7 +456,7 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
         return []
     functions, variables = [], []
     for index, (kind, value) in enumerate(tokens):
-        if kind != "name" or value in LOGIC_OPERATORS or value in {"true", "false"}:
+        if kind != "name" or value in LOGIC_OPERATORS or value in {"true", "false"} or index in skip_tokens:
             continue
         call = index + 1 < len(tokens) and tokens[index + 1][1] == "("
         target = functions if call else variables
@@ -181,10 +471,12 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
         message = _case_message(name, _FUNCTION_CASES, FUNCTION_CASE)
         if message:
             messages.append(message)
-        elif name in forbidden:
+        elif name in forbidden or (name.lower() not in _AUTHOR_FUNCTIONS and not _callable(name, keys, forbidden)):
             messages.append(FORBIDDEN_FUNCTION.format(name=name))
     for name in variables:
         before = len(messages)
+        if name in skip:
+            continue
         if name in stack_data.GLOBALLY_FORBIDDEN:
             messages.append(FORBIDDEN_WORD.format(name=name))
             continue
@@ -238,3 +530,143 @@ def operator_messages(tree, text, forbidden) -> list[str]:
     structural = ([","] if commas else []) + (["(", ")"] if parentheses else []) \
         + (["[", "]"] if brackets else []) + (["{", "}"] if braces else [])
     return [FORBIDDEN_OPERATOR.format(name=operator) for operator in structural + found if operator in forbidden]
+
+
+# ---- The accuracy options of a numerical input (mindp, maxdp, minsf, maxsf, intnum, floatnum, rationalnum, realnum): STACK's
+# stack_ast_container_silent::get_decimal_digits and is_int, and inputbase::validation_display. They look at the answer as it was
+# typed (the parsed answer, not its value). The native engine's question-engine.js has the same port; tests/stack/test_numerical_options.py
+# and tests/native/test_php_parity_inputs.py compare both with STACK's own output.
+
+def plain_text(node) -> str:
+    """The text of a node as STACK prints it: no spaces, nothing but the characters of the answer."""
+    child = lambda i: plain_text(node.children[i])
+    if node.kind in ("number", "name", "boolean"):
+        return node.value
+    if node.kind == "unary":
+        return node.value + child(0)
+    if node.kind == "binary":
+        return child(0) + ("^" if node.value == "**" else node.value) + child(1)
+    if node.kind == "call":
+        return node.value + "(" + ",".join(plain_text(c) for c in node.children) + ")"
+    if node.kind == "list":
+        return "[" + ",".join(plain_text(c) for c in node.children) + "]"
+    if node.kind == "set":
+        return "{" + ",".join(plain_text(c) for c in node.children) + "}"
+    if node.kind == "index":
+        return child(0) + "[" + child(1) + "]"
+    if node.kind == "equation":
+        return child(0) + "=" + child(1)
+    if node.kind == "logical":
+        return node.value + " " + child(0) if len(node.children) == 1 else child(0) + " " + node.value + " " + child(1)
+    return ""
+
+
+def decimal_digits(tree) -> dict:
+    """get_decimal_digits: the decimal places and the bounds of the significant figures of the first numerical part."""
+    root = tree
+    while True:
+        if root.kind == "unary" and len(root.children) == 1:
+            root = root.children[0]
+        elif root.kind == "binary" and root.value in ("*", "/"):
+            root = root.children[0]
+        else:
+            break
+    leading = indefinite = trailing = meaningful = places = 0
+    front, scientific = True, False
+    for c in plain_text(root):
+        if not front and c.isascii() and c.isdigit():
+            places += 1
+        if c.lower() == "e":
+            if meaningful + leading + indefinite > 0:
+                scientific = True
+            else:
+                continue
+        if c == "0":
+            if meaningful == 0:
+                leading += 1
+            elif front:
+                indefinite += 1
+            elif meaningful > 0:
+                meaningful += 1 + indefinite + trailing
+                indefinite = trailing = 0
+            else:
+                trailing += 1
+        elif c in "-+" and meaningful == 0:
+            continue
+        elif c == "." and front:
+            front = False
+            meaningful += indefinite
+            indefinite = leading = 0
+        elif c.isascii() and c.isdigit():
+            meaningful += indefinite + 1
+            indefinite = 0
+        elif meaningful + leading + indefinite > 0:
+            break
+    digits = {"decimalplaces": places}
+    if meaningful == 0:
+        digits["lowerbound"] = digits["upperbound"] = max(1, leading)
+    elif not front:
+        digits["lowerbound"] = digits["upperbound"] = meaningful
+    else:
+        digits["lowerbound"], digits["upperbound"] = meaningful, meaningful + indefinite
+    return digits
+
+
+_NUMBER_TEXT = re.compile(r"\s*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\s*", re.ASCII)
+
+
+def is_integer_answer(text: str) -> bool:
+    """is_int: the answer, as typed, is an integer with an optional sign."""
+    return re.fullmatch(r"\s*[+-]?\s*[0-9]+\s*", text, re.ASCII) is not None
+
+
+def _truthy(value) -> bool:
+    """PHP's truth of an option text: false, '' and '0' are false."""
+    return value is not False and value not in ("", "0") and value is not None
+
+
+def _php_number(value):
+    return float(value) if isinstance(value, str) and _NUMBER_TEXT.fullmatch(value) else None
+
+
+def _loose_equal(a, b) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return _truthy(a) == _truthy(b)
+    return _php_number(a) is not None and _php_number(a) == _php_number(b)
+
+
+def numerical_messages(options: dict, digits: dict, is_int: bool, flags: dict, valid: bool = True) -> list[str]:
+    """The messages of the accuracy options for an answer that is valid so far, in the order of validation_display. `options`
+    holds STACK's option texts (a flag is True, a number is its text); `flags` the Maxima results 'float', 'rational', 'real'."""
+    messages = []
+    if _truthy(options.get("floatnum")) and flags.get("float") == "false":
+        messages.append("This input expects a floating point number.")
+    if _truthy(options.get("intnum")) and not is_int:
+        messages.append("This input expects an explicit integer.")
+    mindp, maxdp, minsf, maxsf = (options.get(name, False) for name in ("mindp", "maxdp", "minsf", "maxsf"))
+    if any(_truthy(value) for value in (mindp, maxdp, minsf, maxsf)):
+        less = lambda n, value: _php_number(value) is not None and n < _php_number(value)
+        more = lambda n, value: _php_number(value) is not None and n > _php_number(value)
+        checked = False
+        if not isinstance(mindp, bool) and not isinstance(maxdp, bool) and _loose_equal(mindp, maxdp):
+            checked = True
+            if less(digits["decimalplaces"], mindp) or more(digits["decimalplaces"], maxdp):
+                messages.append(f"You must supply exactly \\( {mindp} \\) decimal places.")
+        # STACK's second test reads minsf twice (the PHP source compares minsf with itself, then minsf with maxsf).
+        if not isinstance(minsf, bool) and _loose_equal(minsf, maxsf):
+            checked = True
+            if less(digits["upperbound"], minsf) or more(digits["lowerbound"], maxsf):
+                messages.append(f"You must supply exactly \\( {minsf} \\) significant figures.")
+        if not checked and not isinstance(mindp, bool) and less(digits["decimalplaces"], mindp):
+            messages.append(f"You must supply at least \\( {mindp} \\) decimal places.")
+        if not checked and not isinstance(maxdp, bool) and more(digits["decimalplaces"], maxdp):
+            messages.append(f"You must supply at most \\( {maxdp} \\) decimal places.")
+        if not checked and not isinstance(minsf, bool) and less(digits["upperbound"], minsf):
+            messages.append(f"You must supply at least \\( {minsf} \\) significant figures.")
+        if not checked and not isinstance(maxsf, bool) and more(digits["lowerbound"], maxsf):
+            messages.append(f"You must supply at most \\( {maxsf} \\) significant figures.")
+    if _truthy(options.get("rationalnum")) and flags.get("rational") == "false":
+        messages.append("This input expects a fraction or rational number.")
+    if _truthy(options.get("realnum")) and valid and not messages and flags.get("real") != "true":
+        messages.append("This input expects a real number.")
+    return messages

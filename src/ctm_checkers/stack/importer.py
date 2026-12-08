@@ -29,6 +29,9 @@ NATIVE_TESTS = TESTS | {
     "Diff", "Int", "Antidiff", "AddConst", "String", "StringSloppy", "Levenshtein", "SRegExp",
 }
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
+# The multiple choice inputs of STACK (stack/input/dropdown, checkbox, radio, boolean); only the native engine has them.
+CHOICE_TYPES = {"dropdown", "checkbox", "radio", "boolean"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -63,7 +66,33 @@ STACK_OPTIONS = {
     "multiplicationsign": ("dot", "cross", "onum", "none", "space"),
     "matrixparens": ("[", "(", "", "{", "|"),
 }
-# Input options (the `options` field of an input) that the native engine honours.
+# Input options (the `options` field of an input). STACK gives each input type its own set of "extra options" with
+# their default (stack/input/*/*.class.php, `$extraoptions`); the Maxima engine honours the ones listed in
+# NATIVE_OPTIONS and stops the build for any other option that a question sets.
+FLAG, INTEGER, FNAME, ALIGN = "flag", "integer", "name", "align"
+_BASE = {"hideanswer": FLAG, "allowempty": FLAG}
+EXTRA_OPTIONS = {
+    "algebraic": {**_BASE, "simp": FLAG, "rationalized": FLAG, "nounits": FLAG, "align": ALIGN, "consolidatesubscripts": FLAG,
+                  "checkvars": INTEGER, "validator": FNAME, "feedback": FNAME, "monospace": FLAG, "basen": FLAG, "manualgraded": FLAG},
+    "numerical": {**_BASE, "nounits": FLAG, "simp": FLAG, "novars": FLAG, "floatnum": FLAG, "intnum": FLAG, "rationalnum": FLAG,
+                  "realnum": FLAG, "rationalized": FLAG, "mindp": INTEGER, "maxdp": INTEGER, "minsf": INTEGER, "maxsf": INTEGER,
+                  "align": ALIGN, "validator": FNAME, "monospace": FLAG, "manualgraded": FLAG},
+    "matrix": {**_BASE, "nounits": FLAG, "simp": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
+               "feedback": FNAME, "manualgraded": FLAG},
+    "boolean": dict(_BASE), "dropdown": dict(_BASE), "checkbox": dict(_BASE), "radio": dict(_BASE),
+}
+# The options that the native engine applies. A flag is stored when set; a number option keeps STACK's text (it prints it).
+NATIVE_OPTIONS = {
+    "algebraic": {"hideanswer", "allowempty", "nounits", "align", "monospace"},
+    "numerical": {"hideanswer", "allowempty", "nounits", "novars", "floatnum", "intnum", "rationalnum", "realnum",
+                  "mindp", "maxdp", "minsf", "maxsf", "align", "monospace"},
+    "matrix": {"hideanswer", "allowempty", "nounits"},
+    "boolean": {"hideanswer", "allowempty"}, "dropdown": {"hideanswer", "allowempty"}, "checkbox": {"hideanswer", "allowempty"},
+    "radio": {"hideanswer", "allowempty"},
+}
+# The extra words of the choice inputs (stack_dropdown_input::internal_construct): how an option is displayed.
+CHOICE_DISPLAY = {"latex": "LaTeX", "latexinline": "LaTeX", "latexdisplay": "LaTeXdisplay", "latexdisplaystyle": "LaTeXdisplaystyle",
+                  "casstring": "casstring"}
 INPUT_OPTIONS = ("hideanswer", "allowempty")
 
 
@@ -243,22 +272,23 @@ def _input(q, element, native=False):
     name = _text(element, "name").strip()
     where = f"input[{name}]"
     typ = _text(element, "type").strip()
-    _check(q, where, bool(NAME.fullmatch(name)) and typ in INPUT_TYPES,
+    _check(q, where, bool(NAME.fullmatch(name)) and typ in (NATIVE_INPUT_TYPES if native else INPUT_TYPES),
            f"unsupported input name or type {name!r}/{typ!r}")
     stars = _text(element, "insertstars", "0").strip()
-    _check(q, where + "/insertstars", stars in {"0", "1"},
-           f"unsupported multiplication insertion mode {stars!r}; only 0 (explicit *) and 1 (adjacent implied products) are supported")
+    _check(q, where + "/insertstars", stars in ({"0", "1", "2", "3", "4", "5", "6", "7"} if native else {"0", "1"}),
+           f"unsupported multiplication insertion mode {stars!r}; "
+           + ("STACK's modes are 0 to 7" if native else "only 0 (explicit *) and 1 (adjacent implied products) are supported"))
     _check(q, where + "/strictsyntax", _text(element, "strictsyntax", "1").strip() == "1", "non-strict syntax is unsupported")
     _check(q, where + "/allowwords", not _text(element, "allowwords").strip(), "allowwords is unsupported")
     attribute = _text(element, "syntaxattribute", "0").strip()
     if native:
         _check(q, where + "/syntaxattribute", attribute in {"0", "1"},
                f"unsupported syntax attribute {attribute!r}: 0 (the hint fills the box) and 1 (the hint is a placeholder) are supported")
-        flags = _input_options(q, where, _text(element, "options"))
+        flags, choice = _input_options(q, where, typ, _text(element, "options"))
     else:
         _check(q, where + "/syntaxattribute", attribute == "0", "syntax attributes are unsupported")
         _check(q, where + "/options", not _text(element, "options").strip(), "input-specific options are unsupported")
-        flags = {}
+        flags, choice = {}, {}
     # STACK reads the forbidden words as comma separated items, whole (stack_cas_security::list_to_map);
     # expand_forbidden_words turns them into the identifiers they forbid.
     forbidwords = split_items(_text(element, "forbidwords"))
@@ -287,6 +317,9 @@ def _input(q, element, native=False):
         result["syntaxattribute"] = 1
     if flags:
         result["inputoptions"] = flags
+    if typ in {"dropdown", "checkbox", "radio"}:
+        result["choice"] = {"display": choice.get("display", "casstring" if typ == "dropdown" else "LaTeX"),
+                            "notanswered": not choice.get("nonotanswered", False)}
     if element.find("matrix") is not None:
         _check(q, where, typ == "matrix", "matrix configuration requires matrix input type")
     if typ == "matrix":
@@ -294,21 +327,93 @@ def _input(q, element, native=False):
     return result
 
 
-def _input_options(q, where, text):
-    """The `options` of an input as STACK reads them (inputbase::internal_construct):
-    comma separated `name` or `name:true|false`, case insensitive. The options the
-    engines honour are INPUT_OPTIONS; any other stops the build."""
+def _input_options(q, where, typ, text):
+    """The `options` of an input as STACK reads them (inputbase::internal_construct, stack_dropdown_input::internal_construct,
+    inputbase::validate_extra_options): comma separated `name` or `name:argument`, the name case insensitive. Returns
+    ({option: value} of the options the engine applies, the choice words). An option that STACK refuses, or that this
+    engine does not apply, stops the build."""
+    kinds = EXTRA_OPTIONS.get(typ, _BASE)
+    values = {key: (True if key == "novars" else False if kind != ALIGN else "left") for key, kind in kinds.items()}
+    choice, errors, given = {}, [], []
+    if str(text or "").strip():
+        for item in str(text).split(","):
+            name, argument = item, ""
+            if ":" in item:
+                parts = item.split(":")
+                name, argument = parts[0], parts[1].strip()
+            name = name.strip().lower()
+            if kinds is not None and typ in {"dropdown", "checkbox", "radio"} and name in kinds:
+                values[name] = True if argument == "" else argument.lower() if name not in {"validator", "feedback"} else argument
+                given.append(name)
+                continue
+            if typ in {"dropdown", "checkbox", "radio"}:
+                # The display words are matched on the whole option (a switch on the lower-cased text): `latex:x` is no option.
+                word = item.strip().lower()
+                if word in CHOICE_DISPLAY:
+                    choice["display"] = CHOICE_DISPLAY[word]
+                elif word == "nonotanswered":
+                    choice["nonotanswered"] = True
+                else:
+                    errors.append(f"This input does not support the option '{word}'.")
+                continue
+            if name not in kinds:
+                errors.append(f"This input does not support the option '{name}'.")
+                continue
+            if name not in {"validator", "feedback"}:
+                argument = argument.lower()
+            values[name] = True if argument == "" else False if argument == "false" else True if argument == "true" else argument
+            given.append(name)
+    if typ not in {"dropdown", "checkbox", "radio"}:
+        errors.extend(_validate_extra_options(values, kinds))
+    _check(q, where + "/options", not errors, " ".join(re.sub(r"<[^>]*>", "", e) for e in errors))
+    unsupported = [n for n in dict.fromkeys(given) if n not in NATIVE_OPTIONS.get(typ, set())]
+    _check(q, where + "/options", not unsupported,
+           f"input option {unsupported[0]!r} is unsupported for {typ} inputs (supported: {', '.join(sorted(NATIVE_OPTIONS.get(typ, ())))})"
+           if unsupported else "")
     flags = {}
-    for item in str(text or "").split(","):
-        if not item.strip():
-            continue
-        name, _, argument = item.partition(":")
-        name, argument = name.strip().lower(), argument.strip().lower()
-        _check(q, where + "/options", name in INPUT_OPTIONS,
-               f"input option {name!r} is unsupported (supported: {', '.join(INPUT_OPTIONS)})")
-        _check(q, where + "/options", argument in {"", "true", "false"}, f"input option {name} needs true or false")
-        flags[name] = argument != "false"
-    return flags
+    for name in dict.fromkeys(given):
+        value = values[name]
+        if name in {"mindp", "maxdp", "minsf", "maxsf"}:
+            flags[name] = value if isinstance(value, str) else None
+            if flags[name] is None:
+                del flags[name]
+        elif name == "align":
+            flags[name] = value
+        elif typ in {"dropdown", "checkbox", "radio"} and name in {"hideanswer", "allowempty"}:
+            # stack_dropdown_input keeps the argument as a string: `allowempty:false` is the non-empty string "false", which PHP reads as true.
+            flags[name] = value is not False and value != "" and value != "0"
+        else:
+            flags[name] = bool(value) if isinstance(value, bool) else value
+    return flags, choice
+
+
+def _validate_extra_options(values, kinds):
+    """inputbase::validate_extra_options: the errors of the values that the options have."""
+    errors = []
+
+    def is_number(value):
+        return value is False or (isinstance(value, str) and _php_numeric(value))
+    for name, value in values.items():
+        kind = kinds.get(name)
+        if kind == FLAG and not isinstance(value, bool):
+            errors.append(f"The value of the option <code>{name}</code> should be boolean, but in fact it is <code>{value}</code>.")
+        elif kind == INTEGER and not is_number(value):
+            errors.append(f"The value of the option <code>{name}</code> should be an integer, but in fact it is <code>{value}</code>.")
+        elif kind == ALIGN and value not in ("left", "right"):
+            errors.append(f"The value of the option <code>{name}</code> cannot be given as <code>{value}</code>.")
+        elif kind == FNAME and value is not False and not re.fullmatch(r"([a-zA-Z]+|[a-zA-Z]+[0-9a-zA-Z_]*[0-9a-zA-Z]+)", str(value)):
+            errors.append("The name of a validator function must be a valid maxima identifier in the form of letters a-zA-Z optionally followed by digits.")
+
+    def numeric(name):
+        value = values.get(name, False)
+        return isinstance(value, str) and _php_numeric(value)
+    if numeric("mindp") and numeric("maxdp") and float(values["mindp"]) > float(values["maxdp"]):
+        errors.append("The required minimum number of numerical places exceeds the maximum number of places!")
+    if numeric("minsf") and numeric("maxsf") and float(values["minsf"]) > float(values["maxsf"]):
+        errors.append("The required minimum number of numerical places exceeds the maximum number of places!")
+    if (numeric("mindp") or numeric("maxdp")) and (numeric("minsf") or numeric("maxsf")):
+        errors.append("Do not specify requirements for both decimal places and significant figures in the same input.")
+    return errors
 
 
 def _question_options(name, element, native=False):
