@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from .forbidden import split_items
+from .forbidden import split_items, unsafe_allowed_words
 from .qtest import fix_approximate_thirds
 
 
@@ -264,17 +264,24 @@ def _prt(q, element, native=False):
                    nextnode == -1 or str(nextnode) in ids, "dangling next node")
             if nextnode >= 0:
                 edges[node["name"]].append(str(nextnode))
+    # Depth-first walk with an explicit stack (a long chain of nodes must not reach the interpreter's recursion limit).
     active, done = set(), set()
-    def visit(identifier):
-        _check(q, f"prt[{name}]/node[{identifier}]", identifier not in active, "cycle in response tree")
-        if identifier in done:
-            return
-        active.add(identifier)
-        for dest in edges[identifier]:
-            visit(dest)
-        active.remove(identifier)
-        done.add(identifier)
-    visit(root)
+    _check(q, f"prt[{name}]/node[{root}]", root not in active, "cycle in response tree")
+    active.add(root)
+    stack = [(root, iter(edges[root]))]
+    while stack:
+        identifier, destinations = stack[-1]
+        for dest in destinations:
+            _check(q, f"prt[{name}]/node[{dest}]", dest not in active, "cycle in response tree")
+            if dest in done:
+                continue
+            active.add(dest)
+            stack.append((dest, iter(edges[dest])))
+            break
+        else:
+            stack.pop()
+            active.remove(identifier)
+            done.add(identifier)
     _check(q, f"prt[{name}]", len(done) == len(nodes), "unreachable node")
     prt = {"name": name, "value": _number(q, element, "value", "1"),
            "autosimplify": _boolean(q, element, "autosimplify", "1"),
@@ -310,6 +317,9 @@ def _input(q, element, native=False):
     # expand_forbidden_words turns them into the identifiers they forbid.
     forbidwords = split_items(_text(element, "forbidwords"))
     allowwords = split_items(_text(element, "allowwords"))
+    unsafe = unsafe_allowed_words(allowwords)
+    _check(q, where + "/allowwords", not unsafe,
+           f"the allowed word {unsafe[0]!r} is not supported: it names a function or a variable that the native engine never runs" if unsafe else "")
     box = _text(element, "boxsize", "15").strip()
     _check(q, where + "/boxsize", bool(re.fullmatch(r"\d+", box)) and 1 <= int(box) <= 200,
            "boxsize must be an integer between 1 and 200")

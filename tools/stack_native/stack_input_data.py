@@ -61,6 +61,7 @@ def generate(source):
     unreadable = sorted(k for k, v in security.items() if level(v) == 'f'
                         or (('keyword' in v or 'operator' in v) and 'specialallowvariable' not in v))
     callable_ = sorted(k for k, v in security.items() if v.get('function') == 's')
+    forbidden_functions = sorted(k for k, v in security.items() if v.get('function') == 'f')
     short_functions = sorted(k for k, v in security.items() if 'function' in v and len(k) <= 2)
     trig = sorted(k for k, v in security.items() if v.get('trigfun'))
     globally_forbidden = sorted(k for k, v in security.items() if v.get('globalyforbiddenvariable'))
@@ -102,6 +103,9 @@ def generate(source):
         '',
         '# Functions a student may call (security "s").',
         f'CALLABLE = frozenset({literal(callable_)})',
+        '',
+        '# Functions nobody may call (security "f"): not even one that an input allows.',
+        f'FORBIDDEN_FUNCTIONS = frozenset({literal(forbidden_functions)})',
         '',
         '# Function names of one or two letters: not variables a student may use.',
         f'SHORT_FUNCTIONS = frozenset({literal(short_functions)})',

@@ -108,3 +108,15 @@ def expand_forbidden_words(items) -> list[str]:
             result.update(dict.fromkeys(_ALIASES.get(variable, (None, None, (), None, ()))[4], True))
         result.update(dict.fromkeys(variables, True))
     return sorted(result)
+
+
+def unsafe_allowed_words(items) -> list[str]:
+    """The words of an input's allowed words that the native engine refuses to unlock (unsafe_words.is_unsafe_word), as written.
+
+    A keyword list ([[basic-algebra]] and the like) is not refused: admission ignores its unsafe members. A word that an author writes
+    is refused, together with the words that it stands for."""
+    from .unsafe_words import is_unsafe_word
+    if isinstance(items, str):
+        items = split_items(items)
+    return [item for item in items if str(item).strip() not in KEYWORD_LISTS and str(item).strip().lower() not in KEYWORD_LISTS
+            and any(is_unsafe_word(word) for word in expand_forbidden_words([item]))]

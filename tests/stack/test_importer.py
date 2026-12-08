@@ -76,6 +76,38 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(allowed["inputs"][0]["allowwords"], ["deltax", "[[basic-trig]]", "xCOMMA_TAGy"])
         self.assertEqual({k: v for k, v in allowed["inputs"][0].items() if k != "allowwords"}, plain["inputs"][0])
 
+    def test_an_unsafe_allowed_word_is_refused(self):
+        # A word that names a function or a variable that the native engine never runs cannot be allowed; keyword lists stay.
+        xml = (ROOT / "examples/stack/corpus/AlgMap-3-1.xml").read_text()
+        for word in ("af", "tellsimpafter", "deltax, lsum", "ctm_x", "apply"):
+            with self.assertRaisesRegex(UnsupportedQuestion, "is not supported: it names a function or a variable that the native engine never runs"):
+                import_xml(xml.replace("<allowwords></allowwords>", "<allowwords>" + word + "</allowwords>"), native=True)
+        import_xml(xml.replace("<allowwords></allowwords>", "<allowwords>[[basic-algebra]], [[basic-matrix]]</allowwords>"), native=True)
+
+    def test_a_long_chain_of_nodes_does_not_reach_the_recursion_limit(self):
+        def node(i, nxt):
+            return (f"<node><name>{i}</name><description></description><answertest>AlgEquiv</answertest><sans>ans1</sans><tans>1</tans>"
+                    f"<testoptions></testoptions><quiet>0</quiet><truescoremode>=</truescoremode><truescore>1</truescore><truepenalty></truepenalty>"
+                    f"<truenextnode>{nxt}</truenextnode><trueanswernote>p-{i}-T</trueanswernote><truefeedback format='html'><text></text></truefeedback>"
+                    f"<falsescoremode>=</falsescoremode><falsescore>0</falsescore><falsepenalty></falsepenalty><falsenextnode>{nxt}</falsenextnode>"
+                    f"<falseanswernote>p-{i}-F</falseanswernote><falsefeedback format='html'><text></text></falsefeedback></node>")
+        def question(nodes):
+            return ("<quiz><question type='stack'><name><text>Chain</text></name><questiontext format='html'><text>[[input:ans1]] [[validation:ans1]]</text>"
+                    "</questiontext><defaultgrade>1</defaultgrade><penalty>0.1</penalty><stackversion><text></text></stackversion><questionvariables><text></text>"
+                    "</questionvariables><specificfeedback format='html'><text>[[feedback:prt1]]</text></specificfeedback><questionnote><text>x</text></questionnote>"
+                    "<questionsimplify>1</questionsimplify><assumepositive>0</assumepositive><assumereal>0</assumereal><input><name>ans1</name><type>algebraic</type>"
+                    "<tans>1</tans><boxsize>15</boxsize><strictsyntax>1</strictsyntax><insertstars>0</insertstars><syntaxhint></syntaxhint><syntaxattribute>0</syntaxattribute>"
+                    "<forbidwords></forbidwords><allowwords></allowwords><forbidfloat>0</forbidfloat><requirelowestterms>0</requirelowestterms><checkanswertype>0</checkanswertype>"
+                    "<mustverify>1</mustverify><showvalidation>1</showvalidation><options></options></input><prt><name>prt1</name><value>1</value><autosimplify>1</autosimplify>"
+                    "<feedbackstyle>1</feedbackstyle><feedbackvariables><text></text></feedbackvariables>" + nodes + "</prt></question></quiz>")
+        count = 3000
+        chain = "".join(node(i, i + 1 if i < count - 1 else -1) for i in range(count))
+        self.assertEqual(len(import_xml(question(chain), native=True)[0]["prts"][0]["nodes"]), count)
+        # A cycle at the end of a long chain is still found.
+        cycle = "".join(node(i, i + 1 if i < count - 1 else count - 2) for i in range(count))
+        with self.assertRaisesRegex(UnsupportedQuestion, "cycle in response tree"):
+            import_xml(question(cycle), native=True)
+
     def test_categories_and_descriptions_are_not_assessments(self):
         xml = '<quiz><question type="category"><category><text>x</text></category></question>' \
               '<question type="description"><name><text>Intro</text></name></question></quiz>'

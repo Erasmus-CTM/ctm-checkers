@@ -12,7 +12,10 @@
     if (data.schema !== 1 || !/^[a-f0-9]{40}$/.test(data.stackCommit)) throw new TypeError('Invalid admission data');
     const limits = data.limits;
     const set = name => new Set(data[name]);
-    const readable = set('READABLE'), unreadable = set('UNREADABLE'), callable = set('CALLABLE');
+    const readable = set('READABLE'), unreadable = set('UNREADABLE'), callable = set('CALLABLE'), forbiddenFunctions = set('FORBIDDEN_FUNCTIONS');
+    const unsafeWords = set('UNSAFE_WORDS');
+    // The names that no input's allowed words may unlock (stack/unsafe_words.py holds the same rule).
+    const isUnsafeWord = word => typeof word === 'string' && (unsafeWords.has(word) || /^(?:ctm_|%_)/.test(word) || /^\?|lisp|^eval_string|^parse_string|^ev_string|^to_lisp/i.test(word));
     const functions = set('FUNCTIONS'), allowedFunctions = set('functions');
     const trigFunctions = set('TRIG_FUNCTIONS'), forbidden = set('GLOBALLY_FORBIDDEN');
     const protectedVariables = set('PROTECTED_VARIABLES'), protectedFunctions = new Set([...data.PROTECTED_FUNCTIONS, ...data.arcSynonyms]);
@@ -285,8 +288,7 @@
       return spellings.length && !spellings.includes(name)
         ? 'Input is case sensitive: ' + name + ' is an unknown ' + kind + '. Did you mean ' + spellings.join(', ') + '?' : null;
     }
-    // cassecurity::is_allowed_to_read: the input's allowed words come before its forbidden words and before the question's
-    // variables, so a teacher can allow a question variable.
+    // cassecurity::is_allowed_to_read, with the input's allowed words.
     function isReadable(name, keys, forbiddenWords = noWords, allowedWords = noWords) {
       if (unreadable.has(name)) return false;
       if (allowedWords.has(name)) return true;
@@ -295,9 +297,9 @@
       if (keys.has(name)) return false;
       return (name.length <= 2 && !functions.has(name)) || /[0-9]$/.test(name);
     }
-    // cassecurity::is_allowed_to_call: an allowed word is promoted after the forbidden words and the question's variables.
+    // cassecurity::is_allowed_to_call, with the input's allowed words. A function of the security map that is forbidden is refused first.
     function isCallable(name, keys, forbiddenWords = noWords, allowedWords = noWords) {
-      if (forbiddenWords.has(name)) return false;
+      if (forbiddenFunctions.has(name) || forbiddenWords.has(name)) return false;
       if (callable.has(name)) return true;
       if (keys.has(name)) return false;
       if (allowedWords.has(name)) return true;
@@ -478,9 +480,11 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords = []} = options;
-      for (const names of [questionVariables, authorNames, forbiddenWords, allowedWords]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = []} = options;
+      for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
+      // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
+      const allowedWords = allowedInput.filter(word => !isUnsafeWord(word));
       const keys = new Set(questionVariables), names = new Set(authorNames), forbiddenSet = new Set(forbiddenWords), allowedSet = new Set(allowedWords);
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
@@ -522,7 +526,7 @@
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
       }
     }
-    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression});
+    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, isUnsafeWord});
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = createAdmission;
   else root.CTMCreateStackAdmission = createAdmission;

@@ -26,6 +26,7 @@ import re
 
 from .expressions import _AUTHOR_FUNCTIONS, INVERSE_TRIG_SYNONYMS, MAX_CHARS, MAX_TOKENS, InvalidAnswer, LOGIC_OPERATORS, _LEX, parse
 from . import stack_data, stack_protected_data
+from .unsafe_words import is_unsafe_word
 
 # STACK's messages (lang/en/qtype_stack.php), as plain text.
 FORBIDDEN_CHAR = "CAS commands may not contain the following characters: {char}."
@@ -410,8 +411,7 @@ def skipped_tokens(fixed: Fixed):
 
 
 def _readable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bool:
-    """cassecurity::is_allowed_to_read for a student. The input's allowed words come before its forbidden words and before the
-    names of the question's variables: a teacher can allow a question variable (cassecurity.class.php:353-365)."""
+    """Whether a student may read `name` as a variable, given the input's forbidden and allowed words."""
     if name in stack_data.UNREADABLE:
         return False
     if name in allowed:
@@ -428,9 +428,9 @@ def _readable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bo
 
 
 def _callable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bool:
-    """cassecurity::is_allowed_to_call for a student. An allowed word is promoted after the forbidden words and the question's
-    variables (cassecurity.class.php:262-292), so a question variable cannot be allowed as a function."""
-    if name in forbidden:
+    """Whether a student may call `name`, given the input's forbidden and allowed words. A function of `FORBIDDEN_FUNCTIONS` is refused
+    before anything else, even when it is an allowed word."""
+    if name in stack_data.FORBIDDEN_FUNCTIONS or name in forbidden:
         return False
     if name in stack_data.CALLABLE:
         return True
@@ -460,6 +460,7 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
     "Forbidden function", a variable of it "Forbidden variable or constant"
     (cassecurity::is_allowed_to_call and is_allowed_to_read). `allowed` is the set of the input's allowed words, as
     forbidden.expand_forbidden_words gives it for them (cassecurity::list_to_map); see _readable and _callable."""
+    allowed = frozenset(word for word in allowed if not is_unsafe_word(word))
     try:
         tokens = [(m.lastgroup, m.group(m.lastgroup)) for m in _LEX.finditer(text)]
     except (TypeError, ValueError):

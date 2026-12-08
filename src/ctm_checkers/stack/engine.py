@@ -24,6 +24,7 @@ from .logic import validate_logic
 from .rendering import render_castext
 from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, fix_stars, identifier_messages, operator_messages, skipped_tokens, space_messages, student_text
 from .forbidden import expand_forbidden_words
+from .unsafe_words import is_unsafe_word
 from .qtest import answer_note_matches, empty_test_case, prt_outcome
 
 
@@ -441,7 +442,8 @@ def _parse_answer(inp, raw, env, question):
     (run_question_tests)."""
     names = _author_names(question, env)
     forbidden = frozenset(expand_forbidden_words(inp.get("forbidwords", ())))
-    allowed = frozenset(expand_forbidden_words(inp.get("allowwords", ())))
+    # A word that unlocks a name the engine never runs is ignored, whatever an author allows.
+    allowed = frozenset(word for word in expand_forbidden_words(inp.get("allowwords", ())) if not is_unsafe_word(word))
     # The filter that splits a prefix from a function's name leaves an allowed word whole (402).
     no_split = frozenset(word for word in allowed if word not in forbidden and word not in env)
     insertstars = inp.get("insertstars", 0)

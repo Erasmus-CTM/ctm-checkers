@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
-from ctm_checkers.stack import expressions as grammar, stack_data, stack_protected_data
+from ctm_checkers.stack import expressions as grammar, stack_data, stack_protected_data, unsafe_words
 
 TARGET = ROOT / 'src/ctm_checkers/stack/admission-data.json'
 
@@ -23,10 +23,11 @@ def generated():
             'arcSynonyms': sorted(grammar.INVERSE_TRIG_SYNONYMS),
             'logic': grammar.LOGIC_OPERATORS,
             'logicPrecedence': grammar.LOGIC_PRECEDENCE}
-    for name in ('READABLE', 'UNREADABLE', 'CALLABLE', 'TRIG_FUNCTIONS',
+    for name in ('READABLE', 'UNREADABLE', 'CALLABLE', 'FORBIDDEN_FUNCTIONS', 'TRIG_FUNCTIONS',
                  'GLOBALLY_FORBIDDEN', 'VARIABLES', 'FUNCTIONS', 'REPLACEMENTS', 'PROTECTED_VARIABLES', 'PROTECTED_FUNCTIONS'):
         value = getattr(stack_protected_data if name.startswith('PROTECTED') else stack_data, name)
         data[name] = sorted(value) if isinstance(value, frozenset) else value
+    data['UNSAFE_WORDS'] = sorted(unsafe_words.UNSAFE_WORDS)
     return json.dumps(data, ensure_ascii=True, indent=2) + '\n'
 
 
