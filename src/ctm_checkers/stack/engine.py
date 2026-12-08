@@ -441,31 +441,34 @@ def _parse_answer(inp, raw, env, question):
     (run_question_tests)."""
     names = _author_names(question, env)
     forbidden = frozenset(expand_forbidden_words(inp.get("forbidwords", ())))
+    allowed = frozenset(expand_forbidden_words(inp.get("allowwords", ())))
+    # The filter that splits a prefix from a function's name leaves an allowed word whole (402).
+    no_split = frozenset(word for word in allowed if word not in forbidden and word not in env)
     insertstars = inp.get("insertstars", 0)
     text = student_text(raw)
     # STACK's filters insert the missing stars and fix the spaces; the mode decides whether they are errors.
-    fixed = fix_stars(text, insertstars)
+    fixed = fix_stars(text, insertstars, no_split)
     if fixed is not None:
         text = fixed.text
         if fixed.errors:
             # STACK's security check does not look inside the products that it has marked invalid.
             raise InvalidAnswer(" ".join(fixed.errors + identifier_messages(
-                text, set(env), names, forbidden, set(fixed.trig), skipped_tokens(fixed))))
+                text, set(env), names, forbidden, set(fixed.trig), skipped_tokens(fixed), allowed)))
     else:
         spaces, trig = space_messages(text)
         if spaces:
             # STACK lists the spaces first, then its errors for the identifiers.
-            raise InvalidAnswer(" ".join(spaces + identifier_messages(text, set(env), names, forbidden, trig)))
+            raise InvalidAnswer(" ".join(spaces + identifier_messages(text, set(env), names, forbidden, trig, allowed=allowed)))
     try:
         tree = parse(text, insertstars=1, _written=fixed is not None)
     except InvalidAnswer as exc:
         # STACK parses calls of any name; its messages for them (In, case) come first.
-        messages = identifier_messages(text, set(env), names, forbidden) if str(exc).startswith("Function ") else []
+        messages = identifier_messages(text, set(env), names, forbidden, allowed=allowed) if str(exc).startswith("Function ") else []
         if messages:
             raise InvalidAnswer(" ".join(messages)) from exc
         raise
     # STACK lists the forbidden operators before the functions and variables (998_security.filter.php).
-    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden)
+    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden, allowed=allowed)
     if messages:
         raise InvalidAnswer(" ".join(messages))
     return tree

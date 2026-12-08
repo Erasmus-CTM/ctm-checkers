@@ -134,7 +134,7 @@
       }
       return false;
     }
-    function fixItems(items, bits) {
+    function fixItems(items, bits, noSplit = new Set()) {
       // The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
       // that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
       items.forEach((item, i) => {
@@ -158,7 +158,8 @@
       // 402: a prefix before the name of a known function (xsin(x)).
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (!(item.call && item.v.length > 1 && !protectedFunctions.has(item.v)) || item.frozen) continue;
+        // An input's allowed word is not split (402: is_allowed_to_call('s', name)); noSplit holds those that are.
+        if (!(item.call && item.v.length > 1 && !protectedFunctions.has(item.v) && !noSplit.has(item.v)) || item.frozen) continue;
         for (let n = item.v.length - 1; n > 0; n--) {
           const suffix = item.v.slice(-n);
           if (!protectedFunctions.has(suffix)) continue;
@@ -241,7 +242,7 @@
     const formOf = text => text.replace(/[ \t\n\r\f\v]*([-+*/^=,()\[\]{}<>])[ \t\n\r\f\v]*/g, '$1');
     // STACK's errors for the stars and spaces that its filters insert, with the starred text. Null when the text
     // is outside the grammar's lexer.
-    function fixStars(text, insertstars) {
+    function fixStars(text, insertstars, noSplit = new Set()) {
       const bits = MODE_BITS[insertstars];
       const items = starItems(markSpaces(text) ?? text);
       if (items === null) return null;
@@ -253,7 +254,7 @@
         && items[i + 1]?.star === 'space' && !['^', '**'].includes(items[i - 1]?.v));
       const trig = trigItems.map(item => item.v);
       for (const item of trigItems) items[items.indexOf(item) + 1].trig = true;
-      fixItems(items, bits);
+      fixItems(items, bits, noSplit);
       const errors = [];
       if (!(bits & 1) && items.some(item => item.star === 'insert')) errors.push(MISSING_STARS(formOf(written(items, '*'))));
       if (!(bits & 2) && items.some(item => item.star === 'space')) errors.push('Illegal spaces found in expression ' + formOf(written(items, '_')) + '.');
@@ -278,22 +279,29 @@
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
     const lex = () => /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/g;
     const tokenKind = m => m[1] !== undefined ? 'number' : m[2] !== undefined ? 'name' : 'op';
-    function caseMessage(name, variants, kind) {
-      const spellings = variants.get(name.toLowerCase()) || [];
+    function caseMessage(name, variants, kind, allowedWords = noWords) {
+      // get_case_variants: the spellings of the security map, then the input's allowed words of the same letters; sorted, not unique.
+      const spellings = [...(variants.get(name.toLowerCase()) || []), ...[...allowedWords].sort().filter(word => word.toLowerCase() === name.toLowerCase())].sort();
       return spellings.length && !spellings.includes(name)
         ? 'Input is case sensitive: ' + name + ' is an unknown ' + kind + '. Did you mean ' + spellings.join(', ') + '?' : null;
     }
-    function isReadable(name, keys, forbiddenWords = noWords) {
+    // cassecurity::is_allowed_to_read: the input's allowed words come before its forbidden words and before the question's
+    // variables, so a teacher can allow a question variable.
+    function isReadable(name, keys, forbiddenWords = noWords, allowedWords = noWords) {
       if (unreadable.has(name)) return false;
+      if (allowedWords.has(name)) return true;
       if (forbiddenWords.has(name)) return false;
       if (readable.has(name)) return true;
       if (keys.has(name)) return false;
       return (name.length <= 2 && !functions.has(name)) || /[0-9]$/.test(name);
     }
-    function isCallable(name, keys, forbiddenWords = noWords) {
+    // cassecurity::is_allowed_to_call: an allowed word is promoted after the forbidden words and the question's variables.
+    function isCallable(name, keys, forbiddenWords = noWords, allowedWords = noWords) {
       if (forbiddenWords.has(name)) return false;
       if (callable.has(name)) return true;
-      return !(keys.has(name) || name === 'In') && name.length <= 2;
+      if (keys.has(name)) return false;
+      if (allowedWords.has(name)) return true;
+      return name !== 'In' && name.length <= 2;
     }
     const noWords = new Set();
     // cassecurity::is_allowed_as_operator, as 998_security.filter.php calls it: the operators of the answer
@@ -323,7 +331,7 @@
       return [...structural, ...found].filter(operator => forbiddenWords.has(operator))
         .map(operator => 'Forbidden operator: ' + operator + '.');
     }
-    function identifierMessages(text, keys, authorNames, forbiddenWords = noWords, skip = noWords, skipTokens = noWords) {
+    function identifierMessages(text, keys, authorNames, forbiddenWords = noWords, skip = noWords, skipTokens = noWords, allowedWords = noWords) {
       // finditer intentionally continues past gaps, as the Python reference
       // does when constructing diagnostics for a rejected expression.
       const tokens = [...text.matchAll(lex())].map(m => [tokenKind(m), m[1] ?? m[2] ?? m[3]]);
@@ -335,27 +343,27 @@
       });
       const messages = [];
       for (const name of calls) {
-        if (name === 'In') messages.push('You have typed in the expression In.  The natural logarithm is entered as ln in lower case.  ("Lima November" not "India November")');
+        if (name === 'In' && !allowedWords.has(name)) messages.push('You have typed in the expression In.  The natural logarithm is entered as ln in lower case.  ("Lima November" not "India November")');
         else {
-          const message = caseMessage(name, functionCases, 'function');
+          const message = caseMessage(name, functionCases, 'function', allowedWords);
           if (message) messages.push(message);
-          else if (forbiddenWords.has(name) || (!allowedFunctions.has(name.toLowerCase()) && !isCallable(name, keys, forbiddenWords))) messages.push('Forbidden function: ' + name + '.');
+          else if (forbiddenWords.has(name) || (!allowedFunctions.has(name.toLowerCase()) && !isCallable(name, keys, forbiddenWords, allowedWords))) messages.push('Forbidden function: ' + name + '.');
         }
       }
       for (const name of variables) {
         const before = messages.length;
         if (skip.has(name)) continue;
         if (forbidden.has(name)) { messages.push('The expression ' + name + ' is forbidden.'); continue; }
-        const parts = isReadable(name, keys, forbiddenWords) ? [name] : [...new Set(name.split('_'))];
+        const parts = isReadable(name, keys, forbiddenWords, allowedWords) ? [name] : [...new Set(name.split('_'))];
         for (const part of parts) {
-          if (!(isReadable(part, keys, forbiddenWords) || (part !== name && isCallable(part, keys, forbiddenWords)))) {
-            messages.push(caseMessage(part, variableCases, 'variable') || 'Forbidden variable or constant: ' + part + '.');
+          if (!(isReadable(part, keys, forbiddenWords, allowedWords) || (part !== name && isCallable(part, keys, forbiddenWords, allowedWords)))) {
+            messages.push(caseMessage(part, variableCases, 'variable', allowedWords) || 'Forbidden variable or constant: ' + part + '.');
           } else if (part.length > 1) {
-            const message = caseMessage(part, variableCases, 'variable');
+            const message = caseMessage(part, variableCases, 'variable', allowedWords);
             if (message) messages.push(message);
           }
         }
-        if (authorNames.has(name) && messages.length === before) messages.push('Forbidden variable or constant: ' + name + '.');
+        if (authorNames.has(name) && !allowedWords.has(name) && messages.length === before) messages.push('Forbidden variable or constant: ' + name + '.');
       }
       return messages;
     }
@@ -470,15 +478,17 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = []} = options;
-      for (const names of [questionVariables, authorNames, forbiddenWords]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords = []} = options;
+      for (const names of [questionVariables, authorNames, forbiddenWords, allowedWords]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
-      const keys = new Set(questionVariables), names = new Set(authorNames), forbiddenSet = new Set(forbiddenWords);
+      const keys = new Set(questionVariables), names = new Set(authorNames), forbiddenSet = new Set(forbiddenWords), allowedSet = new Set(allowedWords);
+      // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
+      const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
       try {
         normalized = studentText(raw);
         // STACK's filters insert the missing stars and the fixed spaces, then the mode decides whether they are errors.
-        const fixed = fixStars(normalized, insertstars);
+        const fixed = fixStars(normalized, insertstars, noSplit);
         let text = normalized, factor = 1;
         if (fixed) {
           text = fixed.text; factor = 2;
@@ -488,23 +498,23 @@
             try { parse(text, 1, report, 2); } catch (error) { if (!(error instanceof AdmissionError)) throw error; report.ranges = []; }
             const skipped = new Set();
             for (const [from, to] of [...report.ranges, ...fixed.ranges]) for (let index = from; index < to; index++) skipped.add(index);
-            invalid([...fixed.errors, ...identifierMessages(text, keys, names, forbiddenSet, new Set(fixed.trig), skipped)].join(' '));
+            invalid([...fixed.errors, ...identifierMessages(text, keys, names, forbiddenSet, new Set(fixed.trig), skipped, allowedSet)].join(' '));
           }
         } else {
           const [spaces, trig] = spaceMessages(normalized);
-          if (spaces.length) invalid([...spaces, ...(trig.size ? [] : identifierMessages(normalized, keys, names, forbiddenSet))].join(' '));
+          if (spaces.length) invalid([...spaces, ...(trig.size ? [] : identifierMessages(normalized, keys, names, forbiddenSet, noWords, noWords, allowedSet))].join(' '));
         }
         let tree;
         try { tree = parse(text, 1, null, factor); }
         catch (error) {
           if (!(error instanceof AdmissionError)) throw error;
           if (error.status === 'invalid' && error.message.startsWith('Function ')) {
-            const messages = identifierMessages(text, keys, names, forbiddenSet);
+            const messages = identifierMessages(text, keys, names, forbiddenSet, noWords, noWords, allowedSet);
             if (messages.length) invalid(messages.join(' '));
           }
           throw error;
         }
-        const messages = [...operatorMessages(tree, text, forbiddenSet), ...identifierMessages(text, keys, names, forbiddenSet)];
+        const messages = [...operatorMessages(tree, text, forbiddenSet), ...identifierMessages(text, keys, names, forbiddenSet, noWords, noWords, allowedSet)];
         if (messages.length) invalid(messages.join(' '));
         return {schema: 1, stackCommit: data.stackCommit, status: 'admitted', normalized, canonical: writtenText(tree), tree, feedback: ''};
       } catch (error) {

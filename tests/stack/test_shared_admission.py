@@ -35,7 +35,7 @@ def reference(raw, options):
         # second copy of the rules under test.
         from unittest.mock import patch
         with patch.object(engine, '_author_names', return_value=set(options['authorNames'])):
-            tree = engine._parse_answer({'insertstars': options['insertstars']}, raw,
+            tree = engine._parse_answer({'insertstars': options['insertstars'], 'allowwords': options.get('allowedWords', [])}, raw,
                                         dict.fromkeys(options['questionVariables']), question)
         result.update(status='admitted', normalized=normalized,
                       canonical=expressions.written_text(tree), tree=asdict(tree))
@@ -106,6 +106,14 @@ def vectors():
     for raw in ['d', 'k', 'alpha', 'v_0', 'ta', 'a_b', 'k1', 'sin(x)', 'PI']:
         options = dict(insertstars=0, questionVariables=[], authorNames=[])
         cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
+    # An input's allowed words (cassecurity::is_allowed_to_call and is_allowed_to_read, the filter 402): a word is readable before
+    # the forbidden words and the question's variables, callable after them, and is not split from a prefix.
+    for raw in ['deltax', 'Deltax', 'deltax(x)', 'popup(1)', 'abc', 'abc+k', 'sinx(2)', 'sinx', 'In(x)', 'xsin(x)', 'x y', '2deltax', 'f(x)', 'Sin(x)', 'k', 'k(x)',
+                'ab cd', 'theta+phi', 'lambdak+1']:
+        for allowed in (['deltax'], ['abc', 'sinx'], ['In'], ['popup', 'boo', 'Sin'], ['f', 'k'], ['theta', 'phi', 'lambdak']):
+            for insertstars in (0, 1, 2, 4, 7):
+                options = dict(insertstars=insertstars, questionVariables=['k', 'abc'], authorNames=['k', 'abc'], allowedWords=allowed)
+                cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
     for raw, feedback in NATIVE:
         options = dict(insertstars=0, questionVariables=['k', 'ta'], authorNames=['k', 'ta'])
         expected = reference(raw, options)

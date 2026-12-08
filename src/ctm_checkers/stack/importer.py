@@ -297,7 +297,6 @@ def _input(q, element, native=False):
            f"unsupported multiplication insertion mode {stars!r}; "
            + ("STACK's modes are 0 to 7" if native else "only 0 (explicit *) and 1 (adjacent implied products) are supported"))
     _check(q, where + "/strictsyntax", _text(element, "strictsyntax", "1").strip() == "1", "non-strict syntax is unsupported")
-    _check(q, where + "/allowwords", not _text(element, "allowwords").strip(), "allowwords is unsupported")
     attribute = _text(element, "syntaxattribute", "0").strip()
     if native:
         _check(q, where + "/syntaxattribute", attribute in {"0", "1"},
@@ -310,6 +309,7 @@ def _input(q, element, native=False):
     # STACK reads the forbidden words as comma separated items, whole (stack_cas_security::list_to_map);
     # expand_forbidden_words turns them into the identifiers they forbid.
     forbidwords = split_items(_text(element, "forbidwords"))
+    allowwords = split_items(_text(element, "allowwords"))
     box = _text(element, "boxsize", "15").strip()
     _check(q, where + "/boxsize", bool(re.fullmatch(r"\d+", box)) and 1 <= int(box) <= 200,
            "boxsize must be an integer between 1 and 200")
@@ -333,6 +333,9 @@ def _input(q, element, native=False):
         result["validationstyle"] = int(show)
     if attribute == "1":
         result["syntaxattribute"] = 1
+    if allowwords:
+        # The input's allowed words (stack_cas_security::set_allowedwords): identifiers that the student may type.
+        result["allowwords"] = allowwords
     if flags:
         result["inputoptions"] = flags
     if typ in {"dropdown", "checkbox", "radio"}:

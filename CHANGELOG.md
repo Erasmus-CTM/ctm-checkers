@@ -15,6 +15,12 @@ diff (docs/goldens.md).
   (a library that deleted its first node) imports, and the SymPy engine and the plan check start there. A tree with no such
   node (a cycle through every node) or with several is still refused, with a message that says which.
 
+- **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** an input's `allowwords` is read as STACK reads it
+  (`cassecurity.class.php`: `list_to_map` expansion, `is_allowed_to_call`, `is_allowed_to_read`, `get_case_variants`, and
+  filter 402 does not split an allowed word). It was refused before; it now imports (`allowwords` in the model, optional list
+  of strings in the plan) and the SymPy engine and the shared admission (`admission.js`, option `allowedWords`) apply it.
+  Limit: an allowed word used as a function call is still refused where the grammar itself rejects the function name.
+
 - **PHP-5 (STACK PHP parity, batch 5), no golden row changes:**
   - `import_question(..., native=True)` accepts the input types `dropdown`, `checkbox`, `radio` and `boolean`, and the options
     of a numerical input that the native engine now applies (`mindp`, `maxdp`, `minsf`, `maxsf`, `intnum`, `floatnum`,

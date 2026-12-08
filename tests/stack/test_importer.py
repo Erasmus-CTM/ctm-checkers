@@ -66,6 +66,16 @@ class ImporterTests(unittest.TestCase):
         cycle_b = {**node, "name": "1", "true": {**node["true"], "next": 0}, "false": {**node["false"], "next": -1}}
         self.assertIsNone(prt_root([cycle_a, cycle_b]))
 
+    def test_allowed_words_are_read_as_stack_reads_them(self):
+        # stack_cas_security::set_allowedwords: a comma separated list; the model keeps the items and nothing else changes.
+        xml = (ROOT / "examples/stack/corpus/AlgMap-3-1.xml").read_text()
+        self.assertIn("<allowwords></allowwords>", xml)
+        plain = import_xml(xml, native=True)[0]
+        self.assertNotIn("allowwords", plain["inputs"][0])
+        allowed = import_xml(xml.replace("<allowwords></allowwords>", "<allowwords>deltax, [[basic-trig]] ,x\\,y</allowwords>"), native=True)[0]
+        self.assertEqual(allowed["inputs"][0]["allowwords"], ["deltax", "[[basic-trig]]", "xCOMMA_TAGy"])
+        self.assertEqual({k: v for k, v in allowed["inputs"][0].items() if k != "allowwords"}, plain["inputs"][0])
+
     def test_categories_and_descriptions_are_not_assessments(self):
         xml = '<quiz><question type="category"><category><text>x</text></category></question>' \
               '<question type="description"><name><text>Intro</text></name></question></quiz>'

@@ -57,6 +57,7 @@ def validate_plan(question, variant):
         require(inp['type'] in {'algebraic', 'numerical', 'matrix'}, where + '/type')
         require(inp['strictsyntax'] and inp['insertstars'] in range(8), where + '/syntax')
         require(all(type(word) is str for word in inp['forbidwords']), where + '/forbidwords')
+        require(type(inp.get('allowwords', [])) is list and all(type(word) is str for word in inp.get('allowwords', [])), where + '/allowwords')
         if inp['type'] == 'matrix' and inp.get('matrix') is not None:
             fields(inp['matrix'], {'rows': dict, 'cols': dict}, where + '/matrix')
             for axis in ('rows', 'cols'):
