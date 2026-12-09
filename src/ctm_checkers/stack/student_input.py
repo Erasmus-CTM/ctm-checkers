@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 
 from .expressions import _AUTHOR_FUNCTIONS, INVERSE_TRIG_SYNONYMS, MAX_CHARS, MAX_TOKENS, InvalidAnswer, LOGIC_OPERATORS, _LEX, parse
-from . import stack_data, stack_protected_data
+from . import stack_data, stack_forbidden_data, stack_protected_data
 from .unsafe_words import is_unsafe_word
 
 # STACK's messages (lang/en/qtype_stack.php), as plain text.
@@ -430,7 +430,7 @@ def _readable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bo
 def _callable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bool:
     """Whether a student may call `name`, given the input's forbidden and allowed words. A function of `FORBIDDEN_FUNCTIONS` is refused
     before anything else, even when it is an allowed word."""
-    if name in stack_data.FORBIDDEN_FUNCTIONS or name in forbidden:
+    if name in stack_forbidden_data.FORBIDDEN_FUNCTIONS or name in forbidden:
         return False
     if name in stack_data.CALLABLE:
         return True

@@ -9,9 +9,9 @@
  "parts": {
   "stack": {
    "name": "ctm-checkers-stack",
-   "dependency": "0.13.0.dev0+a59936d3",
+   "dependency": "0.13.0.dev0+80672202",
    "wheel": "ctm_checkers_stack-0.13.0.dev0-py3-none-any.whl",
-   "sha256": "a59936d36d612bce30c4156a685ac26cb5c0519e41cc984007f0e0f6a6034bcf",
+   "sha256": "80672202dd4b13fab2fe79cb9cd641305fab54f7597b8e6eb262ba5827ab4f0b",
    "script": "ctm-checkers-stack.js"
   }
  },

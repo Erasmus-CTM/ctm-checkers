@@ -22,7 +22,7 @@ diff (docs/goldens.md).
   Limit: an allowed word used as a function call is still refused where the grammar itself rejects the function name.
 
 - **PHP-6 review fixes (security), no golden row changes:** a function that STACK's security map marks forbidden (`f`,
-  `stack_data.FORBIDDEN_FUNCTIONS`, 486 names) is never callable by a student, not even when an input allows the word
+  `stack_forbidden_data.FORBIDDEN_FUNCTIONS`, 486 names) is never callable by a student, not even when an input allows the word
   (`is_allowed_to_call`; `isCallable` in `admission.js` and `_callable` in `student_input.py`). An allowed word that names a
   function or a variable that the native engine never runs (`stack/unsafe_words.py`, written by ctm-stack's
   `scripts/native-unsafe-symbols.mjs`) stops the import (`unsafe_allowed_words`, also in `validate_plan`) and is ignored at
