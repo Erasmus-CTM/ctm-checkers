@@ -29,6 +29,14 @@ diff (docs/goldens.md).
   admission in Python and in JavaScript (`isUnsafeWord`); the words of a keyword list that are in that list are ignored too.
   The admission data (`admission-data.json`) carries both lists. Comment wording changes in `student_input.py` and `admission.js`.
 
+- **PHP-6 review fixes, round 2 (security), no golden row changes:** the names that an input's `allowwords` can never unlock
+  (`stack/unsafe_words.py`, `admission-data.json`) now include the functions of the security map that change the Maxima context
+  (`stack_linear_algebra_declare`, `stack_unit_si_declare`, `stack_chemistry_declare`, `stack_matrix_col`, `stack_reset_vars`,
+  `stack_include`, `stack_include_contrib`) and the library functions that set state outside the question block (the unit
+  functions, `make_complexJ`, `make_multsgn`, `make_logic`, `make_arccos`, `stack_disp_fractions`, `stack_matrix_disp`,
+  `texput_decimal`, `texput_scientificnotation`). The list is generated from ctm-stack's compiler; the page script and the wheel
+  are rebuilt.
+
 - **PHP-5 (STACK PHP parity, batch 5), no golden row changes:**
   - `import_question(..., native=True)` accepts the input types `dropdown`, `checkbox`, `radio` and `boolean`, and the options
     of a numerical input that the native engine now applies (`mindp`, `maxdp`, `minsf`, `maxsf`, `intnum`, `floatnum`,
