@@ -10,6 +10,33 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** the first node of a response tree is the one node that no
+  branch of another node leads to (`questiontype.php:380-402`), not the node named 0: a tree whose nodes are named 1, 2, ...
+  (a library that deleted its first node) imports, and the SymPy engine and the plan check start there. A tree with no such
+  node (a cycle through every node) or with several is still refused, with a message that says which.
+
+- **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** an input's `allowwords` is read as STACK reads it
+  (`cassecurity.class.php`: `list_to_map` expansion, `is_allowed_to_call`, `is_allowed_to_read`, `get_case_variants`, and
+  filter 402 does not split an allowed word). It was refused before; it now imports (`allowwords` in the model, optional list
+  of strings in the plan) and the SymPy engine and the shared admission (`admission.js`, option `allowedWords`) apply it.
+  Limit: an allowed word used as a function call is still refused where the grammar itself rejects the function name.
+
+- **PHP-6 review fixes (security), no golden row changes:** a function that STACK's security map marks forbidden (`f`,
+  `stack_forbidden_data.FORBIDDEN_FUNCTIONS`, 486 names) is never callable by a student, not even when an input allows the word
+  (`is_allowed_to_call`; `isCallable` in `admission.js` and `_callable` in `student_input.py`). An allowed word that names a
+  function or a variable that the native engine never runs (`stack/unsafe_words.py`, written by ctm-stack's
+  `scripts/native-unsafe-symbols.mjs`) stops the import (`unsafe_allowed_words`, also in `validate_plan`) and is ignored at
+  admission in Python and in JavaScript (`isUnsafeWord`); the words of a keyword list that are in that list are ignored too.
+  The admission data (`admission-data.json`) carries both lists. Comment wording changes in `student_input.py` and `admission.js`.
+
+- **PHP-6 review fixes, round 2 (security), no golden row changes:** the names that an input's `allowwords` can never unlock
+  (`stack/unsafe_words.py`, `admission-data.json`) now include the functions of the security map that change the Maxima context
+  (`stack_linear_algebra_declare`, `stack_unit_si_declare`, `stack_chemistry_declare`, `stack_matrix_col`, `stack_reset_vars`,
+  `stack_include`, `stack_include_contrib`) and the library functions that set state outside the question block (the unit
+  functions, `make_complexJ`, `make_multsgn`, `make_logic`, `make_arccos`, `stack_disp_fractions`, `stack_matrix_disp`,
+  `texput_decimal`, `texput_scientificnotation`). The list is generated from ctm-stack's compiler; the page script and the wheel
+  are rebuilt.
+
 - **PHP-5 (STACK PHP parity, batch 5), no golden row changes:**
   - `import_question(..., native=True)` accepts the input types `dropdown`, `checkbox`, `radio` and `boolean`, and the options
     of a numerical input that the native engine now applies (`mindp`, `maxdp`, `minsf`, `maxsf`, `intnum`, `floatnum`,

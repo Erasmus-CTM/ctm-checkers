@@ -14,7 +14,7 @@ import sympy as sp
 from .assessment import answer_test
 from .expressions import (InvalidAnswer, Node, Unsupported, assignment_statements, assignments, canonical_form, evaluate, form_latex, parse,
                           source_text)
-from .importer import UnsupportedQuestion
+from .importer import UnsupportedQuestion, prt_root
 from .messages import feedback_html, message
 from .expressions import (MatrixValue, is_logical, is_collection, validate_collection, collection_items,
                           AUTHOR_COLLECTION_FUNCTIONS, SCALAR_FUNCTIONS, FUNCTION_ALIASES,
@@ -24,6 +24,7 @@ from .logic import validate_logic
 from .rendering import render_castext
 from .student_input import FORBIDDEN_VARIABLE as _FORBIDDEN_VARIABLE, fix_stars, identifier_messages, operator_messages, skipped_tokens, space_messages, student_text
 from .forbidden import expand_forbidden_words
+from .unsafe_words import is_unsafe_word
 from .qtest import answer_note_matches, empty_test_case, prt_outcome
 
 
@@ -441,31 +442,35 @@ def _parse_answer(inp, raw, env, question):
     (run_question_tests)."""
     names = _author_names(question, env)
     forbidden = frozenset(expand_forbidden_words(inp.get("forbidwords", ())))
+    # A word that unlocks a name the engine never runs is ignored, whatever an author allows.
+    allowed = frozenset(word for word in expand_forbidden_words(inp.get("allowwords", ())) if not is_unsafe_word(word))
+    # The filter that splits a prefix from a function's name leaves an allowed word whole (402).
+    no_split = frozenset(word for word in allowed if word not in forbidden and word not in env)
     insertstars = inp.get("insertstars", 0)
     text = student_text(raw)
     # STACK's filters insert the missing stars and fix the spaces; the mode decides whether they are errors.
-    fixed = fix_stars(text, insertstars)
+    fixed = fix_stars(text, insertstars, no_split)
     if fixed is not None:
         text = fixed.text
         if fixed.errors:
             # STACK's security check does not look inside the products that it has marked invalid.
             raise InvalidAnswer(" ".join(fixed.errors + identifier_messages(
-                text, set(env), names, forbidden, set(fixed.trig), skipped_tokens(fixed))))
+                text, set(env), names, forbidden, set(fixed.trig), skipped_tokens(fixed), allowed)))
     else:
         spaces, trig = space_messages(text)
         if spaces:
             # STACK lists the spaces first, then its errors for the identifiers.
-            raise InvalidAnswer(" ".join(spaces + identifier_messages(text, set(env), names, forbidden, trig)))
+            raise InvalidAnswer(" ".join(spaces + identifier_messages(text, set(env), names, forbidden, trig, allowed=allowed)))
     try:
         tree = parse(text, insertstars=1, _written=fixed is not None)
     except InvalidAnswer as exc:
         # STACK parses calls of any name; its messages for them (In, case) come first.
-        messages = identifier_messages(text, set(env), names, forbidden) if str(exc).startswith("Function ") else []
+        messages = identifier_messages(text, set(env), names, forbidden, allowed=allowed) if str(exc).startswith("Function ") else []
         if messages:
             raise InvalidAnswer(" ".join(messages)) from exc
         raise
     # STACK lists the forbidden operators before the functions and variables (998_security.filter.php).
-    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden)
+    messages = operator_messages(tree, text, forbidden) + identifier_messages(text, set(env), names, forbidden, allowed=allowed)
     if messages:
         raise InvalidAnswer(" ".join(messages))
     return tree
@@ -669,7 +674,7 @@ def grade(question: dict, answers: Mapping[str, str], seed: int = 1, *, variant:
             except (InvalidAnswer, Unsupported) as exc:
                 raise UnsupportedQuestion(question["name"], f"prt[{prt['name']}]/feedbackvariables", str(exc)) from exc
         nodes = {n["name"]: n for n in prt["nodes"]}
-        current = "0"
+        current = prt_root(prt["nodes"])
         score, notes, feedback, branches, messages, feedback_parts = 0.0, [], [], [], [], []
         while current != "-1":
             node = nodes[current]

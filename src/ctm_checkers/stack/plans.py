@@ -5,7 +5,8 @@ an admission rule for learner answers. Unknown fields remain additive.
 """
 import math
 
-from .importer import UnsupportedQuestion
+from .forbidden import unsafe_allowed_words
+from .importer import UnsupportedQuestion, prt_root
 
 
 def validate_plan(question, variant):
@@ -57,6 +58,8 @@ def validate_plan(question, variant):
         require(inp['type'] in {'algebraic', 'numerical', 'matrix'}, where + '/type')
         require(inp['strictsyntax'] and inp['insertstars'] in range(8), where + '/syntax')
         require(all(type(word) is str for word in inp['forbidwords']), where + '/forbidwords')
+        require(type(inp.get('allowwords', [])) is list and all(type(word) is str for word in inp.get('allowwords', [])), where + '/allowwords')
+        require(not unsafe_allowed_words(inp.get('allowwords', [])), where + '/allowwords')
         if inp['type'] == 'matrix' and inp.get('matrix') is not None:
             fields(inp['matrix'], {'rows': dict, 'cols': dict}, where + '/matrix')
             for axis in ('rows', 'cols'):
@@ -79,7 +82,7 @@ def validate_plan(question, variant):
                                       'note': str, 'feedback': str}, where + '/node/' + branch)
                 require(node[branch]['mode'] in {'=', '+', '-'}, where + '/node/' + branch + '/mode')
         ids = {node['name'] for node in prt['nodes']}
-        require(len(ids) == len(prt['nodes']) and '0' in ids, where + '/node/names')
+        require(len(ids) == len(prt['nodes']) and prt_root(prt['nodes']) is not None, where + '/node/names')
         edges = {node['name']: [str(node[b]['next']) for b in ('true', 'false')
                                 if node[b]['next'] != -1] for node in prt['nodes']}
         require(all(dest in ids for targets in edges.values() for dest in targets), where + '/node/next')
@@ -93,7 +96,7 @@ def validate_plan(question, variant):
                 visit(dest)
             active.remove(key)
             done.add(key)
-        visit('0')
+        visit(prt_root(prt['nodes']))
         require(done == ids, where + '/node/unreachable')
     require(len({item['name'] for item in question['prts']}) == len(question['prts']), 'prt/names')
     for index, test in enumerate(question['qtests']):

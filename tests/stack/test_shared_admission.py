@@ -35,7 +35,7 @@ def reference(raw, options):
         # second copy of the rules under test.
         from unittest.mock import patch
         with patch.object(engine, '_author_names', return_value=set(options['authorNames'])):
-            tree = engine._parse_answer({'insertstars': options['insertstars']}, raw,
+            tree = engine._parse_answer({'insertstars': options['insertstars'], 'allowwords': options.get('allowedWords', [])}, raw,
                                         dict.fromkeys(options['questionVariables']), question)
         result.update(status='admitted', normalized=normalized,
                       canonical=expressions.written_text(tree), tree=asdict(tree))
@@ -106,6 +106,23 @@ def vectors():
     for raw in ['d', 'k', 'alpha', 'v_0', 'ta', 'a_b', 'k1', 'sin(x)', 'PI']:
         options = dict(insertstars=0, questionVariables=[], authorNames=[])
         cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
+    # An input's allowed words (cassecurity::is_allowed_to_call and is_allowed_to_read, the filter 402), compared between Python and JavaScript:
+    # words that are read, called and left whole by the filter.
+    for raw in ['deltax', 'Deltax', 'deltax(x)', 'popup(1)', 'abc', 'abc+k', 'sinx(2)', 'sinx', 'In(x)', 'xsin(x)', 'x y', '2deltax', 'f(x)', 'Sin(x)', 'k', 'k(x)',
+                'ab cd', 'theta+phi', 'lambdak+1']:
+        for allowed in (['deltax'], ['abc', 'sinx'], ['In'], ['popup', 'boo', 'Sin'], ['f', 'k'], ['theta', 'phi', 'lambdak']):
+            for insertstars in (0, 1, 2, 4, 7):
+                options = dict(insertstars=insertstars, questionVariables=['k', 'abc'], authorNames=['k', 'abc'], allowedWords=allowed)
+                cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
+    # An input's allowed words never unlock a function of the security map that is forbidden, nor a name that the native engine refuses to
+    # run (unsafe_words.py): the answer is read as if the word were not allowed, in Python and in JavaScript.
+    for raw in ['af(x)', 'tellsimpafter(x)', 'lsum(x, x, [1])', 'ev(x)', 'ctm_x', '%_C(x)', 'eval_string(x)', 'apply(f, [x])', 'verbify', 'ordergreat(x)',
+                'tellsimpafter', 'lsum', 'sort', 'af+1', 'x+declare(a)', 'abs(x)', 'deltax(x)']:
+        for allowed in (['af'], ['tellsimpafter', 'lsum'], ['ev', 'sort', 'apply'], ['ctm_x', '%_C', 'eval_string'], ['verbify', 'ordergreat', 'declare'],
+                        ['abs', 'deltax']):
+            for insertstars in (0, 1, 4):
+                options = dict(insertstars=insertstars, questionVariables=['k'], authorNames=['k'], allowedWords=allowed)
+                cases.append(dict(raw=raw, options=options, expected=reference(raw, options)))
     for raw, feedback in NATIVE:
         options = dict(insertstars=0, questionVariables=['k', 'ta'], authorNames=['k', 'ta'])
         expected = reference(raw, options)
@@ -216,3 +233,17 @@ def test_native_s13_messages_remain_independent_expectations(vectors):
         result = reference(raw, options)
         assert result['feedback'] == feedback
         assert (result['status'] == 'admitted') == (feedback == '')
+
+
+@pytest.mark.parametrize('word', ['af', 'tellsimpafter', 'lsum', 'apply', 'verbify', 'ordergreat', 'ctm_x', '%_C', 'eval_string', '?foo', 'my_lisp'])
+def test_an_allowed_word_never_unlocks_an_unsafe_name(word):
+    """The twin of the native engine's refusal: the import refuses the word, admission ignores it (Python and JavaScript agree in the vectors)."""
+    from ctm_checkers.stack.forbidden import unsafe_allowed_words
+    from ctm_checkers.stack.unsafe_words import is_unsafe_word
+    assert is_unsafe_word(word)
+    assert unsafe_allowed_words([word]) == [word]
+    answer = word + '(x)' if word[0] not in '?%' else 'x'
+    if word[0] not in '?%':
+        with pytest.raises(expressions.InvalidAnswer):
+            engine._parse_answer({'insertstars': 0, 'allowwords': [word]}, answer, {}, {'prts': []})
+    assert unsafe_allowed_words(['deltax', '[[basic-algebra]]']) == []

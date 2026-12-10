@@ -25,7 +25,8 @@ from __future__ import annotations
 import re
 
 from .expressions import _AUTHOR_FUNCTIONS, INVERSE_TRIG_SYNONYMS, MAX_CHARS, MAX_TOKENS, InvalidAnswer, LOGIC_OPERATORS, _LEX, parse
-from . import stack_data, stack_protected_data
+from . import stack_data, stack_forbidden_data, stack_protected_data
+from .unsafe_words import is_unsafe_word
 
 # STACK's messages (lang/en/qtype_stack.php), as plain text.
 FORBIDDEN_CHAR = "CAS commands may not contain the following characters: {char}."
@@ -218,7 +219,7 @@ def _seen_space(items, index: int) -> bool:
     return False
 
 
-def fix_items(items, bits: int):
+def fix_items(items, bits: int, no_split=frozenset()):
     """STACK's filters that insert stars (stack/cas/parsingrules 402, 403, 406, 407, 410 and the lexer's own), in its
     order."""
     # STACK replaces the arc names (022) before the filters that split names.
@@ -249,7 +250,8 @@ def fix_items(items, bits: int):
     index = 0
     while index < len(items):
         item = items[index]
-        if item.call and len(item.v) > 1 and item.v not in known_functions and not item.frozen:
+        # An input's allowed word is not split (402: is_allowed_to_call('s', name)); `no_split` holds those that are.
+        if item.call and len(item.v) > 1 and item.v not in known_functions and item.v not in no_split and not item.frozen:
             for n in range(len(item.v) - 1, 0, -1):
                 suffix = item.v[-n:]
                 if suffix not in known_functions:
@@ -357,7 +359,7 @@ class Fixed:
         self.errors, self.trig, self.text, self.invalid, self.ranges = errors, trig, text, invalid, ranges
 
 
-def fix_stars(text: str, insertstars: int):
+def fix_stars(text: str, insertstars: int, no_split=frozenset()):
     """STACK's filters that insert stars and fix spaces, then the mode's verdict on them (S-13). None when the text
     has a character that the grammar's lexer refuses."""
     bits = MODE_BITS[insertstars]
@@ -377,7 +379,7 @@ def fix_stars(text: str, insertstars: int):
     trig = [item.v for item in trig_items]
     for item in trig_items:
         items[items.index(item) + 1].trig = True
-    fix_items(items, bits)
+    fix_items(items, bits, no_split)
     errors = []
     if not bits & 1 and any(item.star == "insert" for item in items):
         errors.append(MISSING_STARS.format(cmd=_form_of(_written(items, "*"))))
@@ -408,10 +410,12 @@ def skipped_tokens(fixed: Fixed):
     return skipped
 
 
-def _readable(name: str, keys, forbidden=frozenset()) -> bool:
-    """cassecurity::is_allowed_to_read for a student (no allowed words)."""
+def _readable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bool:
+    """Whether a student may read `name` as a variable, given the input's forbidden and allowed words."""
     if name in stack_data.UNREADABLE:
         return False
+    if name in allowed:
+        return True
     if name in forbidden:
         return False
     if name in stack_data.READABLE:
@@ -423,25 +427,30 @@ def _readable(name: str, keys, forbidden=frozenset()) -> bool:
     return name[-1:].isdigit()
 
 
-def _callable(name: str, keys, forbidden=frozenset()) -> bool:
-    """cassecurity::is_allowed_to_call for a student (no allowed words)."""
-    if name in forbidden:
+def _callable(name: str, keys, forbidden=frozenset(), allowed=frozenset()) -> bool:
+    """Whether a student may call `name`, given the input's forbidden and allowed words. A function of `FORBIDDEN_FUNCTIONS` is refused
+    before anything else, even when it is an allowed word."""
+    if name in stack_forbidden_data.FORBIDDEN_FUNCTIONS or name in forbidden:
         return False
     if name in stack_data.CALLABLE:
         return True
-    if name in keys or name == "In":
+    if name in keys:
         return False
-    return len(name) <= 2
+    if name in allowed:
+        return True
+    return name != "In" and len(name) <= 2
 
 
-def _case_message(name: str, cases, template):
-    spellings = cases.get(name.lower(), [])
+def _case_message(name: str, cases, template, allowed=frozenset()):
+    # get_case_variants: the spellings of the security map, then the input's allowed words of the same letters; sorted, not unique.
+    spellings = sorted(list(cases.get(name.lower(), [])) + [word for word in sorted(allowed) if word.lower() == name.lower()])
     if spellings and name not in spellings:
         return template.format(name=name, lower=", ".join(spellings))
     return None
 
 
-def identifier_messages(text: str, question_variables, author_names, forbidden=frozenset(), skip=frozenset(), skip_tokens=frozenset()) -> list[str]:
+def identifier_messages(text: str, question_variables, author_names, forbidden=frozenset(), skip=frozenset(), skip_tokens=frozenset(),
+                        allowed=frozenset()) -> list[str]:
     """STACK's errors for the identifiers of an answer (998_security), in its
     order: the functions' (In, case), then the variables' (forbidden,
     three letters or more, case). `question_variables` are STACK's forbidden
@@ -449,7 +458,9 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
     forbidden. `forbidden` is the set of the input's forbidden words, as
     forbidden.expand_forbidden_words gives it: a function of that set is
     "Forbidden function", a variable of it "Forbidden variable or constant"
-    (cassecurity::is_allowed_to_call and is_allowed_to_read)."""
+    (cassecurity::is_allowed_to_call and is_allowed_to_read). `allowed` is the set of the input's allowed words, as
+    forbidden.expand_forbidden_words gives it for them (cassecurity::list_to_map); see _readable and _callable."""
+    allowed = frozenset(word for word in allowed if not is_unsafe_word(word))
     try:
         tokens = [(m.lastgroup, m.group(m.lastgroup)) for m in _LEX.finditer(text)]
     except (TypeError, ValueError):
@@ -465,13 +476,13 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
     keys = frozenset(question_variables)
     messages = []
     for name in functions:
-        if name == "In":
+        if name == "In" and name not in allowed:
             messages.append(BAD_LOG_IN)
             continue
-        message = _case_message(name, _FUNCTION_CASES, FUNCTION_CASE)
+        message = _case_message(name, _FUNCTION_CASES, FUNCTION_CASE, allowed)
         if message:
             messages.append(message)
-        elif name in forbidden or (name.lower() not in _AUTHOR_FUNCTIONS and not _callable(name, keys, forbidden)):
+        elif name in forbidden or (name.lower() not in _AUTHOR_FUNCTIONS and not _callable(name, keys, forbidden, allowed)):
             messages.append(FORBIDDEN_FUNCTION.format(name=name))
     for name in variables:
         before = len(messages)
@@ -480,15 +491,15 @@ def identifier_messages(text: str, question_variables, author_names, forbidden=f
         if name in stack_data.GLOBALLY_FORBIDDEN:
             messages.append(FORBIDDEN_WORD.format(name=name))
             continue
-        parts = [name] if _readable(name, keys, forbidden) else list(dict.fromkeys(name.split("_")))
+        parts = [name] if _readable(name, keys, forbidden, allowed) else list(dict.fromkeys(name.split("_")))
         for part in parts:
-            if not (_readable(part, keys, forbidden) or (part != name and _callable(part, keys, forbidden))):
-                messages.append(_case_message(part, _VARIABLE_CASES, VARIABLE_CASE) or FORBIDDEN_VARIABLE.format(name=part))
+            if not (_readable(part, keys, forbidden, allowed) or (part != name and _callable(part, keys, forbidden, allowed))):
+                messages.append(_case_message(part, _VARIABLE_CASES, VARIABLE_CASE, allowed) or FORBIDDEN_VARIABLE.format(name=part))
             elif len(part) > 1:
-                message = _case_message(part, _VARIABLE_CASES, VARIABLE_CASE)
+                message = _case_message(part, _VARIABLE_CASES, VARIABLE_CASE, allowed)
                 if message:
                     messages.append(message)
-        if name in author_names and len(messages) == before:
+        if name in author_names and name not in allowed and len(messages) == before:
             # S-01: the names of question and feedback variables are forbidden.
             messages.append(FORBIDDEN_VARIABLE.format(name=name))
     return messages

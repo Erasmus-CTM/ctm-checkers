@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from .forbidden import split_items
+from .forbidden import split_items, unsafe_allowed_words
 from .qtest import fix_approximate_thirds
 
 
@@ -227,13 +227,31 @@ def _node(q, prtname, element, native=False):
     return node
 
 
+def prt_root(nodes):
+    """The first node of a response tree: the one node that no branch of another node leads to.
+
+    questiontype.php:380-402 builds the tree's graph from the node names (+1) and takes its only root as the first node; a
+    tree with no root or several roots is malformed (the import then fails). Node names are non-negative integers and need
+    not start at 0 (the question editor numbers them from 0, but a library may delete the first node).
+    """
+    targets = {str(n[b]["next"]) for n in nodes for b in ("true", "false") if n[b]["next"] != -1}
+    roots = [n["name"] for n in nodes if n["name"] not in targets]
+    return roots[0] if len(roots) == 1 else None
+
+
 def _prt(q, element, native=False):
     name = _text(element, "name").strip()
     _check(q, "prt/name", bool(NAME.fullmatch(name)), f"invalid response tree name {name!r}")
     nodes = [_node(q, name, n, native) for n in element.findall("node")]
     ids = {n["name"] for n in nodes}
-    _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids) and "0" in ids,
-           "requires unique node names and root node 0")
+    _check(q, f"prt[{name}]", bool(nodes) and len(nodes) == len(ids), "requires unique node names")
+    root = prt_root(nodes)
+    if root is None:
+        # No node free of incoming branches means a cycle through every node; several mean nodes that nothing leads to.
+        targets = {str(n[b]["next"]) for n in nodes for b in ("true", "false") if n[b]["next"] != -1}
+        _check(q, f"prt[{name}]", any(n["name"] not in targets for n in nodes),
+               "cycle in response tree (no node is free of incoming branches)")
+        _check(q, f"prt[{name}]", False, "requires exactly one root node (a node that no other node leads to)")
     style = _text(element, "feedbackstyle", "1").strip()
     _check(q, f"prt[{name}]/feedbackstyle", style in {"0", "1", "2", "3"} and (native or style == "1"),
            "unsupported feedback style")
@@ -246,17 +264,24 @@ def _prt(q, element, native=False):
                    nextnode == -1 or str(nextnode) in ids, "dangling next node")
             if nextnode >= 0:
                 edges[node["name"]].append(str(nextnode))
+    # Depth-first walk with an explicit stack (a long chain of nodes must not reach the interpreter's recursion limit).
     active, done = set(), set()
-    def visit(identifier):
-        _check(q, f"prt[{name}]/node[{identifier}]", identifier not in active, "cycle in response tree")
-        if identifier in done:
-            return
-        active.add(identifier)
-        for dest in edges[identifier]:
-            visit(dest)
-        active.remove(identifier)
-        done.add(identifier)
-    visit("0")
+    _check(q, f"prt[{name}]/node[{root}]", root not in active, "cycle in response tree")
+    active.add(root)
+    stack = [(root, iter(edges[root]))]
+    while stack:
+        identifier, destinations = stack[-1]
+        for dest in destinations:
+            _check(q, f"prt[{name}]/node[{dest}]", dest not in active, "cycle in response tree")
+            if dest in done:
+                continue
+            active.add(dest)
+            stack.append((dest, iter(edges[dest])))
+            break
+        else:
+            stack.pop()
+            active.remove(identifier)
+            done.add(identifier)
     _check(q, f"prt[{name}]", len(done) == len(nodes), "unreachable node")
     prt = {"name": name, "value": _number(q, element, "value", "1"),
            "autosimplify": _boolean(q, element, "autosimplify", "1"),
@@ -279,7 +304,6 @@ def _input(q, element, native=False):
            f"unsupported multiplication insertion mode {stars!r}; "
            + ("STACK's modes are 0 to 7" if native else "only 0 (explicit *) and 1 (adjacent implied products) are supported"))
     _check(q, where + "/strictsyntax", _text(element, "strictsyntax", "1").strip() == "1", "non-strict syntax is unsupported")
-    _check(q, where + "/allowwords", not _text(element, "allowwords").strip(), "allowwords is unsupported")
     attribute = _text(element, "syntaxattribute", "0").strip()
     if native:
         _check(q, where + "/syntaxattribute", attribute in {"0", "1"},
@@ -292,6 +316,10 @@ def _input(q, element, native=False):
     # STACK reads the forbidden words as comma separated items, whole (stack_cas_security::list_to_map);
     # expand_forbidden_words turns them into the identifiers they forbid.
     forbidwords = split_items(_text(element, "forbidwords"))
+    allowwords = split_items(_text(element, "allowwords"))
+    unsafe = unsafe_allowed_words(allowwords)
+    _check(q, where + "/allowwords", not unsafe,
+           f"the allowed word {unsafe[0]!r} is not supported: it names a function or a variable that the native engine never runs" if unsafe else "")
     box = _text(element, "boxsize", "15").strip()
     _check(q, where + "/boxsize", bool(re.fullmatch(r"\d+", box)) and 1 <= int(box) <= 200,
            "boxsize must be an integer between 1 and 200")
@@ -315,6 +343,9 @@ def _input(q, element, native=False):
         result["validationstyle"] = int(show)
     if attribute == "1":
         result["syntaxattribute"] = 1
+    if allowwords:
+        # The input's allowed words (stack_cas_security::set_allowedwords): identifiers that the student may type.
+        result["allowwords"] = allowwords
     if flags:
         result["inputoptions"] = flags
     if typ in {"dropdown", "checkbox", "radio"}:

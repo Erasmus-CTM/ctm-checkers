@@ -27,6 +27,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_data.py'
 PROTECTED_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_protected_data.py'
+FORBIDDEN_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_forbidden_data.py'
 
 
 def commit_of(source):
@@ -61,6 +62,7 @@ def generate(source):
     unreadable = sorted(k for k, v in security.items() if level(v) == 'f'
                         or (('keyword' in v or 'operator' in v) and 'specialallowvariable' not in v))
     callable_ = sorted(k for k, v in security.items() if v.get('function') == 's')
+    forbidden_functions = sorted(k for k, v in security.items() if v.get('function') == 'f')
     short_functions = sorted(k for k, v in security.items() if 'function' in v and len(k) <= 2)
     trig = sorted(k for k, v in security.items() if v.get('trigfun'))
     globally_forbidden = sorted(k for k, v in security.items() if v.get('globalyforbiddenvariable'))
@@ -127,7 +129,11 @@ def generate(source):
         '# The variables, constants and functions the filters that insert stars do not split (get_protected_identifiers).',
         f'PROTECTED_VARIABLES = frozenset({literal(protected_variables)})',
         f'PROTECTED_FUNCTIONS = frozenset({literal(protected_functions)})', ''])
-    return text, protected
+    forbidden = '\n'.join([header.replace("STACK's data for its filters that insert stars (S-13).", "STACK's data for the functions nobody may call (S-13).", 1),
+        f'STACK_COMMIT = {commit!r}', '',
+        '# Functions nobody may call (security "f"): not even one that an input allows.',
+        f'FORBIDDEN_FUNCTIONS = frozenset({literal(forbidden_functions)})', ''])
+    return text, protected, forbidden
 
 
 def main():
@@ -135,10 +141,11 @@ def main():
     parser.add_argument('--stack-source', type=Path, required=True, help='STACK checkout (native-stack.yml: .stack-upstream-reference)')
     parser.add_argument('--check', action='store_true', help='fail when the committed module differs')
     options = parser.parse_args()
-    text, protected = generate(options.stack_source.resolve())
+    text, protected, forbidden = generate(options.stack_source.resolve())
     if options.check:
         current = TARGET.read_text(encoding='utf-8')
-        if current != text or PROTECTED_TARGET.read_text(encoding='utf-8') != protected:
+        if (current != text or PROTECTED_TARGET.read_text(encoding='utf-8') != protected
+                or FORBIDDEN_TARGET.read_text(encoding='utf-8') != forbidden):
             print(f'{TARGET.relative_to(ROOT)} is not what STACK at {commit_of(options.stack_source)} gives: '
                   'run python tools/stack_native/stack_input_data.py --stack-source …', file=sys.stderr)
             return 1
@@ -146,6 +153,7 @@ def main():
         return 0
     TARGET.write_text(text, encoding='utf-8')
     PROTECTED_TARGET.write_text(protected, encoding='utf-8')
+    FORBIDDEN_TARGET.write_text(forbidden, encoding='utf-8')
     print(f'Wrote {TARGET.relative_to(ROOT)} ({len(text.encode("utf-8"))} bytes).')
     return 0
 
