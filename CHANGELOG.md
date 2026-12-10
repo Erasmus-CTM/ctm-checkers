@@ -10,6 +10,17 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
+  `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
+  gives them (`EXTRA_OPTIONS`); `NATIVE_OPTIONS` lists the ones the native engine applies (`hideanswer`, `allowempty`, `nounits`,
+  and `align` and `monospace`, which are accepted and cosmetic as for the algebraic input). The others (`manualgraded`,
+  `validator`, `simp`, `checkvars`, ...) stop the import as before. The SymPy engine still refuses all five types.
+  `admission.js` takes an opt-in option `extended` (the default boundary is byte for byte the same, and `student_input.py` is
+  still its oracle): relations (`<`, `>`, `<=`, `>=`, `#`, not chained), the postfix `!` and `!!`, strings in double quotes, and
+  calls of names that a student may call (`isCallable`, the same word lists as before); the tree of such an answer carries the
+  new node kinds `compare`, `postfix` and `string`. The native engine passes it. Test: `tests/stack/test_importer.py`
+  (`NativeTextInputTests`), `tests/stack/test_shared_admission.py` (`test_the_extended_grammar_is_opt_in_...`).
+
 - **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** the first node of a response tree is the one node that no
   branch of another node leads to (`questiontype.php:380-402`), not the node named 0: a tree whose nodes are named 1, 2, ...
   (a library that deleted its first node) imports, and the SymPy engine and the plan check start there. A tree with no such

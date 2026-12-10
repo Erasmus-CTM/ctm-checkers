@@ -31,7 +31,9 @@ NATIVE_TESTS = TESTS | {
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 # The multiple choice inputs of STACK (stack/input/dropdown, checkbox, radio, boolean); only the native engine has them.
 CHOICE_TYPES = {"dropdown", "checkbox", "radio", "boolean"}
-NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES
+# The text and list inputs of STACK (stack/input/freetext, singlechar, textarea, notes, varmatrix); only the native engine has them.
+TEXT_TYPES = {"freetext", "singlechar", "textarea", "notes", "varmatrix"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -80,6 +82,13 @@ EXTRA_OPTIONS = {
     "matrix": {**_BASE, "nounits": FLAG, "simp": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
                "feedback": FNAME, "manualgraded": FLAG},
     "boolean": dict(_BASE), "dropdown": dict(_BASE), "checkbox": dict(_BASE), "radio": dict(_BASE),
+    # $extraoptions of the classes (freetext/freetext.class.php, singlechar, textarea, notes, varmatrix).
+    "freetext": {**_BASE, "validator": FNAME, "align": ALIGN, "monospace": FLAG, "manualgraded": FLAG},
+    "singlechar": {**_BASE, "nounits": FLAG, "validator": FNAME, "feedback": FNAME},
+    "textarea": {**_BASE, "nounits": FLAG, "simp": FLAG, "consolidatesubscripts": FLAG, "align": ALIGN, "monospace": FLAG, "manualgraded": FLAG},
+    "notes": {**_BASE, "manualgraded": FLAG},
+    "varmatrix": {**_BASE, "simp": FLAG, "rationalized": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
+                  "monospace": FLAG, "manualgraded": FLAG},
 }
 # The options that the native engine applies. A flag is stored when set; a number option keeps STACK's text (it prints it).
 NATIVE_OPTIONS = {
@@ -89,6 +98,9 @@ NATIVE_OPTIONS = {
     "matrix": {"hideanswer", "allowempty", "nounits"},
     "boolean": {"hideanswer", "allowempty"}, "dropdown": {"hideanswer", "allowempty"}, "checkbox": {"hideanswer", "allowempty"},
     "radio": {"hideanswer", "allowempty"},
+    "freetext": {"hideanswer", "allowempty", "align", "monospace"}, "singlechar": {"hideanswer", "allowempty", "nounits"},
+    "textarea": {"hideanswer", "nounits", "align", "monospace"}, "notes": {"hideanswer", "allowempty"},
+    "varmatrix": {"hideanswer", "monospace"},
 }
 # The extra words of the choice inputs (stack_dropdown_input::internal_construct): how an option is displayed.
 CHOICE_DISPLAY = {"latex": "LaTeX", "latexinline": "LaTeX", "latexdisplay": "LaTeXdisplay", "latexdisplaystyle": "LaTeXdisplaystyle",

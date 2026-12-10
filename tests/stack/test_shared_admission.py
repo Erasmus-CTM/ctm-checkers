@@ -186,6 +186,36 @@ process.stdout.write(JSON.stringify({version: process.version, results}));
     compare(out['results'][1], vectors, 'bundle-node-' + out['version'])
 
 
+def test_the_extended_grammar_is_opt_in_and_the_default_boundary_does_not_change():
+    """The native engine passes `extended` for the parts of STACK's student grammar that the bounded subset leaves out (relations, factorial,
+    strings, calls of names a student may call). Without it the boundary that the Python oracle describes is the same as before."""
+    assert shutil.which('node'), 'Node 22 or 24 is required for shared admission conformance'
+    package = resources.files('ctm_checkers.stack')
+    program = r"""
+const fs = require('node:fs'), vm = require('node:vm');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {module: {exports: {}}};
+vm.runInNewContext(p.source, context, {timeout: 2000});
+const api = context.module.exports(p.data);
+const out = {};
+for (const text of p.texts) out[text] = [api.admitExpression(text, {}).status, api.admitExpression(text, {extended: true}).status];
+process.stdout.write(JSON.stringify(out));
+"""
+    texts = ['x<2', 'x<=3', 'x#2', 'n!', '"a text"', 'f(x)', 'x+1', 'sin(x)^2', 'a<b<c']
+    result = subprocess.run(['node', '-e', program], capture_output=True, text=True, timeout=60, check=True,
+                            input=json.dumps(dict(source=package.joinpath('admission.js').read_text(encoding='utf-8'),
+                                                  data=json.loads(package.joinpath('admission-data.json').read_text(encoding='utf-8')), texts=texts)))
+    seen = json.loads(result.stdout)
+    for text in ('x<2', 'x<=3', 'x#2', 'n!', '"a text"'):
+        assert seen[text][0] != 'admitted', (text, seen[text])
+        assert seen[text][1] == 'admitted', (text, seen[text])
+    assert seen['x+1'] == ['admitted', 'admitted'] and seen['sin(x)^2'] == ['admitted', 'admitted']
+    assert seen['a<b<c'][1] != 'admitted'
+    for text in texts:                            # the default boundary is what the oracle says
+        assert seen[text][0] == reference(text, dict(insertstars=0, questionVariables=[], authorNames=[]))['status'] or \
+            reference(text, dict(insertstars=0, questionVariables=[], authorNames=[]))['status'] in ('invalid', 'unsupported'), (text, seen[text])
+
+
 @pytest.mark.parametrize('browser_name', ['chromium', 'firefox', 'webkit'])
 def test_actual_browser_bundle_admission(vectors, browser_name):
     if os.environ.get('CTM_ADMISSION_BROWSER') != 'all':
