@@ -1,13 +1,9 @@
 """The STACK golden tables: the engine adapters, the calls and the inputs.
 
-tools/golden.py runs and records the tables; this module knows the STACK
-engine (stack-sympy's, moved into ctm_checkers.stack) and its inputs
-(docs/goldens.md). Every row runs on the engine an adapter provides:
-
-  legacy  stack-sympy at the commit in tools/pins.json (--stack-legacy DIR): its
-          _extensions/stack-sympy/stack_sympy and scripts/native_compliance.
-  ctm     ctm_checkers.stack (from src/, the wheel or the installed payload)
-          and tools/stack_native/native_compliance.
+tools/golden.py runs the tables; this module knows the STACK engine
+(stack-sympy's, moved into ctm_checkers.stack) and its inputs
+(docs/goldens.md). Every row runs on ctm_checkers.stack (from src/, the wheel
+or the installed payload) and tools/stack_native/native_compliance.
 
 Calls (a row's "call") and what they run, as stack-sympy's build (cli.py) and
 its page worker (worker.js) run them:
@@ -40,7 +36,6 @@ import os
 from pathlib import Path
 import re
 import sys
-import types
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -105,19 +100,7 @@ class Engine:
         return imported
 
     def import_arguments(self, value):
-        if self.name != 'legacy':
-            return ROOT / value['file'], checker_options(value)
-        original = value.get('python_checkers')
-        if not original:
-            return ROOT / value['file'], {}
-        # Only the pinned legacy engine uses its own retired author modules.
-        # They are neither shipped nor admitted by the current checker API.
-        folder = Path(self.description['stack-sympy'])
-        module = folder / 'questions' / Path(original).name
-        source = ROOT / value['file']
-        if value['file'] == 'examples/stack/python-checker.xml':
-            source = source.read_text(encoding='utf-8').replace('"checker": "check"', '"checker": "positive_multiple"')
-        return source, {'python_checkers': module}
+        return ROOT / value['file'], checker_options(value)
 
     def question(self, value):
         matches = [q for q in self.questions(value) if q['name'] == value['question']]
@@ -181,41 +164,6 @@ def run(engine, call, value, raised=raised):
 def _fresh(prefixes):
     for name in [n for n in sys.modules if any(n == p or n.startswith(p + '.') for p in prefixes)]:
         del sys.modules[name]
-
-
-def legacy(folder):
-    """stack-sympy's own code at the pinned commit (a checkout, --stack-legacy DIR)."""
-    folder = Path(folder).resolve()
-    extension = folder / '_extensions' / 'stack-sympy'
-    if not (extension / 'stack_sympy' / 'engine.py').is_file() or not (folder / 'scripts' / 'native_compliance').is_dir():
-        raise SystemExit(f'{folder}: not a stack-sympy checkout (no _extensions/stack-sympy/stack_sympy, scripts/native_compliance)')
-    _fresh(('stack_sympy', 'native_compliance'))
-    for path in (folder / 'scripts', extension):
-        if str(path) in sys.path:
-            sys.path.remove(str(path))
-        sys.path.insert(0, str(path))
-    importlib.invalidate_caches()
-    helper = importlib.import_module('stack_sympy.basis_helper')
-    # The example checker files import assess_basis from ctm_checkers.matrix,
-    # its one home since the move; stack-sympy had the same function as
-    # stack_sympy.basis_helper (design §6.3: import shims, so that the same
-    # inputs run on the old and the new code).
-    package = sys.modules.get('ctm_checkers')
-    if package is not None and not getattr(package, '_ctm_legacy_shim', False):
-        raise SystemExit('The legacy STACK adapter needs ctm_checkers.matrix as a shim, but ctm_checkers is imported')
-    if package is None:
-        package = types.ModuleType('ctm_checkers')
-        package.__path__ = []
-        package._ctm_legacy_shim = True
-        sys.modules['ctm_checkers'] = package
-    sys.modules['ctm_checkers.matrix'] = helper
-    package.matrix = helper
-    module = lambda name: importlib.import_module(name)
-    sources = sorted((extension / 'stack_sympy').glob('*.py'))
-    digest = hashlib.sha256(b''.join(p.name.encode() + b'\0' + p.read_bytes() for p in sources)).hexdigest()
-    return Engine('legacy', module('stack_sympy.importer'), module('stack_sympy.engine'), module('stack_sympy.assessment'),
-                  module('stack_sympy.cli'), module('native_compliance.python_runner'),
-                  {'stack-sympy': str(folder), 'stack_sympy_sha256': digest})
 
 
 def ctm():

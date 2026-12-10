@@ -120,6 +120,12 @@ diff (docs/goldens.md).
   (`input-rules.xml`, `sin(x)` is allowed by the word `SIN` as in STACK) and
   51 question-test rows.
 
+### CI and tools
+
+- The legacy golden replay was retired after the consolidation (the nightly step of `Tests`, the step of `Pyodide`, the
+  legacy adapter and the commands that only it served in `tools/golden.py`). The golden tables are still verified with the
+  built wheels, and the mutation tests still run nightly.
+
 ## 0.12.0 (Unreleased)
 
 ### Grading changes

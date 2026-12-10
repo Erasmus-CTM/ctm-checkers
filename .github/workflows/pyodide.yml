@@ -5,7 +5,7 @@ name: Pyodide
 # umbrella's harness modules, tools/pins.json; authored rows with its
 # authored_record.py): the page script's install code (through globals.set
 # and runPythonAsync only), then the golden tables with the wheel it
-# installed and with the legacy code. Runs only as an explicitly authorized
+# installed. Runs only as an explicitly authorized
 # manual broad campaign; npm packages and verified wheels remain cached.
 on:
   workflow_dispatch:
@@ -47,19 +47,12 @@ jobs:
       - name: Pinned commits
         id: pins
         run: jq -r 'to_entries[] | select(.value | type == "object") | "\(.key)=\(.value.commit)"' tools/pins.json >> "$GITHUB_OUTPUT"
-      - name: math-exercise 0.10.0 (the legacy sources of the goldens)
+      - name: math-exercise 0.10.0 (variants.py of the rounding rows)
         uses: actions/checkout@v7
         with:
           repository: Erasmus-CTM/math-exercise
           ref: ${{ steps.pins.outputs['math-exercise'] }}
           path: _ci/math-exercise
-          persist-credentials: false
-      - name: stack-sympy at f450bcd (the legacy sources of the STACK goldens)
-        uses: actions/checkout@v7
-        with:
-          repository: Erasmus-CTM/stack-sympy
-          ref: ${{ steps.pins.outputs['stack-sympy'] }}
-          path: _ci/stack-sympy
           persist-credentials: false
       - name: The umbrella's Pyodide harness modules and authored-question recorder
         uses: actions/checkout@v7
@@ -92,5 +85,3 @@ jobs:
         run: >-
           node tools/pyodide/verify.cjs --umbrella _ci/ctm-assessment --version ${{ matrix.pyodide }}
           --payload _extensions/ctm-checkers/ctm-checkers.js -- verify --adapter installed --variants _ci/math-exercise --suite '^math_exercise/'
-      - name: The legacy code reproduces the golden tables
-        run: node tools/pyodide/verify.cjs --umbrella _ci/ctm-assessment --version ${{ matrix.pyodide }} -- verify --adapter legacy --legacy _ci/math-exercise --stack-legacy _ci/stack-sympy

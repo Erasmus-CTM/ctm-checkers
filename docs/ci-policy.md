@@ -8,7 +8,7 @@ removed.
 
 A broad campaign requires AC authorization and manual workflow dispatch with the
 exact confirmation `broad testing campaign`. The Tests workflow then retains the
-five-version Python matrix, both full golden replays and mutation assertions.
+five-version Python matrix, the full golden replay and mutation assertions.
 The Pyodide workflow retains both runtime versions and all payload/golden checks.
 The focused authoring workflows retain their existing three-version source and
 wheel contracts and canonical artifact production. These duplicate suites no

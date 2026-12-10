@@ -3,7 +3,7 @@ name: Tests
 # Default PR/main gate: Python 3.12, source and actual-wheel tests, the built
 # wheels against the golden tables (under a minute), canonical
 # payload/release/changelog checks and pip installation. The nightly run adds
-# the legacy golden replay and the mutations. Explicitly authorized manual
+# the mutations. Explicitly authorized manual
 # campaigns retain all five versions.
 on:
   push:
@@ -49,14 +49,14 @@ jobs:
       - name: Pinned commits
         id: pins
         run: jq -r 'to_entries[] | select(.value | type == "object") | "\(.key)=\(.value.commit)"' tools/pins.json >> "$GITHUB_OUTPUT"
-      - name: math-exercise 0.10.0 (the legacy sources of the goldens)
+      - name: math-exercise 0.10.0 (variants.py of the rounding rows; question-tests.py of tests/test_authored.py)
         uses: actions/checkout@v7
         with:
           repository: Erasmus-CTM/math-exercise
           ref: ${{ steps.pins.outputs['math-exercise'] }}
           path: _ci/math-exercise
           persist-credentials: false
-      - name: stack-sympy at f450bcd (the legacy sources of the STACK goldens)
+      - name: stack-sympy at f450bcd (what tests/test_golden_tables.py compares examples/stack with)
         uses: actions/checkout@v7
         with:
           repository: Erasmus-CTM/stack-sympy
@@ -107,9 +107,6 @@ jobs:
           CTM_CHECKERS_WHEEL="$folder/$(jq -r .wheel "$folder/checkers.json"):$folder/$(jq -r .parts.stack.wheel "$folder/checkers.json")" pytest -q tests
       - name: The built wheels reproduce the golden tables
         run: python tools/golden.py verify --adapter wheel --variants _ci/math-exercise
-      - name: The legacy code reproduces the golden tables
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'broad testing campaign')
-        run: python tools/golden.py verify --adapter legacy --legacy _ci/math-exercise --stack-legacy _ci/stack-sympy
       - name: The golden tables fail on mutations of the checks
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'broad testing campaign')
         run: CTM_MUTATION_TESTS=1 pytest -q -rA tests/test_mutations.py
