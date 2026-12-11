@@ -102,6 +102,7 @@ page as before.
 |---|---|---|
 | `math_exercise.check` | `math_exercise.check(request)` | `{"status", "score"}`, or `{"status": "error", "message"}` |
 | `math_exercise.check_custom` | `math_exercise.check_custom(request)` | `{"status", "score", "show_score", "feedback", "assessment"}`, or `{"status": "error", "message"}` |
+| `parsons.check` | `parsons.check(request)` | `{"status", "score", "feedback", "assessment"}` (the drag-and-drop input; docs/parsons.md) |
 | `stack.validate` | `stack.engine.validate(question, answers, variant=variant)` | `{"ok": true, "result": …}`, or `{"ok": false, "error": …}` for an unsupported question |
 | `stack.grade` | `stack.engine.grade(question, answers, variant=variant)` | the same envelope |
 | `stack.tests` | `stack.engine.run_question_tests(question, seeds=[variant["seed"]], variants=[variant])` | the same envelope |
@@ -219,6 +220,7 @@ ctm_checkers.math_exercise.check_custom(request)   # a #| checker: on a response
 ctm_checkers.math_exercise.namespace(request=None) # the names a #| checker: sees (below)
 ctm_checkers.math_exercise.symbols(vars)           # the symbols a checker receives for the exercise's variables
 ctm_checkers.math_exercise.learner_strings(request), admit(request)
+ctm_checkers.parsons.check(request)                # the drag-and-drop input of math-exercise (docs/parsons.md); standard library only
 ctm_checkers.math_exercise.round_places(x, d), sigfigs_round(x, n), parse_tolerance(spec, ref)   # standard library only
 ctm_checkers.math_exercise.authored_questions(path), run_question(options, base)
 ctm_checkers.math_exercise.authored.main(argv)     # question-tests.py's command line; returns the exit status

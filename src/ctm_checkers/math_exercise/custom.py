@@ -56,6 +56,9 @@ def check_custom(request):
             raw_values = response.get("raw", [])
             response["expressions"] = [parse_expr(v, local_dict=_local, transformations=TRANSFORMATIONS) for v in raw_values]
             for name, item in response.get("inputs", {}).items():
+                if isinstance(item, dict) and item.get("type") == "parsons":
+                    _read_parsons(item)
+                    continue
                 if not isinstance(item, dict) or item.get("type") != "matrix":
                     continue
                 rows, cols = int(item.get("rows", -1)), int(item.get("cols", -1))
@@ -82,6 +85,24 @@ def check_custom(request):
         return execute_checker(request["checker"], response, checker_symbols, scope)
     except Exception as _me:
         return {"status": "error", "message": str(_me)}
+
+
+def _read_parsons(item):
+    """A drag-and-drop input of the response: its JSON read strictly (only the input's keys, the shape of its mode), then
+    `order` (an ordering: the keys in order), `groups` (a grouping: the keys of each column) or `cells` (a matching: for
+    each column its cells, a key or None) for the checker. The page's own fields are replaced by what the reader found."""
+    from ..parsons.answer import read_answer
+    keys, columns, rows = item.get("keys"), item.get("columns"), item.get("rows")
+    state = read_answer(item.get("json"), keys=keys, columns=columns or 1, rows=rows, clone=bool(item.get("clone")))[0]
+    item["used"], item["available"] = state["used"], state["available"]
+    for stale in ("order", "groups", "cells"):
+        item.pop(stale, None)
+    if columns is None:
+        item["order"] = list(state["used"][0][0])
+    elif rows is None:
+        item["groups"] = [list(column[0]) for column in state["used"]]
+    else:
+        item["cells"] = [[cell[0] if cell else None for cell in column] for column in state["used"]]
 
 
 def symbols(vars):
@@ -120,6 +141,12 @@ def namespace(request=None):
     scope = {"__name__": "_ctm_math_exercise", "__doc__": None, "__package__": None, "__loader__": None, "__spec__": None}
     scope.update(_shared())
     if request is not None:
+        inputs = request.get("response", {}).get("inputs") if isinstance(request.get("response"), dict) else None
+        if isinstance(inputs, dict) and any(isinstance(item, dict) and item.get("type") == "parsons" for item in inputs.values()):
+            # The helpers of the drag-and-drop input (proof_alternatives, proof_assessment, ...) are there for a checker of an exercise that has
+            # one; the frozen namespace of every other exercise stays as it was.
+            from .. import parsons
+            scope["parsons"] = parsons
         if "vars" in request:
             variables = request["vars"]
             scope["_math_vars"] = variables

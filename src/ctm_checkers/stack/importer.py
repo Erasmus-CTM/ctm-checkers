@@ -33,7 +33,10 @@ INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 CHOICE_TYPES = {"dropdown", "checkbox", "radio", "boolean"}
 # The text and list inputs of STACK (stack/input/freetext, singlechar, textarea, notes, varmatrix); only the native engine has them.
 TEXT_TYPES = {"freetext", "singlechar", "textarea", "notes", "varmatrix"}
-NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES
+# The drag-and-drop input of STACK (stack/input/parsons: ordering a proof, grouping, matching); only the native engine has it. Its
+# value is the JSON of the shared widget (ctm-libs' ui/ctm-parsons-input.js), a Maxima string that proof.mac's functions decode.
+PARSONS_TYPES = {"parsons"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES | PARSONS_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -89,6 +92,8 @@ EXTRA_OPTIONS = {
     "notes": {**_BASE, "manualgraded": FLAG},
     "varmatrix": {**_BASE, "simp": FLAG, "rationalized": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
                   "monospace": FLAG, "manualgraded": FLAG},
+    # stack_json_input::$extraoptions, which stack_parsons_input extends.
+    "parsons": {**_BASE, "validator": FNAME, "manualgraded": FLAG},
 }
 # The options that the native engine applies. A flag is stored when set; a number option keeps STACK's text (it prints it).
 NATIVE_OPTIONS = {
@@ -101,6 +106,7 @@ NATIVE_OPTIONS = {
     "freetext": {"hideanswer", "allowempty", "align", "monospace"}, "singlechar": {"hideanswer", "nounits"},
     "textarea": {"hideanswer", "nounits", "align", "monospace"}, "notes": {"hideanswer", "allowempty"},
     "varmatrix": {"hideanswer", "monospace"},
+    "parsons": {"hideanswer", "allowempty"},
 }
 # The input types whose `manualgraded` extra option is true unless the question says otherwise.
 MANUAL_BY_DEFAULT = {"freetext"}

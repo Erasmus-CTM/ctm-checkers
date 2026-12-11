@@ -128,6 +128,8 @@ jobs:
           key: native-stack-gcl-${{ steps.native-image.outputs.key }}
       - name: Build or validate pristine STACK image
         run: python tools/stack_native/prepare_native_image.py --stack-source .stack-upstream-reference
+      - name: The Python ports of STACK's proof and matching functions agree with Maxima (tools/parsons_crosstest.py)
+        run: python tools/parsons_crosstest.py live --image .native-stack-image --stack-source .stack-upstream-reference
       - name: Verify imported rows against exact upstream bytes
         run: python tools/stack_native/import_stack_fixtures.py --upstream .stack-upstream-reference --check
       - name: Probe standalone official Maxima loader

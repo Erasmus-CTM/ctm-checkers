@@ -1,0 +1,1234 @@
+[
+ {
+  "name": "proof, two used",
+  "text": "[[{\"used\":[[[\"a\",\"b\"]]],\"available\":[\"c\",\"d\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, nothing used",
+  "text": "[[{\"used\":[[[]]],\"available\":[\"a\",\"b\",\"c\",\"d\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, omitted keys are allowed",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, spaces and newlines",
+  "text": " [ [ { \"used\" : [ [ [ \"a\" ] ] ] ,\n\"available\":[ ] } , 5 ] ] ",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, available first",
+  "text": "[[{\"available\":[\"c\"],\"used\":[[[\"a\"]]]},1]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, a key twice in used",
+  "text": "[[{\"used\":[[[\"a\",\"a\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, a key in used and available",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[\"a\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, a key twice in available",
+  "text": "[[{\"used\":[[[]]],\"available\":[\"a\",\"a\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, clone allows repeats",
+  "text": "[[{\"used\":[[[\"a\",\"a\",\"b\"]]],\"available\":[\"a\",\"b\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": true,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, unknown key",
+  "text": "[[{\"used\":[[[\"z\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, unknown key in available",
+  "text": "[[{\"used\":[[[]]],\"available\":[\"z\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, key that looks like Maxima",
+  "text": "[[{\"used\":[[[\"a\\\"; :lisp (quit)\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, key with quote and backslash is only unknown",
+  "text": "[[{\"used\":[[[\"\\\\\\\"$\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, quote and backslash keys that the question has",
+  "text": "[[{\"used\":[[[\"x\\\"y\\\\z\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "x\"y\\z",
+    "b"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, :lisp as a key the question has",
+  "text": "[[{\"used\":[[[\":lisp (quit)\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    ":lisp (quit)",
+    "b"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, number as a key",
+  "text": "[[{\"used\":[[[1]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, null as a key",
+  "text": "[[{\"used\":[[[null]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, object as a key",
+  "text": "[[{\"used\":[[[{\"a\":1}]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, nested list as a key",
+  "text": "[[{\"used\":[[[[\"a\"]]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, used is not a list",
+  "text": "[[{\"used\":\"a\",\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, two columns for a proof",
+  "text": "[[{\"used\":[[[\"a\"]],[[\"b\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, two rows for a proof",
+  "text": "[[{\"used\":[[[\"a\"],[\"b\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, a column that is not a list",
+  "text": "[[{\"used\":[\"a\"],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, available is not a list",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":\"b\"},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, available missing",
+  "text": "[[{\"used\":[[[\"a\"]]]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, used missing",
+  "text": "[[{\"available\":[\"a\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, extra field",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[],\"x\":1},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, duplicate object key used",
+  "text": "[[{\"used\":[[[\"a\"]]],\"used\":[[[\"b\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, duplicate object key available",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp negative",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},-1]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp fractional",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},1.5]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp string",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},\"1\"]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp null",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},null]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp too large",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},100000000000]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, timestamp 1e2 is a whole number",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},1e2]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, state without timestamp",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]}]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, state with three items",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},0,1]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, state is an object",
+  "text": "[{\"used\":[[[\"a\"]]],\"available\":[]}]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, answer is an object",
+  "text": "{\"used\":[[[\"a\"]]],\"available\":[]}",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, answer is empty list",
+  "text": "[]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, answer is empty text",
+  "text": "",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, answer is null",
+  "text": "null",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, answer is a number",
+  "text": "1",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, trailing text",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},0]] x",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, trailing comma",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[],},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, single quotes",
+  "text": "[[{'used':[[['a']]],'available':[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, NaN",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},NaN]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, two states without log",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},1],[{\"used\":[[[]]],\"available\":[\"a\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, two states with log",
+  "text": "[[{\"used\":[[[\"a\"]]],\"available\":[]},1],[{\"used\":[[[]]],\"available\":[\"a\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": true
+  }
+ },
+ {
+  "name": "proof, string with an escape",
+  "text": "[[{\"used\":[[[\"\\u0061\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, string with a bad escape",
+  "text": "[[{\"used\":[[[\"\\q\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, string not closed",
+  "text": "[[{\"used\":[[[\"a]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, nested deeper than allowed",
+  "text": "[[[[[[[[[[[[]]]]]]]]]]]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, key longer than allowed",
+  "text": "[[{\"used\":[[[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, key as long as allowed",
+  "text": "[[{\"used\":[[[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "proof, text longer than allowed",
+  "text": "[[{\"used\":[[[]]],\"available\":[],\"pad\":\"{PAD}\"},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  },
+  "pad": 262144
+ },
+ {
+  "name": "proto key is only an unknown key",
+  "text": "[[{\"used\":[[[\"__proto__\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 1,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, two columns",
+  "text": "[[{\"used\":[[[\"a\",\"b\"]],[[\"c\"]]],\"available\":[\"d\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, one column too few",
+  "text": "[[{\"used\":[[[\"a\",\"b\"]]],\"available\":[\"d\"]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, one column too many",
+  "text": "[[{\"used\":[[[\"a\"]],[[\"b\"]],[[\"c\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, a column with two lists",
+  "text": "[[{\"used\":[[[\"a\"],[\"b\"]],[[\"c\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, an empty column",
+  "text": "[[{\"used\":[[[]],[[\"c\"]]],\"available\":[]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, a column with no list",
+  "text": "[[{\"used\":[[],[[\"c\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "group, key in two columns",
+  "text": "[[{\"used\":[[[\"a\"]],[[\"a\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": null,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, 2 by 2",
+  "text": "[[{\"used\":[[[\"a\"],[\"b\"]],[[\"c\"],[]]],\"available\":[\"d\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, all cells empty",
+  "text": "[[{\"used\":[[[],[]],[[],[]]],\"available\":[\"a\",\"b\",\"c\",\"d\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, a cell with two keys",
+  "text": "[[{\"used\":[[[\"a\",\"b\"],[]],[[],[]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, too few rows",
+  "text": "[[{\"used\":[[[\"a\"]],[[\"c\"]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, too many rows",
+  "text": "[[{\"used\":[[[\"a\"],[],[]],[[],[],[]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, a cell that is not a list",
+  "text": "[[{\"used\":[[\"a\",[]],[[],[]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, a key twice",
+  "text": "[[{\"used\":[[[\"a\"],[\"a\"]],[[],[]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": false,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, clone repeats a key",
+  "text": "[[{\"used\":[[[\"a\"],[\"a\"]],[[],[]]],\"available\":[\"a\"]},0]]",
+  "ok": true,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": true,
+   "log": false
+  }
+ },
+ {
+  "name": "grid, clone, a cell with two keys",
+  "text": "[[{\"used\":[[[\"a\",\"b\"],[]],[[],[]]],\"available\":[]},0]]",
+  "ok": false,
+  "spec": {
+   "keys": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "columns": 2,
+   "rows": 2,
+   "clone": true,
+   "log": false
+  }
+ }
+]
