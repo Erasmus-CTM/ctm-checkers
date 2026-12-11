@@ -20,6 +20,8 @@ from .proof import Proof, maxima_set, proof_flatten, proof_keys_sub, maxima_cmp
 
 
 def base64_encode(text):
+    if not isinstance(text, str):
+        raise ValueError("a key is a text, not " + repr(text))
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
 
 

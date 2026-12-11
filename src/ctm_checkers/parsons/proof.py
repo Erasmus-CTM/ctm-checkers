@@ -175,6 +175,8 @@ def proof_keys_sub(x, steps):
         return steps[x - 1][0]
     if isinstance(x, str):
         return x
+    if not isinstance(x, Proof):
+        raise ValueError("proof_keys_sub: a step number, a key or a proof, not " + repr(x))
     return Proof(x.op, tuple(proof_keys_sub(a, steps) for a in x.args))
 
 

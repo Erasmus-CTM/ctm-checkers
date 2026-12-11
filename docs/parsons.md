@@ -35,7 +35,7 @@ The cross-test (`python tools/parsons_crosstest.py live --image DIR --stack-sour
 expression and as a Python call, and compares the printed texts: 10702 cases (ordering of sets, trees, alternatives, edit
 distances with actions, assessments, dependency problems, model answers, decoding of the input's JSON, the whole path from the JSON to
 the assessment), among them a key used more than once (an input that clones), an `opt()` on top (Maxima's `nullproof`), step
-numbers that index no step (0, negative, past the end: an error, no wrap-round) and decoders that are given the shape of another input. `record` writes `tests/parsons/golden.json.gz`, which `tests/test_parsons.py` replays without Maxima.
+numbers that index no step (0, negative, past the end: an error, no wrap-round) and decoders that are given the shape of another input. Where the Python decoders differ from Maxima is on malformed JSON that no host produces: they refuse an extra object key, a missing `available` and a missing or negative timestamp,, and they decode the wrapped log form `[[{...},1]]`, which the Maxima decoders refuse. `record` writes `tests/parsons/golden.json.gz`, which `tests/test_parsons.py` replays without Maxima.
 
 ## The checker (`check`, call `parsons.check`)
 
@@ -46,7 +46,9 @@ this input is an error.
 
 **Clone.** With `"clone": true` (the input's `clone` option, which math-exercise sends with the request) every item may be used any
 number of times: the learner's list may repeat a key, a grouping's model answer may too, and the widget's `available` list holds every
-key. Without it a key used twice is an error. The decoders `parsons_decode` and `match_decode` do as the Maxima functions do and
+key. Without it a key used twice is an error, in the learner's list and in the model answer of an ordering and of a grouping. An ordering that
+clones is graded against every alternative, so its work is bounded: the items placed times the steps of all alternatives may not pass 1 000 000,
+and over it the answer is an error that asks for fewer copies. The decoders `parsons_decode` and `match_decode` do as the Maxima functions do and
 read a repeated key without complaint (`clone=False` asks for the strict reading), and read the first list of the first column, or the
 first cell of each column, of whatever shape the JSON has. The `#| tests:` of a question with `clone` build the learner's JSON as the
 widget does (`available` holds every key).

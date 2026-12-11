@@ -3,6 +3,7 @@ against Maxima's recorded results (tools/parsons_crosstest.py), the strict reade
 the vectors shared with ctm-libs and ctm-stack, the notation and the checker."""
 import gzip
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -391,3 +392,44 @@ def test_declarative_tests_run_the_authors_checker_in_custom_mode():
         "- name: starts with a\n  answers: {proof: [a, x]}\n  expect: correct\n"
         "- name: does not\n  answers: {proof: [b, a]}\n  expect: wrong\n")}
     assert [r["passed"] for r in run_question(options, ".")] == [True, True]
+
+
+def test_an_ordering_answer_with_a_repeated_key_is_an_error_without_clone():
+    request = {"mode": "parsons", "parsons": {"keys": ["b", "a", "n"], "columns": None, "rows": None, "clone": False}, "answer": "[a, a, b]",
+               "student": json.dumps([[{"used": [[["a", "b"]]], "available": ["n"]}, 1]])}
+    with pytest.raises(ValueError, match="uses a key twice"):
+        check(request)
+    # nested alternatives count too
+    with pytest.raises(ValueError, match="uses a key twice"):
+        check(dict(request, answer="c(a, [b, a])"))
+    # with clone the same answer is graded (b is missing: partly right), and a key in two alternatives of the same tree is the author's to use
+    graded = check(dict(request, parsons=dict(request["parsons"], clone=True), student=json.dumps([[{"used": [[["a", "b"]]], "available": ["b", "a", "n"]}, 1]])))
+    assert graded["status"] == "partial"
+
+
+def test_the_grading_work_of_an_ordering_that_clones_is_bounded():
+    keys = list("abcdefg")
+    def request(used):
+        return {"mode": "parsons", "parsons": {"keys": keys, "columns": None, "rows": None, "clone": True}, "answer": "c(a, b, c, d, e, f, g)",
+                "student": json.dumps([[{"used": [[used]], "available": keys}, 1]])}
+    began = time.perf_counter()
+    assert check(request(list("gfedcba")))["status"] == "correct"           # 7 steps, 5040 alternatives: graded
+    with pytest.raises(ValueError, match="too many items"):
+        check(request(["a"] * 400))
+    assert time.perf_counter() - began < 10, "400 copies must be refused promptly"
+    # a grouping that clones is cheap whatever its length
+    began = time.perf_counter()
+    grouping = {"mode": "parsons", "parsons": {"keys": ["a", "b"], "columns": 2, "rows": None, "headers": ["X", "Y"], "clone": True}, "answer": "{X: [a], Y: [b]}",
+                "student": json.dumps([[{"used": [[["a"] * 200], [["b"] * 200]], "available": ["a", "b"]}, 1]])}
+    check(grouping)
+    assert time.perf_counter() - began < 5
+
+
+def test_malformed_arguments_of_the_ports_are_value_errors():
+    steps = [["a", "A"], ["b", "B"]]
+    with pytest.raises(ValueError):
+        P.match_answer([["a", []], ["b", "a"]], steps, True)
+    with pytest.raises(ValueError):
+        P.proof_keys_sub(P.Proof("proof", (True,)), steps)
+    with pytest.raises(ValueError):
+        P.proof_keys_sub(True, steps)

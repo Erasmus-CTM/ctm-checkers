@@ -80,18 +80,22 @@ def _result(score, feedback, assessment):
     return {"status": status, "score": score, "feedback": feedback, "assessment": assessment}
 
 
+# The most (items placed x steps of all alternatives) that the grading of an ordering that clones does: about a second.
+MAX_CLONE_WORK = 1000000
+
+
 def check(request):
     keys, columns, rows, clone = _spec(request)
     partial = _flag(request, "partial", True)
     states = read_answer(request.get("student"), keys=keys, columns=columns or 1, rows=rows, clone=clone, log=False)
     state = states[0]
     if columns is None:
-        return _check_proof(request, keys, state, partial)
+        return _check_proof(request, keys, state, partial, clone)
     return _check_columns(request, keys, columns, rows, state, partial, clone)
 
 
 # ---------------------------------------------------------------- an ordering
-def _check_proof(request, keys, state, partial):
+def _check_proof(request, keys, state, partial, clone=False):
     student = list(state["used"][0][0])
     known = set(keys)
     chains_text = request.get("depends") or ""
@@ -111,10 +115,19 @@ def _check_proof(request, keys, state, partial):
         raise ValueError("parsons: iff() has two parts, opt() one and ind() four")
     if isinstance(tree, Proof) and tree.op == "proof_opt":
         raise ValueError("parsons: the answer cannot be a single opt(); put it in a list with the steps that are required")
-    for k in tree_keys(tree):
+    used_keys = tree_keys(tree)
+    for k in used_keys:
         if k not in known:
             raise ValueError("parsons: the answer uses the unknown key %r" % k)
+    if not clone and len(set(used_keys)) != len(used_keys):
+        raise ValueError("parsons: the answer uses a key twice")
     alternatives = proof_alternatives(tree)
+    if clone:
+        # An input that clones lets the learner put as many copies as the reader allows; the distance is computed against every alternative,
+        # so the work is bounded before it is done.
+        work = len(student) * sum(len(proof_flatten(a).args) for a in alternatives)
+        if work > MAX_CLONE_WORK:
+            raise ValueError("parsons: the arrangement has too many items to be graded (%d); take some copies away" % len(student))
     distance, actions = proof_assessment(student, alternatives)
     length = max(len(student), max(len(proof_flatten(a).args) for a in alternatives))
     score = 1.0 if distance == 0 else (max(0.0, 1.0 - distance / max(1, length)) if partial else 0.0)

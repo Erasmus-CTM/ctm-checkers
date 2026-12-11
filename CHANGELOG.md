@@ -24,9 +24,14 @@ diff (docs/goldens.md).
   reads the input type `parsons` for the native engine (`PARSONS_TYPES`; options `hideanswer` and `allowempty`).
   `check` honours the input's `clone` option (every item may be used any number of times: repeated keys in the learner's list and in
   a grouping's model answer; the request's `parsons.clone`), and the `#| tests:` of such a question build the widget's own state
-  (`available` holds every key). The decoders and `proof_keys_sub` follow Maxima where the strict reader would not: a repeated key
+  (`available` holds every key). The decoders and `proof_keys_sub` follow Maxima on the points the cross-test covers: a repeated key
   is decoded, a step number of 0, below 0 or past the end is an error (not Python's wrap-round), an `opt()` on top gives
-  `[inner, nullproof]` in `proof_alternatives` (and is refused as an answer by `check`).
+  `[inner, nullproof]` in `proof_alternatives` (and is refused as an answer by `check`). They differ from Maxima on malformed JSON that no
+  host produces: they refuse an extra object key, a missing `available` and a missing or negative timestamp, and they decode the wrapped log form
+  `[[{...},1]]` that Maxima's decoders refuse; malformed arguments (a step that is neither a number, a key nor a proof; a cell that is not a text) are a `ValueError`.
+  Without `clone` a key used twice in an ordering answer is an error, as it is in a grouping's; with `clone` the grading of an ordering is
+  bounded (the items placed times the steps of all alternatives, at most 1 000 000) and an arrangement over it is an error that asks for
+  fewer copies.
 
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
   `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
