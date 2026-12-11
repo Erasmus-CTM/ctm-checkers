@@ -46,8 +46,16 @@ diff (docs/goldens.md).
   a division to the left; the filter stops at the first thing it marks). It is compared with the unmodified PHP classes in ctm-stack
   (`tests/native/test_php_parity_units.py`) and, in this repository, against the rows of `tests/stack/data/php-units-admission.json.gz`
   (`tests/stack/test_units_admission.py`). The default boundary is unchanged: neither option is set outside a units input.
-  Known difference, recorded in the tests: in the modes that do not accept spaces, STACK's security filter leaves out the product that a
-  fixed space marked invalid, and the shared parser still reports a forbidden name inside it (the answer is invalid in both).
+  Known difference, recorded in the tests: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
+  Review fixes: (1) the message of the filter 210 now reaches a valid answer: when the filter 410 splits the name `x10` (`insertstars` 2 and 5)
+  the answer stays valid, and `admitExpression` carries the message as `notice` on the admitted result (its `feedback` stays empty), as STACK shows it with
+  the interpretation of the valid answer; the golden rows hold it and the tests compare the messages of valid rows too. (2) A name that is followed
+  by a number that starts with the decimal point (`x.5`, `ms0.5`, `ab2.5`) is refused in every mode, with the grammar's trailing-text message: in the
+  modes that split the name (2 and 5) the answer was accepted and the last digit and the point were made one number (`m*s*0.5` where STACK has
+  `m*s*0*.5`), a case that STACK refuses when the answer has another space. (3) The golden file lists the rows that it skips (`skipped`: STACK accepts
+  and the grammar refuses, or both refuse and the text differs, with what each side said) and its tests check that the native admission refuses every one:
+  a row that STACK refuses and the native admission accepts is never skipped. The file is produced by `python tests/native/test_php_parity_units.py FILE`
+  of ctm-stack (the units' tests: `tests/stack/test_units_admission.py`).
   The message of the free text input that STACK would grade by hand now says that `manualgraded:false` has the input graded automatically.
 
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,

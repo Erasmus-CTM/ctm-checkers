@@ -181,7 +181,7 @@
     // factor is the variable x and whose second is a power of 10 (x*10^2*m, x*10^2/s, x*10^2), and every variable x10 (the name that the
     // lexer makes of "x10"). It stops at the first one that it marks. The products it marks are invalid: the security check does not look inside them. The items that it marks carry
     // `x210` (and `x210id` for the name x10, which the filter 410 can still split into two names that are not marked: the error stays and the
-    // answer is valid, as STACK has it); an error is given once, with the first one.
+    // answer is valid, as STACK has it, and its message goes with the valid answer: the result carries it as `notice`); an error is given once, with the first one.
     const OPEN = ['(', '[', '{'], CLOSE = [')', ']', '}'];
     function markUsedAsMultiplication(items) {
       const isTen = item => item !== undefined && item.k === 'number' && /^[0-9]+$/.test(item.v) && Number(item.v) === 10;
@@ -357,6 +357,9 @@
       const bits = MODE_BITS[insertstars];
       const items = starItems(markSpaces(text) ?? text);
       if (items === null) return null;
+      // A name that ends in digits and is followed by a number that starts with the decimal point (ms0.5) is the grammar's own refusal (trailing text). The
+      // filters that split a name would make a decimal number of the last digit and the point (ms0.5 is m*s*0.5), where STACK has m*s*0*.5.
+      if (items.some((item, i) => i > 0 && item.k === 'number' && item.v[0] === '.' && item.star === null && item.pre === '' && items[i - 1].k === 'name' && !items[i - 1].call && /[0-9]$/.test(items[i - 1].v))) return null;
       // The limits are those of the answer as written; the starred text has up to twice the tokens.
       if (!text.trim() || text.length > limits.MAX_CHARS) invalid('Empty or oversized expression');
       if (items.length > limits.MAX_TOKENS) invalid('Too many tokens');
@@ -677,7 +680,9 @@
         }
         const messages = [...operatorMessages(tree, text, forbiddenSet), ...identifierMessages(text, keys, names, forbiddenSet, noWords, noWords, allowedSet)];
         if (messages.length) invalid([...leading, ...messages].join(' '));
-        return {schema: 1, stackCommit: data.stackCommit, status: 'admitted', normalized, canonical: writtenText(tree), tree, feedback: ''};
+        // The message of the filter 210 is a message of a valid answer when the filter 410 has split the name x10 and nothing else is wrong: it is carried
+        // as `notice` (the feedback of an admitted answer stays empty) and shown with the answer, which stays valid.
+        return {schema: 1, stackCommit: data.stackCommit, status: 'admitted', normalized, canonical: writtenText(tree), tree, feedback: '', ...(leading.length ? {notice: leading.join(' ')} : {})};
       } catch (error) {
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};

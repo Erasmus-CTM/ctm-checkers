@@ -4,7 +4,9 @@ units answer tests.
 The expected rows of the golden file come from STACK's own PHP classes at the pinned commit (stack_units_input with a units security, filters 210,
 402, 403, 410 and 998, no CAS), produced with tests/native/oracle/inputs.php of ctm-stack. Rows on which the shared parser is known to say more than
 STACK (the security messages that STACK's filter 998 leaves out of a product that a fixed space marked invalid, when the mode does not accept
-spaces) are not in the file."""
+spaces) and the answers that STACK accepts and the grammar of the engine refuses (a lexer difference) are listed apart, under `skipped`, with
+what the native admission said: a row there is never one that the native admission accepts and STACK refuses. The file is produced by
+`python tests/native/test_php_parity_units.py FILE` of ctm-stack."""
 import gzip
 import json
 import shutil
@@ -26,7 +28,7 @@ vm.runInNewContext(p.source, context, {timeout: 2000});
 const api = context.module.exports(p.data);
 const bundled = {};
 vm.runInNewContext(p.bundle, bundled, {timeout: 2000});
-const run = a => p.cases.map(c => { const r = a.admitExpression(c[0], {insertstars: c[1], units: true, xMultiplication: true, extended: true}); return [r.status === 'admitted', r.status === 'admitted' ? '' : r.feedback]; });
+const run = a => p.cases.map(c => { const r = a.admitExpression(c[0], {insertstars: c[1], units: true, xMultiplication: true, extended: c[2] !== false}); return [r.status === 'admitted', r.status === 'admitted' ? (r.notice || '') : r.feedback]; });
 process.stdout.write(JSON.stringify([run(api), run(bundled.CTMCheckersStack.admission)]));
 '''
 
@@ -59,10 +61,20 @@ def test_the_units_of_a_units_input_are_those_of_stack():
 
 def test_the_admission_of_a_units_answer_is_what_stack_says(golden):
     assert shutil.which('node'), 'Node 22 or 24 is required'
-    assert golden['stack_commit'] == '33383047af39c204bf4442802a058f8b918b2b1b' and len(golden['rows']) > 1500
+    assert golden['stack_commit'] == '33383047af39c204bf4442802a058f8b918b2b1b' and len(golden['rows']) > 3000
+    # the message of a valid answer is compared too (the filter 210 and the name x10: the answer is valid and carries the message as `notice`)
+    assert any(row[2] and row[3] for row in golden['rows'])
     for outcome in run([row[:2] for row in golden['rows']]):
         for row, (valid, feedback) in zip(golden['rows'], outcome):
             assert (valid, normal(feedback)) == (row[2], row[3]), row
+
+
+def test_the_rows_that_the_golden_file_skips_are_only_those_that_stack_accepts_or_that_both_refuse(golden):
+    # [answer, mode, STACK valid, STACK messages, native message]: the native admission refuses every one of them and never accepts what STACK refuses
+    assert len(golden['skipped']) > 50
+    for outcome in run([row[:2] + [False] for row in golden['skipped']]):
+        for row, (valid, feedback) in zip(golden['skipped'], outcome):
+            assert not valid and normal(feedback) == row[4], row
 
 
 def test_units_are_readable_only_in_a_units_context():
@@ -137,3 +149,33 @@ def test_a_free_text_that_is_graded_by_hand_tells_the_author_how_to_have_it_grad
     with pytest.raises(UnsupportedQuestion) as caught:
         import_xml(question('algebraic', 'manualgraded:true'), native=True)
     assert 'manualgraded:false' in str(caught.value)
+
+
+def test_the_forbidden_and_allowed_words_and_the_names_of_the_question_with_a_unit_in_the_answer():
+    # What STACK's classes answer for a unit in the answer of a units input (compared with them by ctm-stack's test_php_parity_units.py): a word that the
+    # input forbids is refused even if it is a unit, a word that it allows is read, the names of the question do not hide a unit, and without the units
+    # (`nounits`: units false) a unit is a name like another.
+    assert shutil.which('node')
+    package = resources.files('ctm_checkers.stack')
+    program = r'''
+const fs = require('node:fs'), vm = require('node:vm');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {module: {exports: {}}};
+vm.runInNewContext(p.source, context, {timeout: 2000});
+const api = context.module.exports(p.data);
+process.stdout.write(JSON.stringify(p.cases.map(([text, options]) => { const r = api.admitExpression(text, {insertstars: 0, ...options}); return [r.status === 'admitted', r.feedback]; })));
+'''
+    forbid = {'units': True, 'forbiddenWords': ['m', 'kg', 'Hz']}
+    cases = [(text, forbid) for text in ('m', '3*m', 'km', '3*km', 'kg', 's', 'mol', 'Hz')]
+    cases += [(text, {'units': True, 'allowedWords': ['m']}) for text in ('m', '3*m', 'km')]
+    cases += [(text, {'units': True, 'questionVariables': ['m', 'km', 's'], 'authorNames': ['m', 'km', 's']}) for text in ('m', '3*km', 's', 'kg')]
+    cases += [(text, {'units': False}) for text in ('mol', 'm', 'Hz', 'kg')]
+    out = subprocess.run(['node', '-e', program], capture_output=True, text=True, timeout=60, check=True, input=json.dumps(dict(
+        source=package.joinpath('admission.js').read_text(encoding='utf-8'), data=json.loads(package.joinpath('admission-data.json').read_text(encoding='utf-8')),
+        cases=cases)))
+    seen = [(valid, normal(feedback)) for valid, feedback in json.loads(out.stdout)]
+    refused = lambda word: (False, 'Forbidden variable or constant: %s.' % word)
+    assert seen == [refused('m'), refused('m'), (True, ''), (True, ''), refused('kg'), (True, ''), (True, ''), refused('Hz'),
+                    (True, ''), (True, ''), (True, ''),
+                    (True, ''), (True, ''), (True, ''), (True, ''),
+                    refused('mol'), (True, ''), (True, ''), (True, '')], seen

@@ -46,8 +46,12 @@ are readable and the filter that splits a run of letters into single letters lea
 under a synonym (`hz`, `days`, `mols`) gets STACK's message that names the unit to use. The data is read from the pinned STACK by
 `tools/stack_native/stack_input_data.py` (checked in CI), and the behaviour is compared with the unmodified PHP classes by ctm-stack's
 `tests/native/test_php_parity_units.py` and with a golden file of their results here (`tests/stack/test_units_admission.py`).
-One difference is recorded: where the mode does not accept spaces, STACK's security filter does not look inside a product that a fixed
-space has marked invalid, so it says less than the shared parser (the answer is invalid in both).
+One difference is recorded: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
+When the filter 410 splits the name `x10` (`insertstars` 2 and 5) the answer stays valid and the message of the filter 210 goes with it: the
+admitted result carries it as `notice` (its `feedback` stays empty) for a consumer that shows the messages of a valid answer. A name that is
+followed by a number that starts with the decimal point (`ms0.5`) is refused in every mode (STACK reads two factors there, which the filters that split
+the name would turn into one number). `tests/stack/data/php-units-admission.json.gz` lists the rows that it does not compare as `skipped`: the native
+admission refuses every one of them, and a row that STACK refuses and the native admission accepts is never skipped.
 
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS
