@@ -123,8 +123,7 @@ def _shared():
     if _SHARED is None:
         names = public_names()
         # Private helpers under their old names (not part of the contract).
-        from .. import parsons
-        names.update(parsons=parsons, _math_tf=TRANSFORMATIONS, _mj=json, _mre=re, _FRAC_RE=_FRAC_RE,
+        names.update(_math_tf=TRANSFORMATIONS, _mj=json, _mre=re, _FRAC_RE=_FRAC_RE,
                      _numeric_not_reduced=numeric_not_reduced, _split_top=split_top, _round_places=round_places,
                      _sigfigs_round=sigfigs_round, _parse_tol=parse_tolerance, _canon_form=canon_form,
                      _normalize_custom_result=normalize_result)
@@ -142,6 +141,12 @@ def namespace(request=None):
     scope = {"__name__": "_ctm_math_exercise", "__doc__": None, "__package__": None, "__loader__": None, "__spec__": None}
     scope.update(_shared())
     if request is not None:
+        inputs = request.get("response", {}).get("inputs") if isinstance(request.get("response"), dict) else None
+        if isinstance(inputs, dict) and any(isinstance(item, dict) and item.get("type") == "parsons" for item in inputs.values()):
+            # The helpers of the drag-and-drop input (proof_alternatives, proof_assessment, ...) are there for a checker of an exercise that has
+            # one; the frozen namespace of every other exercise stays as it was.
+            from .. import parsons
+            scope["parsons"] = parsons
         if "vars" in request:
             variables = request["vars"]
             scope["_math_vars"] = variables
