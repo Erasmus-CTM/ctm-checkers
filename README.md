@@ -37,7 +37,7 @@ pytest tests
 python tools/build.py                 # after changing src/: regenerate _extensions/ctm-checkers/
 python tools/golden.py verify --adapter src --variants <math-exercise checkout>
 PYTHONPATH=src python tools/stack_native/check_corpus.py --check   # STACK's corpus replay
-python tools/golden.py update --change <finding> --stack-legacy _ci/stack-sympy   # a grading change (docs/goldens.md)
+python tools/golden.py update --change <finding> --stack-sympy _ci/stack-sympy   # a grading change (docs/goldens.md)
 ```
 
 `verify` records authored rows with the umbrella's recorder: check out
@@ -46,10 +46,9 @@ first (docs/goldens.md).
 
 CI (`Tests`, `Pyodide`) checks the generated folder and the released
 versions (`tools/released.json`), runs the tests on `src/` and on the built
-wheels, verifies the golden tables with the built wheels and with
-math-exercise 0.10.0's and stack-sympy `f450bcd`'s own code, and makes sure
-that mutations of the checks fail them, on Python 3.9 to 3.13 and in Pyodide
-0.27.2 and 0.28.3. A local `verify` works on any of those Python versions.
+wheels, verifies the golden tables with the built wheels, and makes sure
+that mutations of the checks fail them (nightly), on Python 3.9 to 3.13 and in
+Pyodide 0.27.2 and 0.28.3 (campaigns). A local `verify` works on any of those Python versions.
 A pull request that changes golden rows must name its grading change and
 list it in the CHANGELOG (`golden.py check-changelog`).
 `Native STACK` compares the STACK engine with native STACK in Maxima (and,

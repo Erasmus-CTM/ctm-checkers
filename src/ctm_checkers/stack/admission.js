@@ -39,6 +39,17 @@
       [' else if ', '%%STACKELSEIF%%'], [' if ', '%%STACKIF%%'], [':if ', ':%%STACKIF%%'],
       [' then ', '%%STACKTHEN%%'], [' else ', '%%STACKELSE%%']];
     const mark = '@@Is@@';
+    // The native engine reads the parts of STACK's student grammar that the bounded subset leaves out when `extended` is set: the relations
+    // < > <= >= #, the postfix ! and !!, string literals, and calls of the names that STACK lets a student call (the names of its security map
+    // that students may call, the names of two characters or fewer, the input's allowed words). The Python reference (student_input.py) has
+    // none of these, so the bounded subset stays what a call without the option reads; the flag is read by the helpers below while one
+    // (synchronous) admitExpression runs.
+    let extendedMode = false, callPolicy = null, literals = [];
+    const RELATIONS = new Set(['<', '>', '<=', '>=', '#']);
+    // The text of the string literals that were set aside before the stars and spaces were read ("s0", "s1", ...), put back into a text or a node.
+    const unmaskText = value => extendedMode && literals.length ? value.replace(/"s([0-9]+)"/g, (found, index) => literals[Number(index)] ?? found) : value;
+    const CHAINED = operator => 'You appear to have "chained operators" e.g. \\(a ' + operator + ' b ' + operator + ' c\\).  You need to connect individual clauses with logical operations such as \\(and\\) or \\(or\\).';
+    const RELATION_TEX = {'<': '<', '<=': '\\leq ', '>': '>', '>=': '\\geq', '#': '\\neq ', '=': '='};
     const comma = 'A comma in your expression appears in a strange way.  Commas are used to separate items in lists, sets etc.  You need to use a decimal point, not a comma, in floating point numbers.';
     class AdmissionError extends Error {
       constructor(message, status = 'invalid') { super(message); this.status = status; }
@@ -96,7 +107,9 @@
     // (null, 'insert': a missing *, 'space': a fixed space, 'func': an unknown function's) and `call` when it is
     // a function's name. Null when the text has a character that the grammar's lexer refuses.
     function starItems(marked) {
-      const pattern = /([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/y;
+      const pattern = extendedMode
+        ? /([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|<=|>=|!!|[=+*/^(),{}\[\]<>#!-])|("(?:[^"\\]|\\.)*"))/y
+        : /([ \t\n\r\f\v]*)(?:(@@Is@@)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/y;
       const items = [];
       let pos = 0, space = false;
       while (pos < marked.length) {
@@ -106,9 +119,9 @@
         if (!match) return null;
         pos = pattern.lastIndex;
         if (match[2] !== undefined) { space = true; continue; }
-        const value = match[3] ?? match[4] ?? match[5];
+        const value = match[3] ?? match[4] ?? match[5] ?? match[6];
         if (value === '+-') return null;
-        items.push({k: match[3] !== undefined ? 'number' : match[4] !== undefined ? 'name' : 'op', v: value,
+        items.push({k: match[3] !== undefined ? 'number' : match[4] !== undefined ? 'name' : match[6] !== undefined ? 'string' : 'op', v: value,
           pre: match[1], star: space ? 'space' : null, call: false});
         space = false;
       }
@@ -280,8 +293,10 @@
         ranges: insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []};
     }
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
-    const lex = () => /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/g;
-    const tokenKind = m => m[1] !== undefined ? 'number' : m[2] !== undefined ? 'name' : 'op';
+    const lex = () => extendedMode
+      ? /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|<=|>=|!!|[=+*/^(),{}\[\]<>#!-])|("(?:[^"\\]|\\.)*"))/g
+      : /[ \t\n\r\f\v]*(?:((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|([%_A-Za-z][%_A-Za-z0-9]*)|(\*\*|\+\-|[=+*/^(),{}\[\]-]))/g;
+    const tokenKind = m => m[1] !== undefined ? 'number' : m[2] !== undefined ? 'name' : m[4] !== undefined ? 'string' : 'op';
     function caseMessage(name, variants, kind, allowedWords = noWords) {
       // get_case_variants: the spellings of the security map, then the input's allowed words of the same letters; sorted, not unique.
       const spellings = [...(variants.get(name.toLowerCase()) || []), ...[...allowedWords].sort().filter(word => word.toLowerCase() === name.toLowerCase())].sort();
@@ -319,6 +334,7 @@
         let operator = null;
         if (['binary', 'unary', 'logical'].includes(n.kind)) operator = n.value === '**' ? '^' : n.value;
         else if (n.kind === 'equation') operator = '=';
+        else if (n.kind === 'compare' || n.kind === 'postfix') operator = n.value;
         if (operator !== null && !found.includes(operator)) found.push(operator);
         if (n.kind === 'list' || n.kind === 'index') brackets = true;
         if (n.kind === 'set') braces = true;
@@ -336,7 +352,7 @@
     function identifierMessages(text, keys, authorNames, forbiddenWords = noWords, skip = noWords, skipTokens = noWords, allowedWords = noWords) {
       // finditer intentionally continues past gaps, as the Python reference
       // does when constructing diagnostics for a rejected expression.
-      const tokens = [...text.matchAll(lex())].map(m => [tokenKind(m), m[1] ?? m[2] ?? m[3]]);
+      const tokens = [...text.matchAll(lex())].map(m => [tokenKind(m), m[1] ?? m[2] ?? m[3] ?? m[4]]);
       const calls = [], variables = [];
       tokens.forEach(([kind, name], index) => {
         if (kind !== 'name' || logic.has(name) || name === 'true' || name === 'false' || skipTokens.has(index)) return;
@@ -386,7 +402,7 @@
           const character = source[position];
           invalid('Unexpected character ' + quoted(character) + ' (U+' + character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + ') at position ' + position);
         }
-        const kind = tokenKind(match), value = match[1] ?? match[2] ?? match[3];
+        const kind = tokenKind(match), value = match[1] ?? match[2] ?? match[3] ?? match[4];
         if (value === '+-') unsupported('Plus/minus input requires explicit alternatives');
         if (kind === 'number' && value.length > limits.MAX_DIGITS) invalid('Number too long');
         out.push([kind, value, pattern.lastIndex - value.length, pattern.lastIndex]);
@@ -403,6 +419,8 @@
     function parse(text, insertstars, report = null, factor = 1) {
       const tokens = tokenize(text, factor);
       let pos = 0;
+      // The nodes that a bracket closed: (a<b)<c is not a chain.
+      const grouped = new Set();
       const current = () => tokens[pos][1];
       function take(value) { if (current() !== value) invalid('Expected ' + quoted(value)); pos++; }
       function expression(minimum = 0, depth = 0) {
@@ -413,16 +431,21 @@
         if (value === 'not' || value === 'nounnot') lhs = node('logical', 'not', [expression(5, depth + 1)]);
         else if (value === 'true' || value === 'false') lhs = node('boolean', value);
         else if (kind === 'number') lhs = node('number', value);
+        else if (kind === 'string') lhs = node('string', unmaskText(value));
         else if (kind === 'name') {
           if (current() === '(') {
-            if (!allowedFunctions.has(value.toLowerCase())) invalid('Function ' + value + ' is not allowed; use ' + value + '*(...) for multiplication');
+            // The extended grammar calls what STACK lets a student call, under the name as typed; the bounded one only its list, in lower case.
+            const listed = allowedFunctions.has(value.toLowerCase()), approved = !!(callPolicy && callPolicy(value));
+            if (!listed && !approved) invalid('Function ' + value + ' is not allowed; use ' + value + '*(...) for multiplication');
             take('(');
             const args = [];
             if (current() !== ')') do { args.push(expression(0, depth + 1)); if (current() !== ',') break; take(','); } while (true);
-            take(')'); lhs = node('call', value.toLowerCase(), args);
+            take(')'); lhs = node('call', listed ? value.toLowerCase() : value, args);
+            // (the extended grammar marks a call that STACK lets a student make and that the native engine does not refuse)
+            if (approved) lhs.policy = true;
           } else lhs = node('name', value);
         } else if (value === '+' || value === '-') lhs = node('unary', value, [expression(25, depth + 1)]);
-        else if (value === '(') { lhs = expression(0, depth + 1); take(')') }
+        else if (value === '(') { lhs = expression(0, depth + 1); take(')'); if (extendedMode) grouped.add(lhs); }
         else if (value === '[' || value === '{') {
           const closing = value === '[' ? ']' : '}', items = [];
           if (current() !== closing) do { items.push(expression(0, depth + 1)); if (current() !== ',') break; take(','); } while (true);
@@ -431,11 +454,12 @@
         while (true) {
           const op = current();
           if (op === '[' && 40 >= minimum) { take('['); const idx = expression(0, depth + 1); take(']'); lhs = node('index', '', [lhs, idx]); continue; }
+          if (extendedMode && (op === '!' || op === '!!') && 40 >= minimum) { pos++; lhs = node('postfix', op, [lhs]); continue; }
           const previous = tokens[pos - 1], following = tokens[pos];
           const implied = !logic.has(following[1]) && previous[3] === following[2]
             && (previous[0] === 'number' || previous[1] === ')')
             && (following[0] === 'name' || following[1] === '(' || (previous[1] === ')' && following[0] === 'number'));
-          const bp = implied ? 20 : (binding.get(op) ?? -1);
+          const bp = implied ? 20 : extendedMode && RELATIONS.has(op) ? 6 : (binding.get(op) ?? -1);
           if (bp < minimum) break;
           if (implied && !insertstars) invalid('Missing * for multiplication (this input requires an explicit *)');
           if (!implied) pos++;
@@ -444,7 +468,12 @@
           const rhs = expression(op === '^' || op === '**' || (report && bp === 20) ? bp : bp + 1, depth + 1);
           if (report && !implied && report.invalid.has(tokens[operator][2])) report.ranges.push([begin, pos]);
           if (!implied && logic.has(op)) lhs = node('logical', logic.get(op), [lhs, rhs]);
-          else if (!implied && op === '=') {
+          else if (!implied && extendedMode && (op === '=' || RELATIONS.has(op))) {
+            // STACK's filter 050: a relation with a relation as an operand (not one that a bracket closed) is a chain.
+            const relation = n => (n.kind === 'equation' || n.kind === 'compare') && !grouped.has(n);
+            if (relation(lhs) || relation(rhs)) invalid(CHAINED(RELATION_TEX[op]));
+            lhs = op === '=' ? node('equation', '=', [lhs, rhs]) : node('compare', op, [lhs, rhs]);
+          } else if (!implied && op === '=') {
             if (lhs.kind === 'equation' || rhs.kind === 'equation') unsupported('Chained equations are unsupported');
             lhs = node('equation', '=', [lhs, rhs]);
           } else lhs = node('binary', implied ? '*' : op, [lhs, rhs]);
@@ -457,7 +486,7 @@
     }
     function precedence(n) {
       if (n.kind === 'logical') return logicPrecedence.get(n.value);
-      if (n.kind === 'equation') return 6;
+      if (n.kind === 'equation' || n.kind === 'compare') return 6;
       if (n.kind === 'unary') return 25;
       return n.kind === 'binary' ? binding.get(n.value) : 40;
     }
@@ -470,17 +499,21 @@
       if (n.kind === 'list' || n.kind === 'set') return (n.kind === 'list' ? '[' : '{') + n.children.map(writtenText).join(',') + (n.kind === 'list' ? ']' : '}');
       if (n.kind === 'call') return n.value + '(' + n.children.map(writtenText).join(',') + ')';
       if (n.kind === 'index') return child(n.children[0], 40) + '[' + writtenText(n.children[1]) + ']';
+      if (n.kind === 'postfix') return child(n.children[0], 40) + n.value;
+      if (n.kind === 'string') return n.value;
       if (n.kind === 'unary') return n.value + child(n.children[0], 25);
       if (n.kind === 'logical' && n.value === 'not') return 'not ' + child(n.children[0], 5);
       const power = n.kind === 'binary' && ['^', '**'].includes(n.value);
       let op = n.value === '**' ? '^' : n.value;
       if (n.kind === 'logical') op = ' ' + op + ' ';
-      return child(n.children[0], precedence(n), power) + op
+      // A relation with a relation as an operand is only read when a bracket closed the operand (a chain is refused), so the brackets are written on both sides.
+      const relation = n.kind === 'equation' || n.kind === 'compare';
+      return child(n.children[0], precedence(n), power || relation) + op
         + child(n.children[1], power && n.children[1].kind === 'unary' ? 25 : precedence(n), !power);
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = []} = options;
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false} = options;
       for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
       // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
@@ -489,11 +522,20 @@
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
+      extendedMode = extended === true; literals = [];
+      callPolicy = extendedMode ? name => !isUnsafeWord(name) && isCallable(name, keys, forbiddenSet, allowedSet) : null;
       try {
         normalized = studentText(raw);
+        // The string literals are set aside as "s0", "s1", ... while the stars and spaces are read (a space in a string is no product).
+        let masked = normalized;
+        if (extendedMode) {
+          masked = normalized.replace(/"(?:[^"\\]|\\.)*"/g, found => { literals.push(found); return '"s' + (literals.length - 1) + '"'; });
+          // STACK's security check refuses the apostrophe (it quotes a name or a call) before anything is evaluated.
+          if (masked.includes("'")) invalid('Apostrophes are not permitted in responses.');
+        }
         // STACK's filters insert the missing stars and the fixed spaces, then the mode decides whether they are errors.
-        const fixed = fixStars(normalized, insertstars, noSplit);
-        let text = normalized, factor = 1;
+        const fixed = fixStars(masked, insertstars, noSplit);
+        let text = masked, factor = 1;
         if (fixed) {
           text = fixed.text; factor = 2;
           if (fixed.errors.length) {
@@ -502,11 +544,11 @@
             try { parse(text, 1, report, 2); } catch (error) { if (!(error instanceof AdmissionError)) throw error; report.ranges = []; }
             const skipped = new Set();
             for (const [from, to] of [...report.ranges, ...fixed.ranges]) for (let index = from; index < to; index++) skipped.add(index);
-            invalid([...fixed.errors, ...identifierMessages(text, keys, names, forbiddenSet, new Set(fixed.trig), skipped, allowedSet)].join(' '));
+            invalid(unmaskText([...fixed.errors, ...identifierMessages(text, keys, names, forbiddenSet, new Set(fixed.trig), skipped, allowedSet)].join(' ')));
           }
         } else {
-          const [spaces, trig] = spaceMessages(normalized);
-          if (spaces.length) invalid([...spaces, ...(trig.size ? [] : identifierMessages(normalized, keys, names, forbiddenSet, noWords, noWords, allowedSet))].join(' '));
+          const [spaces, trig] = spaceMessages(masked);
+          if (spaces.length) invalid(unmaskText([...spaces, ...(trig.size ? [] : identifierMessages(masked, keys, names, forbiddenSet, noWords, noWords, allowedSet))].join(' ')));
         }
         let tree;
         try { tree = parse(text, 1, null, factor); }
@@ -524,6 +566,8 @@
       } catch (error) {
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
+      } finally {
+        extendedMode = false; callPolicy = null; literals = [];
       }
     }
     return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, isUnsafeWord});

@@ -413,8 +413,18 @@ def test_a_grading_change_keeps_its_first_version():
     assert golden.change_versions(golden.record_change({}, 'S-02', '0.5.0')) == ['0.5.0']
 
 
-def test_legacy_results_are_what_the_legacy_adapter_verifies():
+def test_a_row_that_a_grading_change_changed_is_verified_by_its_current_result():
+    # The earlier result ("legacy") is data of the row; verify runs the current one.
     changed = row('a', {'score': 0}, legacy={'score': 1}, changes=['S-01'])
     assert golden.expected_output(changed) == (True, {'score': 0})
-    assert golden.expected_output(changed, legacy=True) == (True, {'score': 1})
-    assert golden.expected_output(row('b', {'score': 1}), legacy=True) == (True, {'score': 1})
+    assert golden.expected_output(row('b', {'score': 1})) == (True, {'score': 1})
+
+
+def test_the_legacy_replay_is_retired(capsys):
+    # The nightly replay of the pre-consolidation code is gone: no adapter, no option, no recorder that needs it.
+    for arguments in (['verify', '--adapter', 'legacy'], ['record'], ['import-capture', 'x', '--math-exercise', 'y'],
+                      ['verify', '--stack-legacy', 'x'], ['update', '--change', 'S-01', '--legacy', 'x']):
+        with pytest.raises(SystemExit) as stop:
+            golden.main(arguments)
+        assert stop.value.code == 2, arguments
+    assert not hasattr(golden, 'Legacy') and not hasattr(golden.golden_stack, 'legacy')

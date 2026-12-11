@@ -61,12 +61,17 @@ def test_default_gate_keeps_full_source_wheel_and_release_checks():
     assert steps["A pull request that changes golden rows follows the rules of grading changes (H2, names, version, CHANGELOG)"]["if"] == "github.event_name == 'pull_request'"
 
 
-def test_legacy_goldens_and_mutations_run_nightly_or_by_campaign_only():
+def test_the_legacy_golden_replay_is_retired_and_mutations_run_nightly_or_by_campaign_only():
     data = workflows()
+    # The replay of the pre-consolidation code is gone from every workflow (and from golden.py).
+    for name, workflow in data.items():
+        for job in workflow["jobs"].values():
+            for step in job["steps"]:
+                assert "--adapter legacy" not in step.get("run", ""), (name, step.get("name"))
+    assert "legacy" not in (ROOT / "tools" / "golden.py").read_text().split("def main")[1]
     steps = data["test.yml"]["jobs"]["python"]["steps"]
-    broad = [step for step in steps if "--adapter legacy" in step.get("run", "")
-             or "CTM_MUTATION_TESTS=1" in step.get("run", "")]
-    assert len(broad) == 2
+    broad = [step for step in steps if "CTM_MUTATION_TESTS=1" in step.get("run", "")]
+    assert len(broad) == 1
     for step in broad:
         assert step["if"] == ("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch'"
                               " && inputs.confirmation == 'broad testing campaign')")

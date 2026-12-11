@@ -224,6 +224,73 @@ class NativeQuestionOptionTests(unittest.TestCase):
             import_xml(xml, native=True)
 
 
+class NativeTextInputTests(unittest.TestCase):
+    """STACK PHP parity, batch 7: the Maxima engine has the text and list inputs of STACK (freetext, singlechar, textarea, notes,
+    varmatrix) and the options that they read; the SymPy engine has none of them."""
+
+    BASE = (ROOT / "examples/stack/probes/crash.xml").read_text()
+
+    def question(self, kind, options=""):
+        # A free text is graded by hand unless the question says otherwise (stack/input/freetext/freetext.class.php: 'manualgraded' => true).
+        if kind == "freetext" and "manualgraded" not in options:
+            options = ",".join(filter(None, [options, "manualgraded:false"]))
+        extra = f"<options>{options}</options>" if options else ""
+        return self.BASE.replace("<type>algebraic</type><tans>ta</tans>", f"<type>{kind}</type><tans>ta</tans>{extra}", 1)
+
+    def test_the_native_importer_reads_the_text_and_list_input_types_and_the_sympy_importer_does_not(self):
+        from ctm_checkers.stack.importer import INPUT_TYPES, NATIVE_INPUT_TYPES, TEXT_TYPES
+        self.assertEqual(TEXT_TYPES, {"freetext", "singlechar", "textarea", "notes", "varmatrix"})
+        self.assertTrue(TEXT_TYPES <= NATIVE_INPUT_TYPES)
+        self.assertFalse(TEXT_TYPES & INPUT_TYPES)
+        for kind in sorted(TEXT_TYPES):
+            with self.subTest(kind=kind):
+                self.assertEqual(import_xml(self.question(kind), native=True)[0]["inputs"][0]["type"], kind)
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(self.question(kind))
+
+    def test_each_type_reads_its_own_options_and_names_the_others(self):
+        from ctm_checkers.stack.importer import EXTRA_OPTIONS, NATIVE_OPTIONS
+        # $extraoptions of the PHP classes
+        self.assertEqual(set(EXTRA_OPTIONS["freetext"]), {"hideanswer", "allowempty", "validator", "align", "monospace", "manualgraded"})
+        self.assertEqual(set(EXTRA_OPTIONS["notes"]), {"hideanswer", "allowempty", "manualgraded"})
+        self.assertEqual(set(EXTRA_OPTIONS["singlechar"]), {"hideanswer", "allowempty", "nounits", "validator", "feedback"})
+        for kind, option in (("freetext", "hideanswer"), ("freetext", "allowempty"), ("singlechar", "nounits"), ("textarea", "hideanswer"),
+                             ("notes", "allowempty"), ("varmatrix", "hideanswer")):
+            with self.subTest(kind=kind, option=option):
+                self.assertIn(option, NATIVE_OPTIONS[kind])
+        for kind, option in (("freetext", "manualgraded"), ("freetext", "validator"), ("varmatrix", "checkvars"), ("textarea", "simp"),
+                             ("notes", "manualgraded"), ("singlechar", "allowempty")):
+            with self.subTest(kind=kind, refused=option):
+                self.assertNotIn(option, NATIVE_OPTIONS[kind])
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(self.question(kind, f"{option}:true"), native=True)
+        for kind, option in (("freetext", "hideanswer"), ("singlechar", "nounits"), ("textarea", "hideanswer")):
+            with self.subTest(kind=kind, accepted=option):
+                self.assertEqual(import_xml(self.question(kind, f"{option}:true"), native=True)[0]["inputs"][0]["type"], kind)
+
+    def test_a_free_text_is_graded_by_hand_unless_the_question_says_manualgraded_false(self):
+        # stack_freetext_input::$extraoptions has 'manualgraded' => true, and question.php:326-353 gives a question with such an input the
+        # behaviour `manualgraded`, which the native engine does not run: the question is refused with the same message as an explicit option.
+        for options in ("", "hideanswer", "manualgraded", "manualgraded:true", "MANUALGRADED:TRUE", "manualgraded:false,manualgraded"):
+            with self.subTest(options=options):
+                text = self.BASE.replace("<type>algebraic</type><tans>ta</tans>", "<type>freetext</type><tans>ta</tans>" + (f"<options>{options}</options>" if options else ""), 1)
+                with self.assertRaisesRegex(UnsupportedQuestion, "manualgraded"):
+                    import_xml(text, native=True)
+        for options in ("manualgraded:false", "MANUALGRADED:FALSE", "manualgraded:true,manualgraded:false", "hideanswer,manualgraded:false"):
+            with self.subTest(options=options):
+                text = self.BASE.replace("<type>algebraic</type><tans>ta</tans>", f"<type>freetext</type><tans>ta</tans><options>{options}</options>", 1)
+                inputs = import_xml(text, native=True)[0]["inputs"]
+                self.assertEqual(inputs[0]["type"], "freetext")
+                self.assertNotIn("manualgraded", inputs[0].get("inputoptions", {}))
+        # The other inputs are graded automatically by default; an explicit false says the same, an explicit true is refused as before.
+        for kind in ("algebraic", "numerical", "matrix", "textarea", "varmatrix", "notes"):
+            with self.subTest(kind=kind):
+                text = lambda value: self.BASE.replace("<type>algebraic</type><tans>ta</tans>", f"<type>{kind}</type><tans>ta</tans><options>manualgraded:{value}</options>", 1)
+                self.assertEqual(import_xml(text("false"), native=True)[0]["inputs"][0]["type"], kind)
+                with self.assertRaisesRegex(UnsupportedQuestion, "manualgraded"):
+                    import_xml(text("true"), native=True)
+
+
 def test_raw_prefix_of_a_question_test_input_is_kept_only_by_the_native_importer(tmp_path=None):
     from pathlib import Path
     import ctm_checkers.stack.importer as importer

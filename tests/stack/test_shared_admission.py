@@ -186,6 +186,70 @@ process.stdout.write(JSON.stringify({version: process.version, results}));
     compare(out['results'][1], vectors, 'bundle-node-' + out['version'])
 
 
+def test_the_extended_grammar_is_opt_in_and_the_default_boundary_does_not_change():
+    """The native engine passes `extended` for the parts of STACK's student grammar that the bounded subset leaves out (relations, factorial,
+    strings, calls of names a student may call). Without it the boundary that the Python oracle describes is the same as before."""
+    assert shutil.which('node'), 'Node 22 or 24 is required for shared admission conformance'
+    package = resources.files('ctm_checkers.stack')
+    program = r"""
+const fs = require('node:fs'), vm = require('node:vm');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {module: {exports: {}}};
+vm.runInNewContext(p.source, context, {timeout: 2000});
+const api = context.module.exports(p.data);
+const out = {};
+for (const text of p.texts) out[text] = [api.admitExpression(text, {}).status, api.admitExpression(text, {extended: true}).status];
+process.stdout.write(JSON.stringify(out));
+"""
+    texts = ['x<2', 'x<=3', 'x#2', 'n!', '"a text"', 'f(x)', 'x+1', 'sin(x)^2', 'a<b<c']
+    result = subprocess.run(['node', '-e', program], capture_output=True, text=True, timeout=60, check=True,
+                            input=json.dumps(dict(source=package.joinpath('admission.js').read_text(encoding='utf-8'),
+                                                  data=json.loads(package.joinpath('admission-data.json').read_text(encoding='utf-8')), texts=texts)))
+    seen = json.loads(result.stdout)
+    for text in ('x<2', 'x<=3', 'x#2', 'n!', '"a text"'):
+        assert seen[text][0] != 'admitted', (text, seen[text])
+        assert seen[text][1] == 'admitted', (text, seen[text])
+    assert seen['x+1'] == ['admitted', 'admitted'] and seen['sin(x)^2'] == ['admitted', 'admitted']
+    assert seen['a<b<c'][1] != 'admitted'
+    for text in texts:                            # the default boundary is what the oracle says
+        assert seen[text][0] == reference(text, dict(insertstars=0, questionVariables=[], authorNames=[]))['status'] or \
+            reference(text, dict(insertstars=0, questionVariables=[], authorNames=[]))['status'] in ('invalid', 'unsupported'), (text, seen[text])
+
+
+def test_the_canonical_text_of_an_extended_answer_is_read_back_as_the_same_tree():
+    """A relation that has a relation as an operand is only admitted when a bracket closes the operand, so the canonical text must keep that bracket:
+    `(a<b)<c` was written as `a<b<c`, which is a chain and is refused."""
+    assert shutil.which('node'), 'Node 22 or 24 is required for shared admission conformance'
+    package = resources.files('ctm_checkers.stack')
+    program = r"""
+const fs = require('node:fs'), vm = require('node:vm');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {module: {exports: {}}};
+vm.runInNewContext(p.source, context, {timeout: 2000});
+const api = context.module.exports(p.data);
+const strip = n => JSON.stringify(n, (k, v) => k === 'policy' ? undefined : v);
+const out = {};
+for (const text of p.texts) {
+  const first = api.admitExpression(text, {extended: true});
+  const again = first.status === 'admitted' ? api.admitExpression(first.canonical, {extended: true}) : null;
+  out[text] = [first.status, first.canonical, again && again.status, again && strip(first.tree) === strip(again.tree)];
+}
+process.stdout.write(JSON.stringify(out));
+"""
+    texts = ['(a<b)<c', '(a=b)=c', '(a<b)=c', '(a=b)#c', 'a<(b<c)', 'a=(b=c)', '(a<=b)>=c', 'a<b', 'a=b', '(a<b) and (c>d)', '(x+1)<(y*2)', '-(a<b)', '(a<b)!']
+    result = subprocess.run(['node', '-e', program], capture_output=True, text=True, timeout=60, check=True,
+                            input=json.dumps(dict(source=package.joinpath('admission.js').read_text(encoding='utf-8'),
+                                                  data=json.loads(package.joinpath('admission-data.json').read_text(encoding='utf-8')), texts=texts)))
+    seen = json.loads(result.stdout)
+    for text, (status, canonical, again, same) in seen.items():
+        if status != 'admitted':
+            continue
+        assert again == 'admitted' and same is True, (text, canonical, again)
+    for text in ('(a<b)<c', '(a=b)=c', '(a<b)=c', 'a<(b<c)', 'a=(b=c)'):
+        assert seen[text][0] == 'admitted', text
+    assert seen['(a<b)<c'][1] == '(a<b)<c' and seen['(a=b)=c'][1] == '(a=b)=c'
+
+
 @pytest.mark.parametrize('browser_name', ['chromium', 'firefox', 'webkit'])
 def test_actual_browser_bundle_admission(vectors, browser_name):
     if os.environ.get('CTM_ADMISSION_BROWSER') != 'all':

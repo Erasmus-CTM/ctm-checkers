@@ -6,7 +6,7 @@ dist/
 .venv/
 node_modules/
 .pytest_cache/
-# Checkouts that CI and tools/golden.py use (legacy sources, the umbrella's harness)
+# Checkouts that CI and tools/golden.py use (math-exercise's variants.py, the umbrella's harness)
 /_ci/
 # Outputs of the STACK tools (tools/stack_native) and the compliance report
 /test-results/

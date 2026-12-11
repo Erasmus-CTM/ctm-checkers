@@ -7,7 +7,6 @@
 // (golden.py records authored rows with its authored_record.py) and runs
 // `tools/golden.py verify` inside, with the same adapters as natively.
 //
-//   node tools/pyodide/verify.cjs --umbrella DIR --version 0.28.3 -- verify --adapter legacy --legacy DIR
 //   node tools/pyodide/verify.cjs --umbrella DIR --version 0.28.3 \
 //     --payload _extensions/ctm-checkers/ctm-checkers.js,_extensions/ctm-checkers/ctm-checkers-stack.js \
 //     -- verify --adapter installed --variants DIR

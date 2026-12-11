@@ -13,9 +13,9 @@ records their independently reviewed raw SHA-256 hashes, sizes and row counts.
 The shared reader rejects missing/duplicate tables, corrupt gzip and raw hash
 mismatches. It does not generate expected answers from the checker.
 
-`verify`, `diff`, `record`, `update` and existing `--suite` regular expressions
+`verify`, `diff`, `update` and existing `--suite` regular expressions
 use logical `.jsonl` names. Git-base comparisons decode the historical revision's
-own bytes and storage metadata. Recording an intentional expected-data change
+own bytes and storage metadata. Writing an intentional expected-data change
 writes gzip with no filename and mtime zero, then updates its raw identity.
 An unchanged raw table preserves its existing compressed bytes. Use `gzip -dc`
 to inspect a compressed table; source distribution and grading licences are
@@ -45,16 +45,16 @@ jsdom under Pyodide 0.27.2 and 0.28.3 with `PYTHONHASHSEED` 0 and `random`
 seeded before every call (the umbrella's CI captures again with seed 1 and
 requires the same rows). Only math-exercise's own examples (AGPL-3.0-or-later) are
 committed here; rows derived from courses and from the umbrella's example site
-stay in the umbrella (design §13 item 7). The last three are recorded here
-with the same legacy code (`tools/golden.py record`). `PROVENANCE.md` and
+stay in the umbrella (design §13 item 7). The last three were recorded here
+with the same math-exercise code. `PROVENANCE.md` and
 `manifest.json` name the commits, runtimes and licences.
 
 ### STACK
 
 `tests/golden/stack/`, recorded from stack-sympy's engine at `f450bcd` before
 it moved into `ctm_checkers.stack` (design §6.2 and §6.3), with stack-sympy's
-own code (`tools/golden.py record --stack-legacy`) on Python 3.9 to 3.13, and
-verified with the same code in Pyodide 0.27.2 and 0.28.3. Each row runs one of
+own code on Python 3.9 to 3.13, and
+verified with ctm-checkers in Pyodide 0.27.2 and 0.28.3. Each row runs one of
 the calls of `tools/golden_stack.py`, which also writes the inputs: the
 compliance runner on a fixture case (`stack.case`), an answer test
 (`stack.answer_test`), and for a question file the import, a frozen variant,
@@ -105,11 +105,8 @@ A STACK row stores the result as stack-sympy's worker returns it
 (`json.dumps(result, default=str)`); an exception is `{"raised": "<class
 name>: <message>"}`, without the module (the move renames
 `stack_sympy.importer` to `ctm_checkers.stack.importer`). The inputs name files
-of this repository; the legacy adapter runs them with stack-sympy's code,
-which finds `ctm_checkers.matrix` (imported by `examples/stack/matrix-checkers.py`)
-as its own `stack_sympy.basis_helper` (design §6.3: import shims). No row
-differs between Python versions or between native Python and Pyodide.
-Rows that a grading change after the move changed keep stack-sympy's result
+of this repository. No row differs between Python versions or between native Python and Pyodide.
+Rows that a grading change after the move changed keep their earlier result
 as `legacy` (below, "Grading changes").
 
 ## Rows
@@ -135,7 +132,7 @@ of the row's canonical `{call, input}`:
   Python 3.9 says "unexpected EOF while parsing" where 3.12 says "invalid
   syntax") or that differ between versions. Captured results come from
   Pyodide 0.27.2 (Python 3.12) and 0.28.3 (Python 3.13); every Python from
-  3.9 to 3.13 is also recorded natively with the legacy code (3.12 and 3.13
+  3.9 to 3.13 was also recorded natively with the original code (3.12 and 3.13
   give the Pyodide results; 3.10 and 3.11 those of 3.12; 3.9 words 60 parse
   errors differently). Every version CI runs must be present.
 - Values that the generated inputs write as text (frozen variants, the
@@ -144,10 +141,9 @@ of the row's canonical `{call, input}`:
   variables); the rows that wrote them `E` and `I` before were removed with
   that change (CHANGELOG 0.5.0 names them; `golden.py update --drop-stale`).
 - `legacy` and `changes`, on a row that a grading change changed after the
-  row was recorded: `legacy` is the legacy code's result (what it was
-  recorded with, and what the legacy adapter still verifies), `changes` the
-  grading changes that changed it, as the CHANGELOG names them (`["S-01"]`).
-  A new row whose legacy result differs from `output` has them too.
+  row was recorded: `legacy` is the result the row had before (what it was
+  recorded with; `verify` runs the current `output`), `changes` the grading
+  changes that changed it, as the CHANGELOG names them (`["S-01"]`).
 
 ## Grading changes
 
@@ -156,7 +152,7 @@ golden diff in its pull request is the evidence (design §6.6):
 
 ```sh
 # after the change of src/: run every row with it and write what changed
-python tools/golden.py update --change S-01 --stack-legacy _ci/stack-sympy
+python tools/golden.py update --change S-01 --stack-sympy _ci/stack-sympy
 python tools/golden.py diff --base origin/main --rows     # the summary for the PR and the CHANGELOG
 python tools/golden.py check-changelog --base origin/main # what CI checks on a pull request
 ```
@@ -164,10 +160,10 @@ python tools/golden.py check-changelog --base origin/main # what CI checks on a 
 `update` runs every row with `ctm_checkers` from `src/` (one Python; then
 `verify` on each Python CI runs). A row whose result changes keeps its
 recorded result as `legacy` and names the change in `changes`; a row that
-gives its legacy result again loses both. For the STACK tables it also
+gives its earlier result again loses both. For the STACK tables it also
 writes the inputs again with today's code (`tools/golden_stack.py`, with the
 site pages of the stack-sympy checkout) and adds the rows they add, with
-the legacy code's result in a process of its own; it writes nothing when a
+this code's result; it writes nothing when a
 row kept per Python version changes or when a table holds a row that
 today's inputs no longer give (the inputs depend on the code: such a change
 records the table again), unless `--drop-stale` removes those rows and lists
@@ -205,11 +201,10 @@ git clone https://github.com/Erasmus-CTM/math-exercise _ci/math-exercise
 git -C _ci/math-exercise checkout <math-exercise commit in tools/pins.json>
 git clone https://github.com/Erasmus-CTM/ctm-assessment _ci/ctm-assessment
 git -C _ci/ctm-assessment checkout <ctm-assessment commit in tools/pins.json>
-python tools/golden.py verify --adapter legacy --legacy _ci/math-exercise
-# the STACK tables with stack-sympy's code:
+python tools/golden.py verify --adapter wheel --variants _ci/math-exercise
+# for `update` (a grading change), the stack-sympy site pages that give the questions' seeds:
 git clone https://github.com/Erasmus-CTM/stack-sympy _ci/stack-sympy
 git -C _ci/stack-sympy checkout <stack-sympy commit in tools/pins.json>
-python tools/golden.py verify --adapter legacy --stack-legacy _ci/stack-sympy
 ```
 
 Any Python from 3.9 to 3.13 verifies every row; another version has no
@@ -223,7 +218,7 @@ checkout at the commit in `tools/pins.json` (which also pins its SHA-256), as
 `wheels.cjs`. `--umbrella DIR` or `CTM_UMBRELLA` name another checkout of
 that commit; by default it is `_ci/ctm-assessment`.
 
-Adapters: `legacy` (below); `wheel` (the built wheels, imported from the
+Adapters: `wheel` (the built wheels, imported from the
 zips as builds import them; `--wheel`, repeatable, also takes a folder that
 contains `ctm_checkers`), `src`, and `installed` (in Pyodide, the copy that
 the page scripts' install code installed: both for every table,
@@ -233,28 +228,19 @@ runs math-exercise's `variants.py` (`--variants DIR`, a math-exercise
 checkout; math-exercise passes its own when it rounds with ctm-checkers);
 without it that table is skipped.
 
-The legacy adapter runs math-exercise 0.10.0's own code as the page ran it
-(the pin, `905d06f` on math-exercise's `main`, has changes after 0.10.0
-elsewhere; its checker library, `question-tests.py` and `variants.py` are
-those of 0.10.0, which `import-capture` checks):
-the Python array of `math-exercise.js`, decoded as `question-tests.py` decodes
-it, installed as the private module `_ctm_math_exercise` and called through
-`_math_run` with the request values as the page's globals; authored tests
-through `question-tests.py`; the rounding helpers of `variants.py` from that
-file.
-
 Inside Pyodide (Node 22; the umbrella's harness modules at the commit in
 `tools/pins.json`, after `npm ci` in its `integration/pyodide-parity`;
 `verify.cjs` mounts that checkout for `golden.py`):
 
 ```sh
-node tools/pyodide/verify.cjs --umbrella _ci/ctm-assessment --version 0.28.3 -- verify --adapter legacy --legacy _ci/math-exercise --stack-legacy _ci/stack-sympy
+node tools/pyodide/verify.cjs --umbrella _ci/ctm-assessment --version 0.28.3 --payload _extensions/ctm-checkers/ctm-checkers.js,_extensions/ctm-checkers/ctm-checkers-stack.js -- verify --adapter installed --variants _ci/math-exercise
 ```
 
-CI runs both: `Tests` on Python 3.9, 3.10, 3.11, 3.12 and 3.13 (legacy and
-the built wheel), `Pyodide` on 0.27.2 and 0.28.3 (the page script's install
-code, then the installed wheel and the legacy code), on every pull request,
-weekly and on demand.
+CI runs both: `Tests` (the built wheels; Python 3.12 on a pull request, 3.9 to
+3.13 on a campaign) and `Pyodide` on 0.27.2 and 0.28.3 (the page script's
+install code, then the installed wheel), on demand. The nightly replay of
+the pre-consolidation code (math-exercise's and stack-sympy's) was retired
+after the consolidation; the tables stay the reference.
 
 ## Sensitivity
 
@@ -430,38 +416,14 @@ S-11: the teacher's answer of the logic and of FacForm outside the bounds, a
 collection as the teacher's answer, and the refusal of a number too large in
 the input (`tests/stack/test_undecided.py`, `tests/stack/test_assessment.py`).
 
-## Refreshing the capture
+## The captured tables
 
-When the umbrella's harness grades more (new probes, new examples), take its
-capture and import it with one command:
-
-```sh
-# in ctm-assessment: build the corpora and capture (docs/development.md there),
-# or download the artifact goldens-export of its workflow "Pyodide parity and goldens"
-node integration/pyodide-parity/run.cjs … --capture /tmp/goldens
-
-# here, with Python 3.13 and each other Python version that CI tests (all with ci/requirements.txt):
-python tools/golden.py import-capture /tmp/goldens --math-exercise ~/math-exercise \
-    --record-with python3.9 --record-with python3.10 --record-with python3.11 --record-with python3.12
-```
-
-`import-capture` takes a capture folder (it reads `export/` with its own
-manifest) or the artifact (the `export/` folder, or its zip), refuses files of
-any corpus not marked for export, checks that math-exercise's checker library,
-`question-tests.py` and `variants.py` at the captured commit are those of the
-legacy pin (`tools/pins.json`; the checkout must contain both commits),
-replaces the tables, copies the files that authored tests name, records the
-supplementary suites and every Python version's results with the legacy code,
-and writes `manifest.json` and `PROVENANCE.md`. The authored rows hold what
-the harness's recorder (`authored_record.py`, above) records around each
-`check()` call. Recording them again with the legacy code and the recorder at
-the pin stops the import on any row it does not reproduce, so a capture taken
-with another recorder shows there: move the pin (`tools/pins.json`, the
-commit and `authored_record_sha256`) to the capture's umbrella commit when its
-recorder changed. A row that today's code grades
-differently on another platform is kept per version and reported (a parity
-finding); a result that differs for a version already in the table stops the
-import.
+The captured tables (requests, custom probes, authored rows, sources) are what the
+umbrella's parity harness took from math-exercise's example site before the
+consolidation, and the recorded suites (rounding, namespace, supplement) were
+written with math-exercise's code of that time. They are not refreshed: a
+change of a verdict is a grading change (above), written by `update` with
+ctm-checkers' own code.
 
 ## What the tables do not cover
 
@@ -483,6 +445,5 @@ exact resolved `options`, encoded `context`, and literal `teacherInputs`. Each
 concrete context has its own row ID; distinct questions cannot collapse to an
 empty options object. Replay decodes the context, rebuilds the mandatory raw
 teacher vector, and runs the existing authored runner and recorder. It does not
-generate variants or substitute grading rules. The legacy math-exercise adapter
-cannot replay these native-context rows. A page `check_custom` request may also
+generate variants or substitute grading rules. A page `check_custom` request may also
 carry the existing `question_context` field.

@@ -31,7 +31,9 @@ NATIVE_TESTS = TESTS | {
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 # The multiple choice inputs of STACK (stack/input/dropdown, checkbox, radio, boolean); only the native engine has them.
 CHOICE_TYPES = {"dropdown", "checkbox", "radio", "boolean"}
-NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES
+# The text and list inputs of STACK (stack/input/freetext, singlechar, textarea, notes, varmatrix); only the native engine has them.
+TEXT_TYPES = {"freetext", "singlechar", "textarea", "notes", "varmatrix"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -80,6 +82,13 @@ EXTRA_OPTIONS = {
     "matrix": {**_BASE, "nounits": FLAG, "simp": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
                "feedback": FNAME, "manualgraded": FLAG},
     "boolean": dict(_BASE), "dropdown": dict(_BASE), "checkbox": dict(_BASE), "radio": dict(_BASE),
+    # $extraoptions of the classes (freetext/freetext.class.php, singlechar, textarea, notes, varmatrix).
+    "freetext": {**_BASE, "validator": FNAME, "align": ALIGN, "monospace": FLAG, "manualgraded": FLAG},
+    "singlechar": {**_BASE, "nounits": FLAG, "validator": FNAME, "feedback": FNAME},
+    "textarea": {**_BASE, "nounits": FLAG, "simp": FLAG, "consolidatesubscripts": FLAG, "align": ALIGN, "monospace": FLAG, "manualgraded": FLAG},
+    "notes": {**_BASE, "manualgraded": FLAG},
+    "varmatrix": {**_BASE, "simp": FLAG, "rationalized": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "validator": FNAME,
+                  "monospace": FLAG, "manualgraded": FLAG},
 }
 # The options that the native engine applies. A flag is stored when set; a number option keeps STACK's text (it prints it).
 NATIVE_OPTIONS = {
@@ -89,7 +98,12 @@ NATIVE_OPTIONS = {
     "matrix": {"hideanswer", "allowempty", "nounits"},
     "boolean": {"hideanswer", "allowempty"}, "dropdown": {"hideanswer", "allowempty"}, "checkbox": {"hideanswer", "allowempty"},
     "radio": {"hideanswer", "allowempty"},
+    "freetext": {"hideanswer", "allowempty", "align", "monospace"}, "singlechar": {"hideanswer", "nounits"},
+    "textarea": {"hideanswer", "nounits", "align", "monospace"}, "notes": {"hideanswer", "allowempty"},
+    "varmatrix": {"hideanswer", "monospace"},
 }
+# The input types whose `manualgraded` extra option is true unless the question says otherwise.
+MANUAL_BY_DEFAULT = {"freetext"}
 # The extra words of the choice inputs (stack_dropdown_input::internal_construct): how an option is displayed.
 CHOICE_DISPLAY = {"latex": "LaTeX", "latexinline": "LaTeX", "latexdisplay": "LaTeXdisplay", "latexdisplaystyle": "LaTeXdisplaystyle",
                   "casstring": "casstring"}
@@ -365,6 +379,9 @@ def _input_options(q, where, typ, text):
     engine does not apply, stops the build."""
     kinds = EXTRA_OPTIONS.get(typ, _BASE)
     values = {key: (True if key == "novars" else False if kind != ALIGN else "left") for key, kind in kinds.items()}
+    # stack_freetext_input::$extraoptions: a free text is graded by hand unless the question says `manualgraded:false` (the other inputs: false).
+    if typ in MANUAL_BY_DEFAULT:
+        values["manualgraded"] = True
     choice, errors, given = {}, [], []
     if str(text or "").strip():
         for item in str(text).split(","):
@@ -397,7 +414,14 @@ def _input_options(q, where, typ, text):
     if typ not in {"dropdown", "checkbox", "radio"}:
         errors.extend(_validate_extra_options(values, kinds))
     _check(q, where + "/options", not errors, " ".join(re.sub(r"<[^>]*>", "", e) for e in errors))
-    unsupported = [n for n in dict.fromkeys(given) if n not in NATIVE_OPTIONS.get(typ, set())]
+    # manualgraded: Moodle's attempt behaviour for the whole question (question.php:326-353), which the native engine does not run. An input whose
+    # effective value is true (the default of a free text, or `manualgraded` and `manualgraded:true`) is refused; `manualgraded:false` is the default of
+    # the other inputs and is accepted, and the input is graded automatically.
+    manual = values.get("manualgraded") is not False and "manualgraded" in kinds
+    unsupported = [n for n in dict.fromkeys(given) if n not in NATIVE_OPTIONS.get(typ, set()) and n != "manualgraded"]
+    if manual and not unsupported:
+        unsupported = ["manualgraded"]
+    given = [n for n in given if n != "manualgraded"]
     _check(q, where + "/options", not unsupported,
            f"input option {unsupported[0]!r} is unsupported for {typ} inputs (supported: {', '.join(sorted(NATIVE_OPTIONS.get(typ, ())))})"
            if unsupported else "")
