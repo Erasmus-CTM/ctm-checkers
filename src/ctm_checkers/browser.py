@@ -29,6 +29,8 @@ CALLS = {
     "math_exercise.bind_data": ("ctm_checkers.math_exercise.generated:bind_data", None),
     "math_exercise.check": ("ctm_checkers.math_exercise.checks:check", "ctm_checkers.math_exercise.inputs:admit"),
     "math_exercise.check_custom": ("ctm_checkers.math_exercise.custom:check_custom", "ctm_checkers.math_exercise.inputs:admit"),
+    # The drag-and-drop input of math-exercise: pure Python, the learner's JSON is read strictly inside (parsons/answer.py).
+    "parsons.check": ("ctm_checkers.parsons.check:check", None),
     "stack.validate": ("ctm_checkers.stack.page:validate", None),
     "stack.grade": ("ctm_checkers.stack.page:grade", None),
     "stack.tests": ("ctm_checkers.stack.page:tests", None),

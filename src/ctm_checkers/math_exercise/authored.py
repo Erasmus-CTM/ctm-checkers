@@ -150,6 +150,9 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     variables/teacher are resolved question data from the variants adapter.
     This runner neither generates variants nor unifies custom runners.
     """
+    if options.get("parsons"):
+        from ..parsons.authored import run_question as run_parsons
+        return run_parsons(options, base)
     from ..testing import Raw, input_text, run_declarative
     from sympy import Number
     import math

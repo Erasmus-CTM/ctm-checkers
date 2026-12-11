@@ -10,6 +10,18 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Drag-and-drop input (Parsons, grouping, matching), no golden row changes:** `ctm_checkers.parsons` (standard library only, in the
+  base wheel, so math-exercise pages carry it without the STACK engine): the strict reader of the learner's JSON
+  (`read_answer`, the vectors of ctm-libs' `tests/parsons-vectors.json`), Python ports of STACK's `parsons_answer`, `match_answer`,
+  `group_answer`, `parsons_decode`, `match_decode`, `parsons_encode`, `proof_flatten`, `proof_normal`, `proof_validatep`,
+  `proof_keys_sub`, `proof_keys_int`, `proof_alternatives`, `proof_assessment` (Damerau-Levenshtein with the swap actions),
+  `proof_assessment_dag` and the matchlib helpers (`match_transpose`, `match_column_set`, `match_row_set`, `match_set_column`,
+  `match_set_row`), and `check`, the checker of math-exercise's input (docs/parsons.md; the page call `parsons.check`).
+  The ports were cross-tested against Maxima running STACK's own `proof.mac`, `prooflib.mac` and `matchlib.mac` at the STACK pin
+  on 6247 generated cases (`tools/parsons_crosstest.py`; every case gave the same text; recorded in `tests/parsons/golden.json.gz` and
+  replayed by `tests/test_parsons.py` in every run; the manual workflow `native-stack.yml` re-runs it against Maxima). The importer
+  reads the input type `parsons` for the native engine (`PARSONS_TYPES`; options `hideanswer` and `allowempty`).
+
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
   `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
   gives them (`EXTRA_OPTIONS`); `NATIVE_OPTIONS` lists the ones the native engine applies (`hideanswer`, `allowempty`, `nounits`,

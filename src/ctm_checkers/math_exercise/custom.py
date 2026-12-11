@@ -56,6 +56,9 @@ def check_custom(request):
             raw_values = response.get("raw", [])
             response["expressions"] = [parse_expr(v, local_dict=_local, transformations=TRANSFORMATIONS) for v in raw_values]
             for name, item in response.get("inputs", {}).items():
+                if isinstance(item, dict) and item.get("type") == "parsons":
+                    _read_parsons(item)
+                    continue
                 if not isinstance(item, dict) or item.get("type") != "matrix":
                     continue
                 rows, cols = int(item.get("rows", -1)), int(item.get("cols", -1))
@@ -84,6 +87,24 @@ def check_custom(request):
         return {"status": "error", "message": str(_me)}
 
 
+def _read_parsons(item):
+    """A drag-and-drop input of the response: its JSON read strictly (only the input's keys, the shape of its mode), then
+    `order` (an ordering: the keys in order), `groups` (a grouping: the keys of each column) or `cells` (a matching: for
+    each column its cells, a key or None) for the checker. The page's own fields are replaced by what the reader found."""
+    from ..parsons.answer import read_answer
+    keys, columns, rows = item.get("keys"), item.get("columns"), item.get("rows")
+    state = read_answer(item.get("json"), keys=keys, columns=columns or 1, rows=rows, clone=bool(item.get("clone")))[0]
+    item["used"], item["available"] = state["used"], state["available"]
+    for stale in ("order", "groups", "cells"):
+        item.pop(stale, None)
+    if columns is None:
+        item["order"] = list(state["used"][0][0])
+    elif rows is None:
+        item["groups"] = [list(column[0]) for column in state["used"]]
+    else:
+        item["cells"] = [[cell[0] if cell else None for cell in column] for column in state["used"]]
+
+
 def symbols(vars):
     """The symbols a checker receives for the exercise's variables `vars`
     (`check(response, symbols)`; check_custom and run_question build the same
@@ -102,7 +123,8 @@ def _shared():
     if _SHARED is None:
         names = public_names()
         # Private helpers under their old names (not part of the contract).
-        names.update(_math_tf=TRANSFORMATIONS, _mj=json, _mre=re, _FRAC_RE=_FRAC_RE,
+        from .. import parsons
+        names.update(parsons=parsons, _math_tf=TRANSFORMATIONS, _mj=json, _mre=re, _FRAC_RE=_FRAC_RE,
                      _numeric_not_reduced=numeric_not_reduced, _split_top=split_top, _round_places=round_places,
                      _sigfigs_round=sigfigs_round, _parse_tol=parse_tolerance, _canon_form=canon_form,
                      _normalize_custom_result=normalize_result)
