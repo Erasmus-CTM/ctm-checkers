@@ -1,7 +1,7 @@
 """Proof trees and their assessment: Python ports of the functions of STACK's
 proof library that a Parsons question uses (stack/maxima/proof.mac and
-contrib/prooflib.mac of the STACK pin; see tests/parsons/README.md for the
-pin and the cross-test against Maxima).
+contrib/prooflib.mac of the STACK pin; the cross-test against Maxima is
+tools/parsons_crosstest.py, replayed by tests/test_parsons.py).
 
 A proof tree is a key (a str) or a Proof(op, args). The operators are those of
 STACK: proof, proof_c (the arguments commute), proof_opt (optional step),
@@ -24,7 +24,18 @@ MAX_ALTERNATIVES = 20000
 Proof = namedtuple("Proof", ["op", "args"])
 # Internal markers of proof_alternatives (pf_one and nullproof of prooflib.mac).
 _PF_ONE = "pf_one"
-_NULL = object()
+
+
+class _NullProof:
+    """nullproof of prooflib.mac: what a proof_opt without its step leaves; proof_alternatives of a bare opt() ends in it."""
+    __slots__ = ()
+
+    def __repr__(self):
+        return "nullproof"
+
+
+NULLPROOF = _NullProof()
+_NULL = NULLPROOF
 
 
 def proof(op, *args):
@@ -158,6 +169,9 @@ def proof_normal(x):
 def proof_keys_sub(x, steps):
     """proof_keys_sub: integers (1-based) -> the keys of the steps ([key, text, ...] each)."""
     if isinstance(x, int) and not isinstance(x, bool):
+        # Maxima's steps[x] is an error for 0, a negative number and a number past the end (Python's steps[x - 1] would wrap round).
+        if not 1 <= x <= len(steps):
+            raise ValueError("proof_keys_sub: no step number %d (there are %d)" % (x, len(steps)))
         return steps[x - 1][0]
     if isinstance(x, str):
         return x
@@ -345,6 +359,8 @@ def proof_assessment(sa, alternatives):
     sal = list(proof_flatten(sa).args) if isinstance(sa, Proof) else list(sa)
     best = None
     for alt in alternatives:
+        if alt is NULLPROOF:
+            raise ValueError("proof_assessment: an alternative is nullproof (the proof is a bare opt())")
         tl = list(proof_flatten(alt).args) if isinstance(alt, Proof) else list(alt)
         d = damerau_levenshtein(sal, tl)
         if best is None or d[0] < best[0]:

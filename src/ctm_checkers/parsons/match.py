@@ -4,7 +4,8 @@ input's JSON), of `parsons_decode` and `match_decode` (the learner's JSON as
 a proof, or as columns of keys) and of the matchlib helpers `match_transpose`,
 `match_column_set`, `match_row_set`, `match_set_column` and `match_set_row`
 (stack/maxima/proof.mac and contrib/matchlib.mac of the STACK pin; the
-cross-test against Maxima is in tests/parsons/README.md).
+cross-test against Maxima is tools/parsons_crosstest.py, replayed by
+tests/test_parsons.py).
 
 Keys in STACK's JSON are Base64 of the author's key (UTF-8); `hashed=False`
 keeps the keys as they are, which is what math-exercise's drag-and-drop input
@@ -14,7 +15,7 @@ without repeats, in Maxima's order.
 import base64
 import json
 
-from .answer import read_answer, strict_parse, AnswerError
+from .answer import read_answer, AnswerError
 from .proof import Proof, maxima_set, proof_flatten, proof_keys_sub, maxima_cmp
 
 
@@ -59,9 +60,15 @@ def _answer_text(used, available):
 def parsons_answer(proof_ans, proof_steps):
     """parsons_answer: the model answer of an ordering input as STACK's JSON text.
     `proof_ans` is a proof tree (keys, or 1-based step numbers); `proof_steps` the
-    list of steps [key, text, ...]."""
+    list of steps [key, text, ...]. As in Maxima, a step number outside the steps, a key
+    that is not text and an answer that is a single key (not a proof) are errors."""
     if proof_steps:
         proof_ans = proof_keys_sub(proof_ans, proof_steps)
+    if not isinstance(proof_ans, Proof):
+        raise ValueError("parsons_answer: the answer is not a proof")
+    for key in list(proof_flatten(proof_ans).args) + [step[0] for step in proof_steps]:
+        if not isinstance(key, str):
+            raise ValueError("parsons_answer: a key is not text: " + repr(key))
     used = [base64_encode(k) for k in proof_flatten(proof_ans).args]
     all_keys = [base64_encode(step[0]) for step in proof_steps]
     return _answer_text([[used]], _difference(all_keys, used))
@@ -80,37 +87,40 @@ def match_answer(ans, steps, rows=False):
 group_answer = match_answer
 
 
-def _first_state(text, keys=None, columns=1, rows=None, clone=False):
-    return read_answer(text, keys=keys, columns=columns, rows=rows, clone=clone, first_state=True)[0]
+def _first_state(text, keys=None, columns=1, rows=None, clone=False, loose=False):
+    return read_answer(text, keys=keys, columns=columns, rows=rows, clone=clone, first_state=True, loose=loose)[0]
 
 
-def parsons_decode(text, hashed=True, keys=None):
-    """parsons_decode: the submitted JSON of an ordering input -> Proof("proof", keys)."""
-    state = _first_state(text)
+def parsons_decode(text, hashed=True, keys=None, clone=True):
+    """parsons_decode: the submitted JSON of an ordering input -> Proof("proof", keys).
+    Like the Maxima function it takes the first cell of the first column and does not mind
+    a key that occurs twice (`clone`, the default: an input that clones puts one item in
+    the list as often as the learner drops it); `clone=False` refuses a repeated key as the
+    strict reader does, which is what check() uses for an input that does not clone."""
+    state = _first_state(text, keys=keys, clone=clone, loose=True)
+    if not state["used"] or not state["used"][0]:
+        raise AnswerError("parsons-input: the answer has no list of keys")
     keys_used = state["used"][0][0]
     return Proof("proof", tuple(base64_decode(k) if hashed else k for k in keys_used))
 
 
-def match_decode(text, rows=False, columns=None, hashed=True):
+def match_decode(text, rows=False, columns=None, hashed=True, clone=True):
     """match_decode: the submitted JSON of a grouping or matching -> a list of
-    columns; a column is a list of keys (rows=False) or a list of cells, a key
-    or [] for an empty cell (rows=True). The shape is the answer's own."""
-    parsed = strict_parse(text)
-    body = None
-    if isinstance(parsed, list) and parsed:
-        entry = parsed if isinstance(parsed[0], dict) else parsed[0]
-        if isinstance(entry, list) and entry and isinstance(entry[0], dict):
-            body = entry[0]
-    used = body.get("used") if isinstance(body, dict) else None
-    if not isinstance(used, list) or not used or not isinstance(used[0], list):
-        raise AnswerError("parsons-input: the answer has no columns")
-    state = _first_state(text, columns=len(used) if columns is None else columns, rows=len(used[0]) if rows else None)
+    columns; a column is a list of keys (rows=False: the keys of its first cell) or a list
+    of cells, a key or [] for an empty cell (rows=True: the first key of each cell). As in
+    Maxima the shape is the answer's own and a key may occur twice (see parsons_decode).
+    `columns`, if given, is the number of columns the answer must have."""
+    state = _first_state(text, clone=clone, loose=True)
+    if columns is not None and len(state["used"]) != columns:
+        raise AnswerError("parsons-input: used must have %d column%s" % (columns, "" if columns == 1 else "s"))
     dec = base64_decode if hashed else (lambda k: k)
     out = []
     for column in state["used"]:
         if rows:
             out.append([dec(cell[0]) if cell else [] for cell in column])
         else:
+            if not column:
+                raise AnswerError("parsons-input: a column of the answer has no list of keys")
             out.append([dec(k) for k in column[0]])
     return out
 

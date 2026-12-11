@@ -32,16 +32,24 @@ keys (`str`). An error of the Maxima function is a `ValueError` here; `proof_alt
 commuting node with more than 8 parts (the algorithm is factorial; use a dependency graph for long interchangeable runs).
 
 The cross-test (`python tools/parsons_crosstest.py live --image DIR --stack-source STACK`) builds each case as a Maxima
-expression and as a Python call, and compares the printed texts: 6247 cases (ordering of sets, trees, alternatives, edit
+expression and as a Python call, and compares the printed texts: 10702 cases (ordering of sets, trees, alternatives, edit
 distances with actions, assessments, dependency problems, model answers, decoding of the input's JSON, the whole path from the JSON to
-the assessment). `record` writes `tests/parsons/golden.json.gz`, which `tests/test_parsons.py` replays without Maxima.
+the assessment), among them a key used more than once (an input that clones), an `opt()` on top (Maxima's `nullproof`), step
+numbers that index no step (0, negative, past the end: an error, no wrap-round) and decoders that are given the shape of another input. `record` writes `tests/parsons/golden.json.gz`, which `tests/test_parsons.py` replays without Maxima.
 
 ## The checker (`check`, call `parsons.check`)
 
-Request: `{"mode": "parsons", "student": <the JSON>, "parsons": {"keys": [...], "columns": n|null, "rows": m|null, "headers": [...]|null},
+Request: `{"mode": "parsons", "student": <the JSON>, "parsons": {"keys": [...], "columns": n|null, "rows": m|null, "headers": [...]|null, "clone": false},
 "answer": <notation>, "depends": <chains>|"", "partial": true, "compare": ""}`. Result:
 `{"status": "correct"|"partial"|"wrong", "score": 0..1, "feedback": text, "assessment": {...}}`; a text that is not an answer of
 this input is an error.
+
+**Clone.** With `"clone": true` (the input's `clone` option, which math-exercise sends with the request) every item may be used any
+number of times: the learner's list may repeat a key, a grouping's model answer may too, and the widget's `available` list holds every
+key. Without it a key used twice is an error. The decoders `parsons_decode` and `match_decode` do as the Maxima functions do and
+read a repeated key without complaint (`clone=False` asks for the strict reading), and read the first list of the first column, or the
+first cell of each column, of whatever shape the JSON has. The `#| tests:` of a question with `clone` build the learner's JSON as the
+widget does (`available` holds every key).
 
 **Ordering.** The learner's list is compared with every alternative of the model proof by the Damerau-Levenshtein distance
 (`proof_assessment`); correct at distance 0, partial credit `1 - distance / length` (all or nothing with `partial: false`).

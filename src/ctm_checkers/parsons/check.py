@@ -10,6 +10,10 @@ The request (from the page, ctm_checkers.browser call "parsons.check"):
      "partial": true,
      "compare": ""}                 # a matching's or grouping's way of comparing (below)
 
+`clone` (default false) is the input's option of the same name: every item may then be used any number of times. The
+learner's list, and the model answer, may repeat a key (as in STACK's proof.mac and matchlib.mac, which do not look for
+repeats); without `clone` a key used twice, by the learner or in a grouping's or matching's model answer, is an error.
+
 An ordering (no columns) is graded as proof_assessment of STACK's library does:
 the learner's list against every alternative of the model proof (the parts of
 c(), iff(), cases(), goal() and ind() in every allowed order, opt() with and
@@ -57,7 +61,10 @@ def _spec(request):
             raise ValueError("parsons: %s must be a whole number from 1 to %d" % (name, top))
     if rows is not None and columns is None:
         raise ValueError("parsons: rows need columns")
-    return keys, columns, rows
+    clone = spec.get("clone")
+    if clone is not None and not isinstance(clone, bool):
+        raise ValueError("parsons: clone must be true or false")
+    return keys, columns, rows, bool(clone)
 
 
 def _flag(request, name, default):
@@ -74,13 +81,13 @@ def _result(score, feedback, assessment):
 
 
 def check(request):
-    keys, columns, rows = _spec(request)
+    keys, columns, rows, clone = _spec(request)
     partial = _flag(request, "partial", True)
-    states = read_answer(request.get("student"), keys=keys, columns=columns or 1, rows=rows, clone=False, log=False)
+    states = read_answer(request.get("student"), keys=keys, columns=columns or 1, rows=rows, clone=clone, log=False)
     state = states[0]
     if columns is None:
         return _check_proof(request, keys, state, partial)
-    return _check_columns(request, keys, columns, rows, state, partial)
+    return _check_columns(request, keys, columns, rows, state, partial, clone)
 
 
 # ---------------------------------------------------------------- an ordering
@@ -102,6 +109,8 @@ def _check_proof(request, keys, state, partial):
     tree = parse_proof(request.get("answer"))
     if not proof_validatep(tree):
         raise ValueError("parsons: iff() has two parts, opt() one and ind() four")
+    if isinstance(tree, Proof) and tree.op == "proof_opt":
+        raise ValueError("parsons: the answer cannot be a single opt(); put it in a list with the steps that are required")
     for k in tree_keys(tree):
         if k not in known:
             raise ValueError("parsons: the answer uses the unknown key %r" % k)
@@ -137,7 +146,7 @@ def _actions_text(actions):
 
 
 # ---------------------------------------------------------------- a grouping or matching
-def _model(request, keys, columns, rows):
+def _model(request, keys, columns, rows, clone=False):
     spec = request["parsons"]
     headers = spec.get("headers")
     if headers is not None and (not isinstance(headers, list) or len(headers) != columns
@@ -171,7 +180,7 @@ def _model(request, keys, columns, rows):
                 raise ValueError("parsons: the answer uses the unknown key %r" % c)
         model.append(cells)
     flat = [c for column in model for c in column if isinstance(c, str)]
-    if len(set(flat)) != len(flat):
+    if not clone and len(set(flat)) != len(flat):
         raise ValueError("parsons: the answer uses a key twice")
     return model
 
@@ -186,8 +195,8 @@ def _plain(columns):
     return [[c for c in column if isinstance(c, str)] for column in columns]
 
 
-def _check_columns(request, keys, columns, rows, state, partial):
-    model = _model(request, keys, columns, rows)
+def _check_columns(request, keys, columns, rows, state, partial, clone=False):
+    model = _model(request, keys, columns, rows, clone)
     student = _student_columns(state, rows)
     way = request.get("compare") or ("cells" if rows is not None else "column-sets")
     if way not in COMPARISONS:

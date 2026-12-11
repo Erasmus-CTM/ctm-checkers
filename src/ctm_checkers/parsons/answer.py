@@ -152,11 +152,14 @@ def _is_int(x):
     return isinstance(x, int) and not isinstance(x, bool)
 
 
-def read_answer(text, keys=None, columns=1, rows=None, clone=False, log=False, max_chars=None, first_state=False):
+def read_answer(text, keys=None, columns=1, rows=None, clone=False, log=False, max_chars=None, first_state=False, loose=False):
     """The strict reader: returns the states, newest first, each
     {"used": [[[key, ...] per row] per column], "available": [key, ...], "ts": int};
     raises AnswerError. `keys` are the question's item keys (None: not checked).
-    `first_state` also takes STACK's final submission, the first state alone."""
+    `first_state` also takes STACK's final submission, the first state alone.
+    `loose` does not hold `used` to the shape of `columns` and `rows`: it is a list of lists of lists of
+    keys (any of them may be empty), as STACK's decoders (parsons_decode, match_decode) read it, which take the first cell of a column and the first
+    key of a cell without looking at the rest; every other rule (JSON, sizes, key texts, `keys`, `clone`) is unchanged."""
     known = None
     if keys is not None:
         if not isinstance(keys, (list, tuple, set, frozenset)):
@@ -205,16 +208,16 @@ def read_answer(text, keys=None, columns=1, rows=None, clone=False, log=False, m
             return list(items)
 
         used = body["used"]
-        if not isinstance(used, list) or len(used) != columns:
+        if not isinstance(used, list) or (len(used) != columns and not loose):
             _fail("used must have %d column%s" % (columns, "" if columns == 1 else "s"))
         used_out = []
         for column in used:
             expected = rows if grid else 1
-            if not isinstance(column, list) or len(column) != expected:
+            if not isinstance(column, list) or (len(column) != expected and not loose):
                 _fail("every column of used must have %d %s" % (expected, "cells" if grid else "list"))
             cells = []
             for cell in column:
-                limit = 1 if grid else (LIMITS["usedTotal"] if clone else (len(known) if known is not None else LIMITS["usedTotal"]))
+                limit = 1 if grid and not loose else (LIMITS["usedTotal"] if clone else (len(known) if known is not None else LIMITS["usedTotal"]))
                 lst = key_list(cell, "a list of used", limit)
                 total[0] += len(lst)
                 cells.append(lst)

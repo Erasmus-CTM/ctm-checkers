@@ -6,7 +6,7 @@ base wheel. Names load their module when first used (PEP 562)."""
 
 _EXPORTS = {
     'read_answer': 'answer', 'strict_parse': 'answer', 'AnswerError': 'answer', 'LIMITS': 'answer',
-    'Proof': 'proof', 'proof': 'proof', 'proofp': 'proof', 'proof_validatep': 'proof', 'proof_commutep': 'proof',
+    'Proof': 'proof', 'NULLPROOF': 'proof', 'proof': 'proof', 'proofp': 'proof', 'proof_validatep': 'proof', 'proof_commutep': 'proof',
     'proof_flatten': 'proof', 'proof_normal': 'proof', 'proof_keys_sub': 'proof', 'proof_keys_int': 'proof',
     'proof_alternatives': 'proof', 'proof_assessment': 'proof', 'proof_assessment_dag': 'proof',
     'damerau_levenshtein': 'proof', 'maxima_cmp': 'proof', 'maxima_sorted': 'proof', 'maxima_set': 'proof',

@@ -26,7 +26,7 @@ def test_the_golden_was_recorded_from_the_cases_the_generator_makes():
     data = golden()
     cases = cross.generate(data["seed"])
     assert [(c["f"], c["a"]) for c in cases] == [(c["f"], c["a"]) for c in data["cases"]]
-    assert len(cases) >= 6000
+    assert len(cases) >= 10000
 
 
 @pytest.mark.parametrize("function", sorted({c["f"] for c in golden()["cases"]}))
@@ -43,6 +43,73 @@ def test_the_cross_test_covers_swaps_cases_and_errors():
     assert sum("proof_step_must" in c["maxima"] for c in cases) > 50
     assert sum(c["maxima"] == "ERROR" for c in cases) > 20     # an error of Maxima is an error of the port
     assert sum(c["f"] == "alternatives" and c["maxima"].count("proof_") > 12 for c in cases) > 50
+
+
+def test_the_cross_test_covers_repeated_keys_an_opt_on_top_and_indices_that_index_no_step():
+    cases = golden()["cases"]
+    decode = [c for c in cases if c["f"] in ("parsons_decode", "match_decode")]
+    assert sum(c["maxima"] not in ("ERROR",) and "YQ==\",\"YQ==" in c["a"][0] for c in decode) >= 3      # a key used twice is decoded
+    assert sum(c["f"] == "alternatives" and c["maxima"].endswith(",nullproof]") for c in cases) >= 5      # an opt() on top
+    assert sum(c["f"] in ("keys_sub", "parsons_answer") and c["maxima"] == "ERROR"
+               and any(x in (0, -1, -2, -3, 4) for x in _numbers(c["a"][0])) for c in cases) >= 10        # 0, negative, past the end
+    pipelines = [c for c in cases if c["f"] == "pipeline" and c["maxima"] != "ERROR"]
+    assert sum(len(P.parsons_decode(c["a"][0]).args) != len(set(P.parsons_decode(c["a"][0]).args)) for c in pipelines) >= 3   # a repeated key is assessed
+
+
+def _numbers(tree):
+    if isinstance(tree, dict):
+        return [x for a in tree["args"] for x in _numbers(a)]
+    return [tree] if isinstance(tree, int) else []
+
+
+# ---------------------------------------------------------------- the ports where Maxima does not look
+def b64(*keys):
+    import base64
+    return [base64.b64encode(k.encode()).decode() for k in keys]
+
+
+def test_the_decoders_take_a_key_used_twice_as_maxima_does_and_the_strict_reader_does_not():
+    text = json.dumps([{"used": [[b64("a", "a")]], "available": []}, 0])
+    assert P.parsons_decode(text) == P.Proof("proof", ("a", "a"))
+    assert P.match_decode(text) == [["a", "a"]]
+    assert P.match_decode(text, rows=True) == [["a"]]
+    for call in (lambda: P.parsons_decode(text, clone=False), lambda: P.match_decode(text, clone=False), lambda: P.match_decode(text, rows=True, clone=False)):
+        with pytest.raises(AnswerError, match="used twice"):
+            call()
+    # the shape of another input is read as Maxima reads it: the first list of the first column, the first cell of a column
+    two = json.dumps([{"used": [[b64("a")], [b64("b")]], "available": []}, 0])
+    assert P.parsons_decode(two) == P.Proof("proof", ("a",))
+    assert P.match_decode(two) == [["a"], ["b"]]
+    assert P.match_decode(json.dumps([{"used": [], "available": []}, 0])) == []
+    with pytest.raises(AnswerError):
+        P.parsons_decode(json.dumps([{"used": [], "available": []}, 0]))
+    with pytest.raises(AnswerError):
+        P.match_decode(two, columns=3)
+
+
+def test_a_step_number_that_indexes_no_step_is_an_error_not_a_wrap_round():
+    steps = [["a", "t"], ["b", "t"], ["c", "t"]]
+    assert P.proof_keys_sub(P.Proof("proof", (1, 3)), steps) == P.Proof("proof", ("a", "c"))
+    for number in (0, -1, -2, -3, 4, 99):
+        with pytest.raises(ValueError, match="no step number"):
+            P.proof_keys_sub(P.Proof("proof", (number,)), steps)
+        with pytest.raises(ValueError):
+            P.proof_keys_sub(number, steps)
+        with pytest.raises(ValueError):
+            P.parsons_answer(P.Proof("proof", (1, number)), steps)
+    with pytest.raises(ValueError):          # a single key is no proof (Maxima's flatten refuses it)
+        P.parsons_answer("a", steps)
+    with pytest.raises(ValueError):          # without steps a number is no key
+        P.parsons_answer(P.Proof("proof", (1,)), [])
+
+
+def test_an_opt_on_top_ends_the_alternatives_in_nullproof_and_cannot_be_an_answer():
+    alternatives = P.proof_alternatives(P.Proof("proof_opt", ("g",)))
+    assert alternatives == ["g", P.NULLPROOF] and repr(P.NULLPROOF) == "nullproof"
+    with pytest.raises(ValueError, match="nullproof"):
+        P.proof_assessment(["g"], alternatives)
+    with pytest.raises(ValueError, match="single opt"):
+        check(request([[["a"]]], "opt(a)"))
 
 
 # ---------------------------------------------------------------- the strict reader
@@ -195,6 +262,55 @@ def test_requests_with_a_bad_specification_are_errors():
             check(dict(base, parsons=spec))
     with pytest.raises(ValueError):
         check(dict(base, partial="yes"))
+
+
+def clone_request(used, answer, available=("a", "b", "c", "d"), **extra):
+    req = request([[[]]], answer, **extra)
+    req["student"] = json.dumps([[{"used": used, "available": list(available)}, 1]])
+    req["parsons"] = dict(req["parsons"], clone=True)
+    return req
+
+
+def test_an_input_that_clones_keeps_every_item_available_and_may_use_one_twice():
+    # What the widget writes: every key stays in `available`, and the list holds the copies.
+    ok = check(clone_request([[["a", "b"]]], "[a, b]"))
+    assert ok["status"] == "correct"
+    twice = clone_request([[["a", "b", "a"]]], "[a, b, a]")
+    assert check(twice)["status"] == "correct"
+    # an answer that uses a copy too many is graded, not refused
+    r = check(clone_request([[["a", "b", "a", "a"]]], "[a, b, a]"))
+    assert (r["status"], r["assessment"]["distance"]) == ("partial", 1)
+    assert check(clone_request([[[]]], "[a, b, a]"))["score"] == 0.0
+    # without clone the same texts are the errors they always were
+    for request_ in (dict(twice, parsons=dict(twice["parsons"], clone=False)), dict(twice, parsons={"keys": twice["parsons"]["keys"]})):
+        with pytest.raises(AnswerError, match="used twice"):
+            check(request_)
+    with pytest.raises(ValueError, match="clone must be true or false"):
+        check(dict(twice, parsons=dict(twice["parsons"], clone="yes")))
+    # groupings: the model answer may repeat a key, a learner may use one twice
+    grouping = {"mode": "parsons", "parsons": {"keys": ["a", "b", "c"], "columns": 2, "rows": None, "headers": ["Even", "Odd"], "clone": True},
+                "answer": "{Even: [a, a], Odd: [b]}",
+                "student": json.dumps([[{"used": [[["a", "a"]], [["b"]]], "available": ["a", "b", "c"]}, 1]])}
+    assert check(grouping)["status"] == "correct"
+    with pytest.raises(ValueError, match="uses a key twice"):
+        check(dict(grouping, parsons=dict(grouping["parsons"], clone=False), student=json.dumps([[{"used": [[["a"]], [["b"]]], "available": ["c"]}, 1]])))
+
+
+def test_declarative_tests_of_a_question_that_clones_build_the_answer_as_the_widget_does():
+    from ctm_checkers.math_exercise.authored import run_question
+    from ctm_checkers.parsons.authored import learner_json
+    spec = {"name": "p", "keys": ["a", "b", "c"], "columns": None, "rows": None, "clone": True, "answer": "[a, b, a]", "partial": True}
+    state = json.loads(learner_json(spec, "[a, b, a]"))[0][0]
+    assert state == {"used": [[["a", "b", "a"]]], "available": ["a", "b", "c"]}
+    assert json.loads(learner_json(dict(spec, clone=False), "[a, b]"))[0][0]["available"] == ["c"]
+    options = {"parsons": json.dumps([spec]), "tests": (
+        "- name: right\n  answers: {p: [a, b, a]}\n  expect: correct\n"
+        "- name: one copy too few\n  answers: {p: [a, b]}\n  expect: partial\n"
+        "- name: empty\n  answers: {p: []}\n  expect: wrong\n")}
+    assert [r["passed"] for r in run_question(options, ".")] == [True] * 3
+    grouping = {"name": "g", "keys": ["a", "b"], "columns": 2, "clone": True, "answer": "{1: [a, a], 2: [b]}"}
+    options = {"parsons": json.dumps([grouping]), "tests": "- name: right\n  answers: {g: {1: [a, a], 2: [b]}}\n  expect: correct\n"}
+    assert [r["passed"] for r in run_question(options, ".")] == [True]
 
 
 def test_the_golden_names_the_stack_commit_it_was_recorded_with():

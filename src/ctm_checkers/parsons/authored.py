@@ -1,6 +1,6 @@
 """The authored tests (`#| tests:`) of a math-exercise question that has drag-and-drop inputs.
 
-The question's options carry `parsons`, the JSON list of the inputs (name, keys, columns, rows, headers, answer, depends,
+The question's options carry `parsons`, the JSON list of the inputs (name, keys, columns, rows, headers, clone, answer, depends,
 partial, compare; see check.py). A test names the answer of every input in the notation of syntax.py, as YAML: for an
 ordering `[a, c, b]` (the keys in the order the learner has put them), for a grouping or matching `{Even: [a, c], Odd: [b]}`;
 the verdict is expected as in other declarative tests (`expect: correct | wrong | partial`, `score:`).
@@ -33,7 +33,7 @@ def learner_json(spec, text):
     from .proof import Proof, proof_flatten
     from .syntax import Cell, parse_mapping, parse_proof
     keys = list(spec["keys"])
-    columns, rows = spec.get("columns"), spec.get("rows")
+    columns, rows, clone = spec.get("columns"), spec.get("rows"), bool(spec.get("clone"))
     if columns is None:
         used = [[list(proof_flatten(parse_proof(text)).args)]]
     else:
@@ -51,7 +51,8 @@ def learner_json(spec, text):
         else:
             used = [[[c] if isinstance(c, str) else [] for c in (list(cells) + [None] * rows)[:rows]] for cells in ordered]
     placed = [k for column in used for cell in column for k in cell]
-    available = [k for k in keys if k not in placed]
+    # The widget of an input that clones keeps every item in the available list, and the learner takes copies of them.
+    available = list(keys) if clone else [k for k in keys if k not in placed]
     return json.dumps([[{"used": used, "available": available}, 1]], separators=(",", ":"))
 
 
@@ -75,7 +76,7 @@ def run_question(options, base=None):
                 raise ValueError("mode custom requires a checker")
             inputs = {}
             for spec in specs:
-                inputs[spec["name"]] = {"type": "parsons", "keys": spec["keys"], "columns": spec.get("columns"), "rows": spec.get("rows"),
+                inputs[spec["name"]] = {"type": "parsons", "keys": spec["keys"], "columns": spec.get("columns"), "rows": spec.get("rows"), "clone": bool(spec.get("clone")),
                                         "json": learner_json(spec, notation(payload["answers"][spec["name"]]))}
             result = check_custom({"vars": options.get("vars", ""), "checker": options["checker"],
                                    "response": {"kind": "expressions", "raw": [], "inputs": inputs}})
@@ -87,7 +88,7 @@ def run_question(options, base=None):
         checked = {}
         for spec in specs:
             request = {"mode": "parsons", "student": learner_json(spec, notation(payload["answers"][spec["name"]])),
-                       "parsons": {k: spec.get(k) for k in ("keys", "columns", "rows", "headers")},
+                       "parsons": {k: spec.get(k) for k in ("keys", "columns", "rows", "headers", "clone")},
                        "answer": spec.get("answer", ""), "depends": spec.get("depends", ""),
                        "partial": bool(spec.get("partial", False)), "compare": spec.get("compare", "")}
             try:

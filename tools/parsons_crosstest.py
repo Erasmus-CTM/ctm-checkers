@@ -11,7 +11,7 @@ DIR is a pristine STACK image made by tools/stack_native/prepare_native_image.py
 (--stack-source is a checkout of the pin in tools/pins.json). A case is a function
 and its arguments as JSON; the Maxima expression and the Python call are both made from
 it, and both results are written as Maxima prints them (format below), so the
-comparison is a comparison of text. tests/test_parsons_crosstest.py replays the
+comparison is a comparison of text. tests/test_parsons.py replays the
 recorded golden in every CI run (no Maxima there); the manual workflow
 native-stack.yml records it again.
 
@@ -42,7 +42,9 @@ def q(text):
 
 
 def fmt(x):
-    from ctm_checkers.parsons.proof import Proof
+    from ctm_checkers.parsons.proof import NULLPROOF, Proof
+    if x is NULLPROOF:
+        return "nullproof"
     if isinstance(x, bool):
         return "true" if x else "false"
     if isinstance(x, int):
@@ -156,10 +158,9 @@ def py(case):
         return fmt(P.proof_assessment(P.Proof("proof", tuple(a[0])), P.proof_alternatives(tree_py(a[1]))))
     if f in ("dag", "dag_list"):
         return fmt(list(P.proof_assessment_dag(a[0], a[1])))
-    if f == "keys_sub":
-        return fmt(P.proof_keys_sub(tree_py(a[0]), a[1]))
-    if f == "keys_int":
-        return fmt(P.proof_keys_int(tree_py(a[0]), a[1]))
+    if f in ("keys_sub", "keys_int"):
+        r = (P.proof_keys_sub if f == "keys_sub" else P.proof_keys_int)(tree_py(a[0]), a[1])
+        return r if isinstance(r, str) else fmt(r)  # a string alone is printed without quotes
     if f == "parsons_answer":
         return P.parsons_answer(tree_py(a[0]), a[1])
     if f in ("match_answer", "group_answer"):
@@ -389,10 +390,116 @@ def generate(seed=20261211):
         rng.shuffle(s) if rng.random() < 0.6 else None
         if s and rng.random() < 0.3:
             s.pop(rng.randrange(len(s)))
-        s = list(dict.fromkeys(s))  # the editor never uses a key twice (and the strict reader refuses it)
+        if rng.random() < 0.3 and s:
+            s.insert(rng.randrange(len(s) + 1), rng.choice(s))  # an input that clones uses a key more than once
         text = '[{"used":%s, "available":[]}, 0]' % json.dumps([[[b64(k) for k in s]]])
         add("pipeline", text, t)
+    extra(cases)
     return cases
+
+
+def extra(cases):
+    """The cases of the review of the pull requests (3211 of them, folded in), and the corners that the random generator above did
+    not reach: a key used more than once (an input that clones), an opt() on top, integer keys that index no step, answers that
+    are no proof, and decoders given the shapes of other inputs. Maxima is the judge of each."""
+    rng = random.Random(7)
+    al = list("abcdefgh")
+
+    def add(f, *a):
+        cases.append({"f": f, "a": list(a)})
+
+    def rt(depth, maxd):
+        op = rng.choice(["proof", "proof_c", "proof_iff", "proof_cases", "proof_goal", "proof_ind", "proof_opt"])
+        if op == "proof_opt":
+            return T(op, rt(depth + 1, maxd) if depth < maxd and rng.random() < 0.5 else rng.choice(al))
+        if op == "proof_iff":
+            return T(op, *(rt(depth + 1, maxd) if depth < maxd else T("proof", rng.choice(al)) for _ in range(2)))
+        if op == "proof_ind":
+            return T(op, rng.choice(al), rt(depth + 1, maxd) if depth < maxd else rng.choice(al), rng.choice(al), rng.choice(al))
+        n = rng.randint(0, 3)
+        return T(op, *[(rt(depth + 1, maxd) if depth < maxd and rng.random() < 0.4 else rng.choice(al)) for _ in range(n)])
+
+    def leaves(t):
+        return [x for a in t["args"] for x in leaves(a)] if isinstance(t, dict) else [t]
+
+    for _ in range(400):
+        t = rt(0, 3)
+        if len(leaves(t)) > 7:
+            continue
+        add("validate", t); add("normal", t); add("flatten", t)
+        add("alternatives", t)
+        s = leaves(t); rng.shuffle(s)
+        if rng.random() < 0.5 and s:
+            s.append(rng.choice(s))  # a repeated key (clone mode)
+        add("assessment", s, t)
+    # empty proofs and an opt() on top: Maxima ends the list of alternatives in nullproof
+    add("alternatives", T("proof")); add("assessment", [], T("proof")); add("assessment", ["a"], T("proof_c"))
+    add("alternatives", T("proof_opt", T("proof_c", "a", "b")))
+    add("assessment", ["a", "b"], T("proof_opt", T("proof_c", "a", "b")))
+    add("assessment", [], T("proof_opt", "a"))
+    for t in [T("proof_opt", "g"), T("proof_opt", T("proof", "a", "b")), T("proof_opt", T("proof_opt", "a")), T("proof_opt", T("proof_iff", T("proof", "a"), T("proof", "b"))),
+              T("proof_opt", T("proof", "a", T("proof_opt", "b")))]:
+        add("alternatives", t); add("assessment", [], t); add("assessment", ["g"], t); add("validate", t); add("normal", t)
+    for _ in range(60):
+        t = T("proof_opt", rt(1, 2))
+        if len(leaves(t)) <= 6:
+            add("alternatives", t)
+    for _ in range(200):
+        pool = rng.sample(al, rng.randint(2, 5))
+        chains = [[rng.choice(pool) for _ in range(rng.randint(1, 4))] for _ in range(rng.randint(1, 3))]
+        s = [rng.choice(pool) for _ in range(rng.randint(0, 8))]
+        add("dag", s, chains)
+    for _ in range(200):
+        items = [rng.choice([T("proof"), T("proof_c"), T(rng.choice(["proof", "proof_c", "proof_iff"]), *rng.sample(al, rng.randint(0, 2))), rng.choice(al)]) for _ in range(rng.randint(0, 5))]
+        add("sort", items); add("set", items)
+    for _ in range(200):
+        s = [rng.choice("abcdef") for _ in range(rng.randint(6, 11))]
+        t = [rng.choice("abcdef") for _ in range(rng.randint(6, 11))]
+        add("dl", s, t)
+    for _ in range(150):
+        ks = rng.sample(al, rng.randint(2, 6))
+        steps = [[k, "t" + k] for k in ks]
+        cols = [[rng.choice(ks + ["zz"]) for _ in range(rng.randint(0, 3))] for _ in range(rng.randint(1, 3))]
+        add("group_answer", cols, steps, False); add("match_answer", cols, steps, True)
+        add("match_transpose", cols); add("match_row_set", cols); add("match_set_row", cols)
+    # Integer keys: in range, 0, negative, past the end; a bare key, a bare number, no steps, a key that is not text
+    steps = [[k, "t"] for k in "abc"]
+    for t in [T("proof", 1, "b", 3), T("proof", 4), T("proof", 0), T("proof", -1), T("proof", -2), T("proof", -3), T("proof", 3, -3), T("proof", "a", "a"),
+              T("proof_c", 1, T("proof_iff", T("proof", 2), T("proof", 3))), T("proof", "zz"), T("proof_c", 0, 1), T("proof_opt", 0), T("proof_opt", 2),
+              T("proof_opt", "a"), 0, -1, 1, 2, 3, 4, "a", "zz"]:
+        add("parsons_answer", t, steps); add("keys_sub", t, steps); add("keys_int", t, steps)
+        add("keys_sub", t, [])
+        # parsons_answer without steps keeps its keys as they are; a number there is not a key (Maxima's base64 takes the bytes
+        # of the number): the port refuses it (tests/test_parsons.py)
+        if not any(isinstance(x, int) for x in leaves(T("proof", t)) if not isinstance(x, dict)):
+            add("parsons_answer", t, [])
+    for t in [T("proof", "a", "b"), T("proof", 1), T("proof_opt", "a"), "a", 1]:
+        add("parsons_answer", t, [["a", "x"], ["b", "y"]])
+    # decoders: a key used twice (clone), two columns, ragged columns, several cells, empty
+    import base64
+    b = lambda k: base64.b64encode(k.encode()).decode()
+    texts = ['[{"used":[[["%s"]],[["%s"]]],"available":[]},0]' % (b("a"), b("b")),
+             '[{"used":[[[]]],"available":["%s"]},0]' % b("a"),
+             '[{"used":[[["%s","%s"]]],"available":[]},0]' % (b("a"), b("a")),
+             '[{"used":[[["%s"],["%s"]]],"available":[]},0]' % (b("a"), b("b")),
+             '[{"used":[[["%s","%s"],["%s"]]],"available":[]},0]' % (b("a"), b("a"), b("a")),
+             '[{"used":[[["%s"],[]],[[],["%s"]]],"available":[]},0]' % (b("a"), b("a")),
+             '[{"used":[[["%s","%s","%s"]],[["%s","%s"]]],"available":["%s"]},0]' % (b("a"), b("b"), b("a"), b("b"), b("b"), b("c")),
+             '[{"used":[[[],["%s","%s"]],[["%s"]]],"available":[]},0]' % (b("a"), b("b"), b("a")),
+             '[{"used":[],"available":[]},0]', '[{"used":[[]],"available":[]},0]', '[{"used":[[[]],[]],"available":[]},0]']
+    for text in texts:
+        add("parsons_decode", text); add("match_decode", text, False); add("match_decode", text, True)
+        add("pipeline", text, T("proof", "a", "a")); add("pipeline", text, T("proof_c", "a", "b"))
+    for _ in range(150):
+        ks = rng.sample(al, rng.randint(1, 4))
+        used = [rng.choice(ks) for _ in range(rng.randint(0, 6))]
+        text = '[{"used":%s,"available":%s},%d]' % (json.dumps([[[b(k) for k in used]]]), json.dumps([b(k) for k in ks]), rng.randint(0, 9))
+        add("parsons_decode", text); add("match_decode", text, False); add("match_decode", text, True)
+        t = T("proof", *[rng.choice(ks) for _ in range(rng.randint(1, 5))])
+        add("pipeline", text, t)
+        cols = [[[b(rng.choice(ks))] if rng.random() < 0.6 else [] for _ in range(rng.randint(1, 3))] for _ in range(rng.randint(1, 3))]
+        text = '[{"used":%s,"available":[]},0]' % json.dumps(cols)
+        add("match_decode", text, True); add("match_decode", text, False); add("parsons_decode", text)
 
 
 # ---------------------------------------------------------------- Maxima

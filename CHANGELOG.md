@@ -18,9 +18,15 @@ diff (docs/goldens.md).
   `proof_assessment_dag` and the matchlib helpers (`match_transpose`, `match_column_set`, `match_row_set`, `match_set_column`,
   `match_set_row`), and `check`, the checker of math-exercise's input (docs/parsons.md; the page call `parsons.check`).
   The ports were cross-tested against Maxima running STACK's own `proof.mac`, `prooflib.mac` and `matchlib.mac` at the STACK pin
-  on 6247 generated cases (`tools/parsons_crosstest.py`; every case gave the same text; recorded in `tests/parsons/golden.json.gz` and
+  on 10702 generated cases (`tools/parsons_crosstest.py`, with a key used more than once, an `opt()` on top, step numbers that index no
+  step and decoders given other inputs' shapes; every case gave the same text; recorded in `tests/parsons/golden.json.gz` and
   replayed by `tests/test_parsons.py` in every run; the manual workflow `native-stack.yml` re-runs it against Maxima). The importer
   reads the input type `parsons` for the native engine (`PARSONS_TYPES`; options `hideanswer` and `allowempty`).
+  `check` honours the input's `clone` option (every item may be used any number of times: repeated keys in the learner's list and in
+  a grouping's model answer; the request's `parsons.clone`), and the `#| tests:` of such a question build the widget's own state
+  (`available` holds every key). The decoders and `proof_keys_sub` follow Maxima where the strict reader would not: a repeated key
+  is decoded, a step number of 0, below 0 or past the end is an error (not Python's wrap-round), an `opt()` on top gives
+  `[inner, nullproof]` in `proof_alternatives` (and is refused as an answer by `check`).
 
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
   `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
