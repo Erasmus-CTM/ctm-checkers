@@ -20,13 +20,14 @@ TESTS = {"AlgEquiv", "Sets", "SameType", "EqualComAss", "FacForm", "SingleFrac",
          "NumAbsolute", "NumRelative", "NumDecPlaces"}
 TESTS |= {"PythonChecker"}
 # The answer tests of STACK's controller that the native Maxima engine runs (stack/answertest/controller.class.php:38-80;
-# `Validator` applies a function that the teacher names (apply(SO,[SA]), stackmaxima.mac:1810), which the native engine does not accept; the Units* tests need the units declaration and the units
-# input, which the native engine does not have). Each is a call of the library's AT<name> function from a PRT node
-# (prt.class.php:603-637).
+# `Validator` applies a function that the teacher names (apply(SO,[SA]), stackmaxima.mac:1810), which the native engine does not accept). The
+# Units* tests are run with the units declaration that a question with a units input or a Units* node makes (question.php:2268-2294) and with the units
+# input. Each is a call of the library's AT<name> function from a PRT node (prt.class.php:603-637).
 NATIVE_TESTS = TESTS | {
     "AlgEquivNouns", "EqualComAssRules", "CasEqual", "SubstEquiv", "SysEquiv", "Expanded", "PartFrac", "CompSquare",
     "PropLogic", "Equiv", "EquivFirst", "GT", "GTE", "SigFigsStrict", "NumSigFigs", "NumDecPlacesWrong",
     "Diff", "Int", "Antidiff", "AddConst", "String", "StringSloppy", "Levenshtein", "SRegExp",
+    "Units", "UnitsStrict", "UnitsAbsolute", "UnitsStrictAbsolute", "UnitsRelative", "UnitsStrictRelative",
 }
 INPUT_TYPES = {"algebraic", "numerical", "matrix"}
 # The multiple choice inputs of STACK (stack/input/dropdown, checkbox, radio, boolean); only the native engine has them.
@@ -36,7 +37,9 @@ TEXT_TYPES = {"freetext", "singlechar", "textarea", "notes", "varmatrix"}
 # The drag-and-drop input of STACK (stack/input/parsons: ordering a proof, grouping, matching); only the native engine has it. Its
 # value is the JSON of the shared widget (ctm-libs' ui/ctm-parsons-input.js), a Maxima string that proof.mac's functions decode.
 PARSONS_TYPES = {"parsons"}
-NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES | PARSONS_TYPES
+# The units input of STACK (stack/input/units): a number and units, checked by the library's stack_validate_units; only the native engine has it.
+UNITS_TYPES = {"units"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES | PARSONS_TYPES | UNITS_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -94,6 +97,9 @@ EXTRA_OPTIONS = {
                   "monospace": FLAG, "manualgraded": FLAG},
     # stack_json_input::$extraoptions, which stack_parsons_input extends.
     "parsons": {**_BASE, "validator": FNAME, "manualgraded": FLAG},
+    # stack_units_input::$extraoptions (units.class.php:28-45).
+    "units": {**_BASE, "simp": FLAG, "negpow": FLAG, "mindp": INTEGER, "maxdp": INTEGER, "minsf": INTEGER, "maxsf": INTEGER, "align": ALIGN,
+              "consolidatesubscripts": FLAG, "validator": FNAME, "feedback": FNAME, "monospace": FLAG, "manualgraded": FLAG},
 }
 # The options that the native engine applies. A flag is stored when set; a number option keeps STACK's text (it prints it).
 NATIVE_OPTIONS = {
@@ -107,6 +113,7 @@ NATIVE_OPTIONS = {
     "textarea": {"hideanswer", "nounits", "align", "monospace"}, "notes": {"hideanswer", "allowempty"},
     "varmatrix": {"hideanswer", "monospace"},
     "parsons": {"hideanswer", "allowempty"},
+    "units": {"hideanswer", "allowempty", "negpow", "mindp", "maxdp", "minsf", "maxsf", "align", "monospace"},
 }
 # The input types whose `manualgraded` extra option is true unless the question says otherwise.
 MANUAL_BY_DEFAULT = {"freetext"}
@@ -423,14 +430,20 @@ def _input_options(q, where, typ, text):
     # manualgraded: Moodle's attempt behaviour for the whole question (question.php:326-353), which the native engine does not run. An input whose
     # effective value is true (the default of a free text, or `manualgraded` and `manualgraded:true`) is refused; `manualgraded:false` is the default of
     # the other inputs and is accepted, and the input is graded automatically.
+    given_all = list(given)
     manual = values.get("manualgraded") is not False and "manualgraded" in kinds
     unsupported = [n for n in dict.fromkeys(given) if n not in NATIVE_OPTIONS.get(typ, set()) and n != "manualgraded"]
     if manual and not unsupported:
         unsupported = ["manualgraded"]
     given = [n for n in given if n != "manualgraded"]
-    _check(q, where + "/options", not unsupported,
-           f"input option {unsupported[0]!r} is unsupported for {typ} inputs (supported: {', '.join(sorted(NATIVE_OPTIONS.get(typ, ())))})"
-           if unsupported else "")
+    if unsupported == ["manualgraded"]:
+        implicit = " (the default of this input type)" if typ in MANUAL_BY_DEFAULT and "manualgraded" not in given_all else ""
+        reason = (f"input option 'manualgraded' is unsupported for {typ} inputs: it is true here{implicit}, and STACK then leaves the grading "
+                  "to a person, which the native engine does not do. Set the input option manualgraded:false to have the input graded automatically")
+    else:
+        reason = (f"input option {unsupported[0]!r} is unsupported for {typ} inputs (supported: {', '.join(sorted(NATIVE_OPTIONS.get(typ, ())))})"
+                  if unsupported else "")
+    _check(q, where + "/options", not unsupported, reason)
     flags = {}
     for name in dict.fromkeys(given):
         value = values[name]

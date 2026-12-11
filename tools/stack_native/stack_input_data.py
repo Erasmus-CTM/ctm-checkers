@@ -20,6 +20,7 @@ Part of ctm-checkers, AGPL-3.0-or-later. The data it writes is STACK's
 """
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_data.py'
 PROTECTED_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_protected_data.py'
 FORBIDDEN_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_forbidden_data.py'
+UNITS_TARGET = ROOT / 'src' / 'ctm_checkers' / 'stack' / 'stack_units_data.py'
 
 
 def commit_of(source):
@@ -42,6 +44,32 @@ def literal(value, indent='    '):
     if isinstance(value, dict):
         return '{\n' + ''.join(f'{indent}{key!r}: {item!r},\n' for key, item in value.items()) + '}'
     raise TypeError(value)
+
+
+def php_array(text, name):
+    """The rows of the static array `$name` of stack_cas_casstring_units (stack/cas/casstring.units.class.php): the strings of each row, or for
+    a row `'key' => [...]` the pair (key, strings). The arrays hold single-quoted strings and nothing else."""
+    found = re.search(r'private static \$' + name + r' = \[(.*?)\n    \];', text, re.S)
+    if not found:
+        raise ValueError('stack_cas_casstring_units has no array ' + name)
+    body = re.sub(r'^\s*//.*$', '', found.group(1), flags=re.M)
+    string = r"'((?:[^'\\]|\\.)*)'"
+    rows = []
+    for row in re.finditer(r"(?:" + string + r"\s*=>\s*)?\[([^\[\]]*)\]", body):
+        items = [re.sub(r"\\(['\\])", r'\1', item) for item in re.findall(string, row.group(2))]
+        rows.append((re.sub(r"\\(['\\])", r'\1', row.group(1)), items) if row.group(1) is not None else items)
+    return rows
+
+
+def units_data(source):
+    """The units that STACK's input rules know (stack_cas_casstring_units: the prefixes, the units that take one, the units that do not, and the
+    synonyms that students are likely to use), from the PHP source."""
+    text = (source / 'stack' / 'cas' / 'casstring.units.class.php').read_text(encoding='utf-8')
+    prefixes = [row[0] for row in php_array(text, 'supportedprefix')]
+    units = [row[0] for row in php_array(text, 'supportedunits')]
+    plain = [row[0] for row in php_array(text, 'nonprefixunits')]
+    synonyms = {key: items for key, items in php_array(text, 'unitsynonyms')}
+    return prefixes, units, plain, synonyms
 
 
 def generate(source):
@@ -133,7 +161,20 @@ def generate(source):
         f'STACK_COMMIT = {commit!r}', '',
         '# Functions nobody may call (security "f"): not even one that an input allows.',
         f'FORBIDDEN_FUNCTIONS = frozenset({literal(forbidden_functions)})', ''])
-    return text, protected, forbidden
+    prefixes, units, plain, synonyms = units_data(source)
+    units_text = '\n'.join([header.replace("STACK's data for its filters that insert stars (S-13).", "STACK's data for scientific units (S-13).", 1)
+        .replace('stack/cas/security-map.json, stack/maximaparser/unicode/symbols-stack.json and\nletters-stack.json, changed into Python literals (sorted, one entry a line)',
+                 'stack/cas/casstring.units.class.php (the prefixes, the units, the units without\na prefix and the synonyms), changed into Python literals (one entry a line)'),
+        f'STACK_COMMIT = {commit!r}', '',
+        '# The prefixes (supportedprefix), the units that take a prefix (supportedunits) and the units that do not (nonprefixunits), by their code,',
+        '# in the order of the PHP arrays; stack_cas_casstring_units::get_permitted_units is every prefix and unit together, then the others.',
+        f'PREFIXES = {literal(prefixes)}',
+        f'UNITS = {literal(units)}',
+        f'NON_PREFIX_UNITS = {literal(plain)}',
+        '',
+        '# The words that students are likely to use for a unit (unitsynonyms): the unit and the words (find_units_synonyms).',
+        f'SYNONYMS = {literal({key: tuple(items) for key, items in synonyms.items()})}', ''])
+    return text, protected, forbidden, units_text
 
 
 def main():
@@ -141,11 +182,12 @@ def main():
     parser.add_argument('--stack-source', type=Path, required=True, help='STACK checkout (native-stack.yml: .stack-upstream-reference)')
     parser.add_argument('--check', action='store_true', help='fail when the committed module differs')
     options = parser.parse_args()
-    text, protected, forbidden = generate(options.stack_source.resolve())
+    text, protected, forbidden, units = generate(options.stack_source.resolve())
     if options.check:
         current = TARGET.read_text(encoding='utf-8')
         if (current != text or PROTECTED_TARGET.read_text(encoding='utf-8') != protected
-                or FORBIDDEN_TARGET.read_text(encoding='utf-8') != forbidden):
+                or FORBIDDEN_TARGET.read_text(encoding='utf-8') != forbidden
+                or UNITS_TARGET.read_text(encoding='utf-8') != units):
             print(f'{TARGET.relative_to(ROOT)} is not what STACK at {commit_of(options.stack_source)} gives: '
                   'run python tools/stack_native/stack_input_data.py --stack-source …', file=sys.stderr)
             return 1
@@ -154,6 +196,7 @@ def main():
     TARGET.write_text(text, encoding='utf-8')
     PROTECTED_TARGET.write_text(protected, encoding='utf-8')
     FORBIDDEN_TARGET.write_text(forbidden, encoding='utf-8')
+    UNITS_TARGET.write_text(units, encoding='utf-8')
     print(f'Wrote {TARGET.relative_to(ROOT)} ({len(text.encode("utf-8"))} bytes).')
     return 0
 

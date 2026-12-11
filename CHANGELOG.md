@@ -33,6 +33,23 @@ diff (docs/goldens.md).
   bounded (the items placed times the steps of all alternatives, at most 1 000 000) and an arrangement over it is an error that asks for
   fewer copies.
 
+- **PHP-8 (STACK PHP parity, batch 8): the units input, no golden row changes.** The importer reads the input type `units` for the native
+  engine (`UNITS_TYPES`; `EXTRA_OPTIONS["units"]` is `stack_units_input::$extraoptions`; the options the engine applies are `hideanswer`,
+  `allowempty` (refused by the compiler as for the other number inputs), `negpow`, `mindp`, `maxdp`, `minsf`, `maxsf`, `align` and
+  `monospace`; `simp`, `validator`, `feedback`, `consolidatesubscripts` and `manualgraded:true` stop the build with their name) and the
+  answer tests `Units`, `UnitsStrict`, `UnitsAbsolute`, `UnitsStrictAbsolute`, `UnitsRelative` and `UnitsStrictRelative`
+  (`NATIVE_TESTS`). The shared admission (`admission.js`, `admitExpression` options `units` and `xMultiplication`) reads an answer of a
+  units input as STACK's student filters do: the units (`stack_units_data.py`, read from `casstring.units.class.php` by
+  `tools/stack_native/stack_input_data.py --check`, with `admission-data.json` carrying them) are readable and kept whole by the filter 410,
+  a unit that is written with another case or spelling gets STACK's two messages (`unitssynonym`, `unknownUnitsCase`), and the filter 210
+  (the letter x used as a multiplication sign, `523.2 x 10^2 m`) is applied as the parsed answer shows it (a product nests to the right and
+  a division to the left; the filter stops at the first thing it marks). It is compared with the unmodified PHP classes in ctm-stack
+  (`tests/native/test_php_parity_units.py`) and, in this repository, against the rows of `tests/stack/data/php-units-admission.json.gz`
+  (`tests/stack/test_units_admission.py`). The default boundary is unchanged: neither option is set outside a units input.
+  Known difference, recorded in the tests: in the modes that do not accept spaces, STACK's security filter leaves out the product that a
+  fixed space marked invalid, and the shared parser still reports a forbidden name inside it (the answer is invalid in both).
+  The message of the free text input that STACK would grade by hand now says that `manualgraded:false` has the input graded automatically.
+
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
   `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
   gives them (`EXTRA_OPTIONS`); `NATIVE_OPTIONS` lists the ones the native engine applies (`hideanswer`, `allowempty`, `nounits`,

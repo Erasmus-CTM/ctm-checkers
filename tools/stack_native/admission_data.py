@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
-from ctm_checkers.stack import expressions as grammar, stack_data, stack_forbidden_data, stack_protected_data, unsafe_words
+from ctm_checkers.stack import expressions as grammar, stack_data, stack_forbidden_data, stack_protected_data, stack_units_data, unsafe_words
 
 TARGET = ROOT / 'src/ctm_checkers/stack/admission-data.json'
 
@@ -30,6 +30,10 @@ def generated():
         value = getattr(module, name)
         data[name] = sorted(value) if isinstance(value, frozenset) else value
     data['UNSAFE_WORDS'] = sorted(unsafe_words.UNSAFE_WORDS)
+    # The units of a units input (stack_cas_casstring_units): the order of the arrays is the order in which STACK lists the spellings of a unit.
+    data['UNITS'] = {'prefixes': list(stack_units_data.PREFIXES), 'units': list(stack_units_data.UNITS),
+                     'nonPrefix': list(stack_units_data.NON_PREFIX_UNITS),
+                     'synonyms': {key: list(words) for key, words in stack_units_data.SYNONYMS.items()}}
     return json.dumps(data, ensure_ascii=True, indent=2) + '\n'
 
 

@@ -11916,5 +11916,142 @@
     "zip_with",
     "zip_with_matrix",
     "zlange"
-  ]
+  ],
+  "UNITS": {
+    "prefixes": [
+      "y",
+      "z",
+      "a",
+      "f",
+      "p",
+      "n",
+      "u",
+      "m",
+      "c",
+      "d",
+      "da",
+      "h",
+      "k",
+      "M",
+      "G",
+      "T",
+      "P",
+      "E",
+      "Z",
+      "Y"
+    ],
+    "units": [
+      "m",
+      "l",
+      "L",
+      "g",
+      "t",
+      "s",
+      "h",
+      "Hz",
+      "Bq",
+      "cd",
+      "N",
+      "Pa",
+      "cal",
+      "Cal",
+      "Btu",
+      "eV",
+      "J",
+      "W",
+      "Wh",
+      "A",
+      "ohm",
+      "Omega",
+      "C",
+      "V",
+      "F",
+      "S",
+      "Wb",
+      "T",
+      "H",
+      "Gy",
+      "rem",
+      "Sv",
+      "lx",
+      "lm",
+      "mol",
+      "M",
+      "kat",
+      "rad",
+      "sr",
+      "K",
+      "VA",
+      "eV",
+      "Ci"
+    ],
+    "nonPrefix": [
+      "min",
+      "amu",
+      "u",
+      "mmHg",
+      "bar",
+      "ha",
+      "cc",
+      "gal",
+      "mbar",
+      "atm",
+      "torr",
+      "rev",
+      "deg",
+      "rpm",
+      "au",
+      "Da",
+      "Np",
+      "B",
+      "dB",
+      "day",
+      "year",
+      "hp",
+      "in",
+      "ft",
+      "yd",
+      "mi",
+      "lb",
+      "dpt"
+    ],
+    "synonyms": {
+      "mol": [
+        "mols",
+        "moles",
+        "mole"
+      ],
+      "kat": [
+        "kats",
+        "katal",
+        "katals"
+      ],
+      "rad": [
+        "radian",
+        "radians"
+      ],
+      "torr": [
+        "tor",
+        "tors",
+        "torrs"
+      ],
+      "amu": [
+        "amus",
+        "dalton"
+      ],
+      "cc": [
+        "ccm"
+      ],
+      "Hz": [
+        "hz"
+      ],
+      "h": [
+        "hr",
+        "hours"
+      ],
+      "day": [
+        "days"
+      ]
+    }
+  }
 }

@@ -31,6 +31,26 @@
       return out;
     }
     const variableCases = cases(data.VARIABLES), functionCases = cases(data.FUNCTIONS);
+    // The scientific units that STACK's input rules know (stack_cas_casstring_units: get_permitted_units, find_units_synonyms, check_units_case).
+    // A unit is a code of the list of units that take a prefix, with or without a prefix, or a code of the units that take none.
+    const unitsData = data.UNITS || {prefixes: [], units: [], nonPrefix: [], synonyms: {}};
+    const unitCodes = new Set(), unitsInOrder = [];
+    for (const code of unitsData.nonPrefix) { unitCodes.add(code); unitsInOrder.push(code); }
+    for (const unit of unitsData.units) {
+      unitCodes.add(unit); unitsInOrder.push(unit);
+      for (const prefix of unitsData.prefixes) { unitCodes.add(prefix + unit); unitsInOrder.push(prefix + unit); }
+    }
+    // The words that students use for a unit, by their lower case; a word that is the unit itself is no synonym (find_units_synonyms).
+    const unitSynonyms = new Map();
+    for (const [unit, words] of Object.entries(unitsData.synonyms)) for (const word of words) unitSynonyms.set(word.toLowerCase(), unit);
+    // The valid spellings that differ from a lower case word that is not a unit itself, in the order in which STACK finds them.
+    const unitCases = new Map();
+    for (const code of unitsInOrder) {
+      const lower = code.toLowerCase();
+      if (unitCodes.has(lower)) continue;
+      if (!unitCases.has(lower)) unitCases.set(lower, []);
+      if (!unitCases.get(lower).includes(code)) unitCases.get(lower).push(code);
+    }
     const allowed = new Set('0123456789,./\\%#&{}[]()$@!"\'?`^~*_+qwertyuiopasdfghjklzxcvbnmQWERTYUIOPASDFGHJKLZXCVBNM:;=>< |-');
     const controls = new Map([['\n', '\\n'], ['\r', '\\r'], ['\t', '\\t'], ['\v', '\\v'], ['\x1b', '\\e'], ['\f', '\\f']]);
     const safeSpaces = [[' or ', 'STACKOR'], [' and ', 'STACKAND'], ['not ', 'STACKNOT'], ['nounnot ', 'STACKNOUNNOT'],
@@ -44,7 +64,10 @@
     // that students may call, the names of two characters or fewer, the input's allowed words). The Python reference (student_input.py) has
     // none of these, so the bounded subset stays what a call without the option reads; the flag is read by the helpers below while one
     // (synchronous) admitExpression runs.
-    let extendedMode = false, callPolicy = null, literals = [];
+    // `units`: the input is a units input (stack_cas_security with units): the units are constants that a student may read (is_allowed_to_read),
+    // that the filter 410 does not split (get_protected_identifiers), and the security check looks for the synonyms and the wrong case of a unit.
+    // `xMultiplication`: the filter 210_x_used_as_multiplication, which the numerical and the units inputs apply (inputbase::validate_contents_filters).
+    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false;
     const RELATIONS = new Set(['<', '>', '<=', '>=', '#']);
     // The text of the string literals that were set aside before the stars and spaces were read ("s0", "s1", ...), put back into a text or a node.
     const unmaskText = value => extendedMode && literals.length ? value.replace(/"s([0-9]+)"/g, (found, index) => literals[Number(index)] ?? found) : value;
@@ -103,6 +126,7 @@
     const MISSING_STARS = form => 'You seem to be missing * characters. Perhaps you meant to type ' + form + '.';
     const TRIG_SPACE = name => 'To apply a trig function to its arguments you must use brackets, not spaces.  For example use ' + name + '(...) instead.';
     const isWord = value => logic.has(value) || value === 'true' || value === 'false';
+    const X_MULTIPLICATION = 'Your answer appears to use the character "x" as a multiplication sign.  Please use * for multiplication.';
     // The student's text as a list of items: each has the whitespace before it (`pre`), the star that precedes it
     // (null, 'insert': a missing *, 'space': a fixed space, 'func': an unknown function's) and `call` when it is
     // a function's name. Null when the text has a character that the grammar's lexer refuses.
@@ -150,6 +174,74 @@
       }
       return false;
     }
+    // get_protected_identifiers('variable', units): the variables and constants of the security map, and the units of a units input.
+    const protectedName = name => protectedVariables.has(name) || (unitsMode && unitCodes.has(name));
+    // The filter 210_x_used_as_multiplication (stack/cas/parsingrules): a student who writes 523.2 x 10^2 m uses the letter x as a multiplication
+    // sign. It looks at the parsed answer, where a product is nested on the right (a*b*c is a*(b*c), a/b*c is a/(b*c)): a product whose first
+    // factor is the variable x and whose second is a power of 10 (x*10^2*m, x*10^2/s, x*10^2), and every variable x10 (the name that the
+    // lexer makes of "x10"). It stops at the first one that it marks. The products it marks are invalid: the security check does not look inside them. The items that it marks carry
+    // `x210` (and `x210id` for the name x10, which the filter 410 can still split into two names that are not marked: the error stays and the
+    // answer is valid, as STACK has it); an error is given once, with the first one.
+    const OPEN = ['(', '[', '{'], CLOSE = [')', ']', '}'];
+    function markUsedAsMultiplication(items) {
+      const isTen = item => item !== undefined && item.k === 'number' && /^[0-9]+$/.test(item.v) && Number(item.v) === 10;
+      const power = item => item !== undefined && (item.v === '^' || item.v === '**');
+      items.forEach((item, i) => {
+        // The filter stops at the first thing that it marks: whatever comes later is not looked at.
+        if (items.xFound) return;
+        // The name of a function is marked too, but its call is no product that the security check skips (it is a forbidden function).
+        if (item.k === 'name' && item.v === 'x10') { if (!item.call) { item.x210 = true; item.x210id = true; } items.xFound = true; return; }
+        if (!(item.k === 'name' && item.v === 'x' && !item.call)) return;
+        // x is the first factor of a product only when it is not the exponent or the base of something, and the next factor is a power of ten.
+        if (power(items[i - 1]) || power(items[i + 1]) || items[i + 1]?.v === '[' || items[i + 1]?.v === '!' || items[i + 1]?.v === '!!') return;
+        const next = items[i + 1];
+        let ten = -1;
+        if (next && next.v === '*' && next.k === 'op' && next.star === null && isTen(items[i + 2]) && items[i + 2].star === null && power(items[i + 3])) ten = i + 2;
+        else if (next && next.star !== null && isTen(next) && power(items[i + 2])) ten = i + 1;
+        if (ten < 0) return;
+        // What follows the power 10^k decides whether the product has the shape x*(10^k*?), x*(10^k/?) or x*10^k. A division chain is nested on
+        // the left (a/b/c is (a/b)/c), a product on the right and a product that follows a divisor belongs to the divisor (a/b*c/d is a/(b*(c/d))),
+        // so 10^k/m/s is no power of ten over something, while 10^k/m, 10^k*m/s and 10^k/m*s are.
+        const skipGroup = j => {
+          for (let depth = 0; j < items.length; j++) {
+            if (OPEN.includes(items[j].v)) depth++;
+            else if (CLOSE.includes(items[j].v) && --depth === 0) return j + 1;
+          }
+          return -1;
+        };
+        const skipTerm = j => {
+          while (items[j] && items[j].k === 'op' && ['-', '+'].includes(items[j].v) && items[j].star === null) j++;
+          const item = items[j];
+          if (!item) return -1;
+          if (item.k === 'number') j++;
+          else if (item.k === 'name') j = item.call && items[j + 1]?.v === '(' ? skipGroup(j + 1) : j + 1;
+          else if (OPEN.includes(item.v)) j = skipGroup(j);
+          else return -1;
+          while (j >= 0 && items[j] && items[j].star === null && ['!', '!!'].includes(items[j].v)) j++;
+          if (j >= 0 && power(items[j]) && items[j].star === null) j = skipTerm(j + 1);
+          return j;
+        };
+        const product = j => items[j] !== undefined && ((items[j].v === '*' && items[j].k === 'op' && items[j].star === null) || items[j].star !== null);
+        const divide = j => items[j] !== undefined && items[j].v === '/' && items[j].k === 'op' && items[j].star === null;
+        let after = skipTerm(ten + 2);
+        if (after < 0) return;
+        if (divide(after)) {
+          const divisor = skipTerm(after + 1);
+          if (divisor < 0 || (divide(divisor) && !product(divisor))) return;
+        }
+        // The product ends at the first sign, comma, bracket, equality or logic word that is not inside a bracket of its own.
+        let end = items.length - 1;
+        for (let j = ten + 1, depth = 0; j < items.length; j++) {
+          const v = items[j].v, before = items[j - 1];
+          if (OPEN.includes(v)) depth++;
+          else if (CLOSE.includes(v)) { if (depth === 0) { end = j - 1; break; } depth--; }
+          else if (depth === 0 && items[j].k === 'op' && ((['+', '-'].includes(v) && !power(before) && !['*', '/', '+', '-'].includes(before.v)) || [',', '=', '<', '>', '<=', '>=', '#'].includes(v))) { end = j - 1; break; }
+          else if (depth === 0 && logic.has(v) && items[j].k === 'name') { end = j - 1; break; }
+        }
+        for (let j = i; j <= end; j++) items[j].x210 = true;
+        items.xFound = true;
+      });
+    }
     function fixItems(items, bits, noSplit = new Set()) {
       // The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
       // that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
@@ -171,17 +263,18 @@
           b.star = seenSpace(items, i - 1) ? 'space' : 'insert';
         }
       }
+      if (xMode) markUsedAsMultiplication(items);
       // 402: a prefix before the name of a known function (xsin(x)).
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         // An input's allowed word is not split (402: is_allowed_to_call('s', name)); noSplit holds those that are.
-        if (!(item.call && item.v.length > 1 && !protectedFunctions.has(item.v) && !noSplit.has(item.v)) || item.frozen) continue;
+        if (!(item.call && item.v.length > 1 && !protectedFunctions.has(item.v) && !noSplit.has(item.v)) || item.frozen || item.x210) continue;
         for (let n = item.v.length - 1; n > 0; n--) {
           const suffix = item.v.slice(-n);
           if (!protectedFunctions.has(suffix)) continue;
           const group = {};
           items.splice(i, 1, {...item, v: item.v.slice(0, item.v.length - n), call: false, group},
-            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true});
+            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true, x210: item.x210});
           for (let j = i + 2, depth = 0; j < items.length; j++) {
             items[j].group = items[j].group ?? group;
             depth += items[j].v === '(' ? 1 : items[j].v === ')' ? -1 : 0;
@@ -194,7 +287,7 @@
       // 403: letters after digits (a2b3 is a2*b3).
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.k !== 'name' || item.call || isWord(item.v) || item.frozen) continue;
+        if (item.k !== 'name' || item.call || isWord(item.v) || item.frozen || item.x210) continue;
         const splits = [];
         let alpha = true, last = 0;
         for (let j = 1; j < item.v.length; j++) {
@@ -205,7 +298,7 @@
         splits.push(item.v.slice(last));
         if (splits.length > 1) {
           const group = item.group ?? {};
-          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true} : {...item, v: value, group}));
+          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true, x210: item.x210} : {...item, v: value, group}));
           i += splits.length - 1;
         }
       }
@@ -230,10 +323,10 @@
       // 410: names of several letters are products of single letters and known names.
       if (bits & 4) for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.k !== 'name' || item.call || isWord(item.v) || item.v.length < 2 || protectedVariables.has(item.v)) continue;
+        if (item.k !== 'name' || item.call || isWord(item.v) || item.v.length < 2 || protectedName(item.v)) continue;
         let split = null;
         for (let l = item.v.length - 1; l > 0; l--) {
-          if (!protectedVariables.has(item.v.slice(0, l))) continue;
+          if (!protectedName(item.v.slice(0, l))) continue;
           const rest = item.v.slice(l);
           split = rest[0] === '_' ? false : [item.v.slice(0, l), rest];
           break;
@@ -241,7 +334,9 @@
         if (split === null) split = item.v[0] === '_' || item.v[1] === '_' ? false : [item.v[0], item.v.slice(1)];
         if (split) {
           const group = item.group ?? {};
-          items.splice(i, 1, {...item, v: split[0], group}, {...part(split[1], 'insert'), group, made: true});
+          // The node that the filter 410 makes of the name x10 is a new one: the mark of the filter 210 was on the name.
+          const kept = item.x210id ? undefined : item.x210;
+          items.splice(i, 1, {...item, v: split[0], group, x210: kept, x210id: false}, {...part(split[1], 'insert'), group, made: true, x210: kept});
         }
       }
       return items;
@@ -279,18 +374,27 @@
       const flags = {spaces: insertstars === 0 || (bits & 2) !== 0, stars: insertstars === 0 || (bits & 1) !== 0, set: new Set()};
       const starred = written(items, '*', flags);
       // Mode 3 does not allow the stars of the filters either; STACK's security check does not look inside their products.
-      const groups = new Map();
+      const groups = new Map(), xRanges = [];
       let token = -1;
-      items.forEach(item => {
+      items.forEach((item, at) => {
         token += item.star ? 2 : 1;
+        // The tokens of the products that the filter 210 marked (the tokens of the star before the first item of a run belong to it).
+        if (item.x210) {
+          if (at > 0 && items[at - 1].x210) xRanges[xRanges.length - 1][1] = token + 1;
+          else xRanges.push([token - (item.star ? 1 : 0), token + 1]);
+        }
         if (item.group) {
           const range = groups.get(item.group) ?? [token - (item.star ? 1 : 0), token];
           range[1] = token;
           groups.set(item.group, range);
         }
       });
-      return {errors: [...errors, ...trig.map(TRIG_SPACE)], trig, text: starred, invalid: flags.set,
-        ranges: insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []};
+      // The error of the filter 210 follows the errors of the stars and the spaces (the parser's own); it is no reason for an invalid answer when the
+      // filter 410 has split the name that it marked and nothing else is wrong.
+      const own = [...errors, ...trig.map(TRIG_SPACE)];
+      return {errors: [...own, ...(items.xFound ? [X_MULTIPLICATION] : [])], onlyX: items.xFound === true && !own.length && !xRanges.length,
+        trig, text: starred, invalid: flags.set,
+        ranges: [...(insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []), ...xRanges]};
     }
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
     const lex = () => extendedMode
@@ -308,6 +412,7 @@
       if (unreadable.has(name)) return false;
       if (allowedWords.has(name)) return true;
       if (forbiddenWords.has(name)) return false;
+      if (unitsMode && unitCodes.has(name)) return true;
       if (readable.has(name)) return true;
       if (keys.has(name)) return false;
       return (name.length <= 2 && !functions.has(name)) || /[0-9]$/.test(name);
@@ -371,6 +476,13 @@
       for (const name of variables) {
         const before = messages.length;
         if (skip.has(name)) continue;
+        if (unitsMode && !allowedWords.has(name)) {
+          // 998_security: the words that students use for a unit (find_units_synonyms), then the units in the wrong case (check_units_case).
+          const unit = unitSynonyms.get(name.toLowerCase());
+          if (unit !== undefined && unit !== name) { messages.push('You appear to have units ' + name + '.  Did you mean ' + unit + '?'); continue; }
+          if (!unitCodes.has(name) && unitCases.has(name.toLowerCase()))
+            { messages.push('Input of units is case sensitive:  ' + name + ' is an unknown unit. Did you mean one from the following list [' + unitCases.get(name.toLowerCase()).join(', ') + ']?'); continue; }
+        }
         if (forbidden.has(name)) { messages.push('The expression ' + name + ' is forbidden.'); continue; }
         const parts = isReadable(name, keys, forbiddenWords, allowedWords) ? [name] : [...new Set(name.split('_'))];
         for (const part of parts) {
@@ -381,7 +493,7 @@
             if (message) messages.push(message);
           }
         }
-        if (authorNames.has(name) && !allowedWords.has(name) && messages.length === before) messages.push('Forbidden variable or constant: ' + name + '.');
+        if (authorNames.has(name) && !allowedWords.has(name) && !(unitsMode && unitCodes.has(name)) && messages.length === before) messages.push('Forbidden variable or constant: ' + name + '.');
       }
       return messages;
     }
@@ -513,7 +625,7 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false} = options;
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false} = options;
       for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
       // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
@@ -522,7 +634,7 @@
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
-      extendedMode = extended === true; literals = [];
+      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true;
       callPolicy = extendedMode ? name => !isUnsafeWord(name) && isCallable(name, keys, forbiddenSet, allowedSet) : null;
       try {
         normalized = studentText(raw);
@@ -536,9 +648,12 @@
         // STACK's filters insert the missing stars and the fixed spaces, then the mode decides whether they are errors.
         const fixed = fixStars(masked, insertstars, noSplit);
         let text = masked, factor = 1;
+        // The error of the filter 210 comes first among those of the security check (the name that it marked was split and the answer is
+        // valid unless something else is wrong).
+        const leading = fixed && fixed.onlyX ? [X_MULTIPLICATION] : [];
         if (fixed) {
           text = fixed.text; factor = 2;
-          if (fixed.errors.length) {
+          if (fixed.errors.length && !fixed.onlyX) {
             // STACK's security check does not look inside the products that it has marked invalid.
             const report = {invalid: fixed.invalid, ranges: []};
             try { parse(text, 1, report, 2); } catch (error) { if (!(error instanceof AdmissionError)) throw error; report.ranges = []; }
@@ -556,18 +671,18 @@
           if (!(error instanceof AdmissionError)) throw error;
           if (error.status === 'invalid' && error.message.startsWith('Function ')) {
             const messages = identifierMessages(text, keys, names, forbiddenSet, noWords, noWords, allowedSet);
-            if (messages.length) invalid(messages.join(' '));
+            if (messages.length) invalid([...leading, ...messages].join(' '));
           }
           throw error;
         }
         const messages = [...operatorMessages(tree, text, forbiddenSet), ...identifierMessages(text, keys, names, forbiddenSet, noWords, noWords, allowedSet)];
-        if (messages.length) invalid(messages.join(' '));
+        if (messages.length) invalid([...leading, ...messages].join(' '));
         return {schema: 1, stackCommit: data.stackCommit, status: 'admitted', normalized, canonical: writtenText(tree), tree, feedback: ''};
       } catch (error) {
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
       } finally {
-        extendedMode = false; callPolicy = null; literals = [];
+        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false;
       }
     }
     return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, isUnsafeWord});

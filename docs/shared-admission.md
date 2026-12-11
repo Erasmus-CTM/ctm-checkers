@@ -36,6 +36,19 @@ existing Python subset. Unsupported constructs stay explicit, including
 chained equations, plus/minus alternatives and unsupported insertstars modes
 (the latter are configuration failures).
 
+## Units inputs (STACK PHP parity, batch 8)
+
+`admitExpression` takes two more options, both off by default (so the boundary above is unchanged outside a units input): `units: true`
+reads the answer as STACK reads the answer of a units input (the security of a units context), and `xMultiplication: true` applies the
+filter that STACK adds for number and units inputs, which refuses the letter x used as a multiplication sign (`523.2 x 10^2 m`).
+With `units: true` the units that STACK permits (the units with and without an SI prefix and the units of its list, `stack_units_data.py`)
+are readable and the filter that splits a run of letters into single letters leaves them whole; a unit written in another case or
+under a synonym (`hz`, `days`, `mols`) gets STACK's message that names the unit to use. The data is read from the pinned STACK by
+`tools/stack_native/stack_input_data.py` (checked in CI), and the behaviour is compared with the unmodified PHP classes by ctm-stack's
+`tests/native/test_php_parity_units.py` and with a golden file of their results here (`tests/stack/test_units_admission.py`).
+One difference is recorded: where the mode does not accept spaces, STACK's security filter does not look inside a product that a fixed
+space has marked invalid, so it says less than the shared parser (the answer is invalid in both).
+
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS
 validation with the existing error. This API does not determine mathematical
