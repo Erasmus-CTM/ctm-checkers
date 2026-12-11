@@ -506,7 +506,9 @@
       const power = n.kind === 'binary' && ['^', '**'].includes(n.value);
       let op = n.value === '**' ? '^' : n.value;
       if (n.kind === 'logical') op = ' ' + op + ' ';
-      return child(n.children[0], precedence(n), power) + op
+      // A relation with a relation as an operand is only read when a bracket closed the operand (a chain is refused), so the brackets are written on both sides.
+      const relation = n.kind === 'equation' || n.kind === 'compare';
+      return child(n.children[0], precedence(n), power || relation) + op
         + child(n.children[1], power && n.children[1].kind === 'unary' ? 25 : precedence(n), !power);
     }
     function admitExpression(raw, options = {}) {

@@ -13,13 +13,19 @@ diff (docs/goldens.md).
 - **PHP-7 (STACK PHP parity, batch 7), no golden row changes:** the importer reads the input types `freetext`, `singlechar`,
   `textarea`, `notes` and `varmatrix` for the native engine (`TEXT_TYPES`, `NATIVE_INPUT_TYPES`), with the options that STACK
   gives them (`EXTRA_OPTIONS`); `NATIVE_OPTIONS` lists the ones the native engine applies (`hideanswer`, `allowempty`, `nounits`,
-  and `align` and `monospace`, which are accepted and cosmetic as for the algebraic input). The others (`manualgraded`,
-  `validator`, `simp`, `checkvars`, ...) stop the import as before. The SymPy engine still refuses all five types.
+  and `align` and `monospace`, which are accepted and cosmetic as for the algebraic input; `allowempty` is not applied by the single
+  character input and is refused there, as the compiler refuses it). The others (`validator`, `simp`, `checkvars`, ...) stop the
+  import as before. `manualgraded` (review of batch 7): a free text is graded by hand by default (`freetext.class.php`; a question with
+  such an input is not graded by the engine), so a free text whose `manualgraded` is not given, or is true, stops the import with the
+  `manualgraded` refusal that any input has when the option is true; an explicit `manualgraded:false` is accepted on every input type that
+  has the option (it is the default there, and is not stored). The SymPy engine still refuses all five types.
   `admission.js` takes an opt-in option `extended` (the default boundary is byte for byte the same, and `student_input.py` is
   still its oracle): relations (`<`, `>`, `<=`, `>=`, `#`, not chained), the postfix `!` and `!!`, strings in double quotes, and
   calls of names that a student may call (`isCallable`, the same word lists as before); the tree of such an answer carries the
   new node kinds `compare`, `postfix` and `string`. The native engine passes it. Test: `tests/stack/test_importer.py`
-  (`NativeTextInputTests`), `tests/stack/test_shared_admission.py` (`test_the_extended_grammar_is_opt_in_...`).
+  (`NativeTextInputTests`), `tests/stack/test_shared_admission.py` (`test_the_extended_grammar_is_opt_in_...`); the canonical text of an extended answer keeps the brackets of `(a<b)<c`
+  and `(a=b)=c` and is read back as the same tree (`test_the_canonical_text_of_an_extended_answer_is_read_back_as_the_same_tree`).
+  `tools/golden.py` and `tools/golden_stack.py` no longer name the retired `record` command.
 
 - **PHP-6 (STACK PHP parity, batch 6), no golden row changes:** the first node of a response tree is the one node that no
   branch of another node leads to (`questiontype.php:380-402`), not the node named 0: a tree whose nodes are named 1, 2, ...

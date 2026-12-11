@@ -216,6 +216,40 @@ process.stdout.write(JSON.stringify(out));
             reference(text, dict(insertstars=0, questionVariables=[], authorNames=[]))['status'] in ('invalid', 'unsupported'), (text, seen[text])
 
 
+def test_the_canonical_text_of_an_extended_answer_is_read_back_as_the_same_tree():
+    """A relation that has a relation as an operand is only admitted when a bracket closes the operand, so the canonical text must keep that bracket:
+    `(a<b)<c` was written as `a<b<c`, which is a chain and is refused."""
+    assert shutil.which('node'), 'Node 22 or 24 is required for shared admission conformance'
+    package = resources.files('ctm_checkers.stack')
+    program = r"""
+const fs = require('node:fs'), vm = require('node:vm');
+const p = JSON.parse(fs.readFileSync(0, 'utf8'));
+const context = {module: {exports: {}}};
+vm.runInNewContext(p.source, context, {timeout: 2000});
+const api = context.module.exports(p.data);
+const strip = n => JSON.stringify(n, (k, v) => k === 'policy' ? undefined : v);
+const out = {};
+for (const text of p.texts) {
+  const first = api.admitExpression(text, {extended: true});
+  const again = first.status === 'admitted' ? api.admitExpression(first.canonical, {extended: true}) : null;
+  out[text] = [first.status, first.canonical, again && again.status, again && strip(first.tree) === strip(again.tree)];
+}
+process.stdout.write(JSON.stringify(out));
+"""
+    texts = ['(a<b)<c', '(a=b)=c', '(a<b)=c', '(a=b)#c', 'a<(b<c)', 'a=(b=c)', '(a<=b)>=c', 'a<b', 'a=b', '(a<b) and (c>d)', '(x+1)<(y*2)', '-(a<b)', '(a<b)!']
+    result = subprocess.run(['node', '-e', program], capture_output=True, text=True, timeout=60, check=True,
+                            input=json.dumps(dict(source=package.joinpath('admission.js').read_text(encoding='utf-8'),
+                                                  data=json.loads(package.joinpath('admission-data.json').read_text(encoding='utf-8')), texts=texts)))
+    seen = json.loads(result.stdout)
+    for text, (status, canonical, again, same) in seen.items():
+        if status != 'admitted':
+            continue
+        assert again == 'admitted' and same is True, (text, canonical, again)
+    for text in ('(a<b)<c', '(a=b)=c', '(a<b)=c', 'a<(b<c)', 'a=(b=c)'):
+        assert seen[text][0] == 'admitted', text
+    assert seen['(a<b)<c'][1] == '(a<b)<c' and seen['(a=b)=c'][1] == '(a=b)=c'
+
+
 @pytest.mark.parametrize('browser_name', ['chromium', 'firefox', 'webkit'])
 def test_actual_browser_bundle_admission(vectors, browser_name):
     if os.environ.get('CTM_ADMISSION_BROWSER') != 'all':

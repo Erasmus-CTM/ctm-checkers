@@ -185,7 +185,7 @@ def ctm():
 
 
 # ---------------------------------------------------------------------------
-# Inputs (recording only; tools/golden.py record)
+# Inputs (written by tools/golden.py update)
 # ---------------------------------------------------------------------------
 
 # The files of the inputs, by table: what each table's rows are made from,

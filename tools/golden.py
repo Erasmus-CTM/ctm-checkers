@@ -533,7 +533,7 @@ def verify(adapter, patterns=(), max_diffs=20, out=print, fail_fast=False):
     unknown = MINOR not in known
     if unknown:
         out(f'Python {MINOR} has no results of its own in the tables (recorded: {", ".join(known)}): the rows that keep '
-            f'results per version count as missing. Verify with one of those versions, or record this one (tools/golden.py record).')
+            f'results per version count as missing. Verify with one of those versions.')
     skipped = []
     for path in selected(table_files(), patterns):
         rows = read_rows(path)
