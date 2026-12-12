@@ -467,10 +467,19 @@ class InformationItemTests(unittest.TestCase):
         xml = self.without_prt(self.without("input"))
         with self.assertRaisesRegex(UnsupportedQuestion, "requires unique inputs"):
             import_xml(xml)
-        with self.assertRaisesRegex(UnsupportedQuestion, "requires response trees"):
-            import_xml(self.without_prt(self.XML))
-        # inputs and no tree: the native import reads it, the others do not
-        self.assertEqual(import_xml(self.without_prt(self.XML), native=True)[0]["prts"], [])
+
+    def test_a_tree_without_input_and_an_input_without_tree_are_refused_by_both(self):
+        # only the empty case (no input AND no tree) is an information item
+        for native in (False, True):
+            with self.subTest(native=native):
+                with self.assertRaisesRegex(UnsupportedQuestion, "requires unique inputs"):
+                    import_xml(self.without("input"), native=native)
+                with self.assertRaisesRegex(UnsupportedQuestion, "requires response trees"):
+                    import_xml(self.without_prt(self.XML), native=native)
+
+    def test_a_block_checker_needs_an_input_even_for_the_native_import(self):
+        with self.assertRaisesRegex(UnsupportedQuestion, "requires unique inputs"):
+            import_xml(self.without_prt(self.without("input")), native=True, checker="def check(response, symbols): return True")
 
     def test_duplicate_inputs_are_refused_by_both(self):
         import re
