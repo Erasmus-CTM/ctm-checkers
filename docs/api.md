@@ -113,8 +113,8 @@ The `stack.*` calls are stack-sympy's worker requests (its `worker.js` at
 what `json.dumps(…, default=str)` wrote, and any other exception reaches the
 page as before. They have no admission rule: STACK's grammar never evaluates
 learner text as Python. Since 0.3.0 (S-01) an answer that names a question
-variable or a PRT's feedback variable is invalid, with STACK's message for
-each name ("Forbidden variable or constant: ta.") and no preview; question
+variable or a PRT's feedback variable is invalid, with the message
+"Forbidden variable or constant: ta." for each name and no preview; question
 tests still resolve those names. Since 0.5.0 (S-02) only `e`, `pi`, `Pi`,
 `PI` and `i` (and `%e`, `%pi`, `%i`) are constants in an author's
 expressions, as in STACK; `E` and `I` are variables. A student writes `pi` or
