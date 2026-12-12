@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE).
+#
+# It is a Python port of functions of STACK's Maxima proof library. STACK is
+# https://github.com/maths/moodle-qtype_stack; the port follows the files at
+# commit 33383047af39c204bf4442802a058f8b918b2b1b:
+#   stack/maxima/proof.mac             Author Chris Sangwin, University of Edinburgh;
+#                                      Copyright (C) 2023 Chris Sangwin
+#   stack/maxima/contrib/prooflib.mac  Author Chris Sangwin, University of Edinburgh;
+#                                      Copyright (C) 2023 Chris Sangwin
+#   Upstream licence header of these files, as written: "This program is free
+#   software: you can redistribute it or modify it under the terms of the GNU
+#   General Public License version two."
+# See NOTICE at the root of the repository.
 """Proof trees and their assessment: Python ports of the functions of STACK's
 proof library that a Parsons question uses (stack/maxima/proof.mac and
 contrib/prooflib.mac of the STACK pin; the cross-test against Maxima is

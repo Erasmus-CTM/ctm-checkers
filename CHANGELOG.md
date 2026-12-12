@@ -200,6 +200,14 @@ diff (docs/goldens.md).
   legacy adapter and the commands that only it served in `tools/golden.py`). The golden tables are still verified with the
   built wheels, and the mutation tests still run nightly.
 
+### Notices
+
+- **`NOTICE`** lists what ctm-checkers took from other projects (STACK's Maxima proof and matching libraries, its PHP and JSON data, its sample
+  questions and test fixtures, recorded output of STACK and Maxima) with the upstream file, copyright line, licence statement and pinned
+  commit. `ctm_checkers/parsons/proof.py` and `match.py` carry the upstream copyright lines (Chris Sangwin 2023, Salvatore Mercuri 2024), name the
+  ported files and the pin, and state that the ports are AGPL-3.0-or-later. No behaviour changes; the wheels are rebuilt because the two
+  module headers are in them. `tests/test_notices.py` keeps the headers and the NOTICE in step.
+
 ## 0.12.0 (Unreleased)
 
 ### Grading changes
