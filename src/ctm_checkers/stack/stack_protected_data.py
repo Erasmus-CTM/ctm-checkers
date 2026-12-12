@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """STACK's data for its filters that insert stars (S-13).
 
 This is data of STACK (https://github.com/maths/moodle-qtype_stack), commit 33383047af39:
@@ -8,13 +9,12 @@ tools/stack_native/stack_input_data.py of ctm-checkers (first generated on 21 Oc
 
 Copyright of STACK: the University of Edinburgh (Chris Sangwin and others), Aalto
 University and the other contributors named in STACK's doc/en/About/Credits.md.
-Licence: the GNU General Public License, version 3 or (at your option) any later
-version (GPL-3.0-or-later); the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/
+STACK states its licence as the GNU General Public License, version 3 or (at your
+option) any later version; the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/
 licenses/GPL-3.0-STACK.txt, and in the repository, tests/stack/native_compliance/COPYING.txt.
 
-ctm-checkers is AGPL-3.0-or-later; it combines with this GPL-3.0-or-later data under
-section 13 of both licences. The STACK wheel is distributed under both
-(AGPL-3.0-or-later AND GPL-3.0-or-later)."""
+This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE
+lists the STACK files it comes from)."""
 
 STACK_COMMIT = '33383047af39c204bf4442802a058f8b918b2b1b'
 

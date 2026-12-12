@@ -22,7 +22,9 @@ _extensions/ctm-checkers/ is generated and committed; do not edit it:
                            authors never list it
   checkers.json            name, version, api, dependency, wheel, sha256, script
                            (the first wheel), parts.stack (the same for the second)
-  the two wheels
+  the two wheels          (each with LICENSE and NOTICE in its dist-info)
+  LICENSE, NOTICE,         the licence texts, for `quarto add` users who get only this folder
+  GPL-3.0-STACK.txt
   ctm-checkers.js          each wheel for the page (base64) with its own install
   ctm-checkers-stack.js    code: globalThis.CTMCheckers.install(py),
                            globalThis.CTMCheckersStack.install(py) (both wheels)
@@ -65,11 +67,12 @@ PARTS = {
               'The STACK engine of ctm-checkers (ctm_checkers.stack), the checker library of CTM Assessment.'),
 }
 REQUIRES_PYTHON = '>=3.9'
-# The STACK wheel carries STACK's data (ctm_checkers/stack/stack_data.py), which is GPL-3.0-or-later and
-# combined with our AGPL-3.0-or-later code under section 13 of both licences: the wheel's licence is both, and
-# the text of the GPL is in the wheel (dist-info/licenses/GPL-3.0-STACK.txt; one copy in the repository, the
-# licence file of STACK's answer-test fixtures).
-STACK_LICENCE = 'AGPL-3.0-or-later AND GPL-3.0-or-later'
+# Every file of both wheels is licensed AGPL-3.0-or-later. The STACK wheel also carries STACK's licence text
+# (GPL-3.0, STACK's COPYING.txt at the pinned commit) as dist-info/licenses/GPL-3.0-STACK.txt, because
+# ctm_checkers/stack/stack_data.py and its siblings are data of STACK (copyright and pin in each header and in
+# NOTICE); the repository keeps one copy, the licence file of STACK's answer-test fixtures.
+STACK_LICENCE = 'AGPL-3.0-or-later'
+NOTICE_TEXT = ROOT / 'NOTICE'
 GPL_TEXT = ROOT / 'tests' / 'stack' / 'native_compliance' / 'COPYING.txt'
 GPL_NAME = 'GPL-3.0-STACK.txt'
 DEPENDENCIES = ['sympy>=1.13']
@@ -172,11 +175,9 @@ def semver(version):
 def metadata(version, part='base'):
     distribution, _, _, _, summary = PARTS[part]
     lines = ['Metadata-Version: 2.1', f'Name: {distribution}', f'Version: {version}', f'Summary: {summary}',
-             'Author: CTM team', f'License: {STACK_LICENCE if part == "stack" else "AGPL-3.0-or-later"}',
+             'Author: CTM team', f'License: {STACK_LICENCE}',
              'Project-URL: Source, https://github.com/Erasmus-CTM/ctm-checkers',
              'Classifier: License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)']
-    if part == 'stack':
-        lines.append('Classifier: License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)')
     lines += ['Classifier: Programming Language :: Python :: 3', f'Requires-Python: {REQUIRES_PYTHON}']
     if part != 'base':
         lines.append(f'Requires-Dist: ctm-checkers=={version}')
@@ -219,6 +220,7 @@ def wheel_contents(version, part='base'):
             files[name] = path.read_bytes()
     dist = f'{PARTS[part][1]}-{version}.dist-info'
     files[f'{dist}/LICENSE'] = (ROOT / 'LICENSE').read_bytes()
+    files[f'{dist}/licenses/NOTICE'] = NOTICE_TEXT.read_bytes()
     if part == 'stack':
         files[f'{dist}/licenses/{GPL_NAME}'] = GPL_TEXT.read_bytes()
     files[f'{dist}/METADATA'] = metadata(version, part).encode('utf-8')
@@ -319,10 +321,10 @@ def part_script(version, api, data, part):
    from src/; do not edit. AGPL-3.0-or-later; source: https://github.com/Erasmus-CTM/ctm-checkers
    The wheel in this script also holds ctm_checkers/stack/stack_data.py, data of
    STACK (https://github.com/maths/moodle-qtype_stack; copyright the University
-   of Edinburgh, Aalto University and STACK's other contributors), licensed
-   GPL-3.0-or-later and combined with this AGPL-3.0-or-later code under section
-   13 of both licences: the wheel's licence is AGPL-3.0-or-later AND
-   GPL-3.0-or-later, and the GPL's text is in the wheel (dist-info/licenses). */
+   of Edinburgh, Aalto University and STACK's other contributors; STACK states
+   GPL version 3 or later). Every file of the wheel is licensed
+   AGPL-3.0-or-later; STACK's licence text is in the wheel
+   (dist-info/licenses) and NOTICE lists the STACK files. */
 (function (root) {{
   'use strict';
   // The wheel's install code (Python): checks the sha256 and the version of
@@ -398,7 +400,10 @@ def generated(version, api, datas):
         f'      api: {json.dumps(api)}',
     ]) + '\n'
     files = {'_extension.yml': extension.encode('utf-8'),
-             'checkers.json': (json.dumps(manifest, indent=1) + '\n').encode('utf-8')}
+             'checkers.json': (json.dumps(manifest, indent=1) + '\n').encode('utf-8'),
+             # `quarto add` copies only this folder: the licence, the notice and STACK's licence text go with it.
+             'LICENSE': (ROOT / 'LICENSE').read_bytes(), 'NOTICE': NOTICE_TEXT.read_bytes(),
+             GPL_NAME: GPL_TEXT.read_bytes()}
     for part in PARTS:
         files[wheel_name(version, part)] = datas[part]
         files[PARTS[part][2]] = (base_script(version, api, data) if part == 'base'

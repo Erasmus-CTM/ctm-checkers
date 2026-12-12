@@ -207,6 +207,13 @@ diff (docs/goldens.md).
   commit. `ctm_checkers/parsons/proof.py` and `match.py` carry the upstream copyright lines (Chris Sangwin 2023, Salvatore Mercuri 2024), name the
   ported files and the pin, and state that the ports are AGPL-3.0-or-later. No behaviour changes; the wheels are rebuilt because the two
   module headers are in them. `tests/test_notices.py` keeps the headers and the NOTICE in step.
+- **Everything is AGPL-3.0-or-later** (decision of AC). The headers of `stack_*_data.py`, `qtest.py`, `forbidden.py` and `admission.js` carry
+  `SPDX-License-Identifier: AGPL-3.0-or-later` and no longer speak of a combination "under section 13 of both licences"; they keep STACK's
+  copyright, the pin and the source files. The STACK wheel's licence is `AGPL-3.0-or-later` (it was `AGPL-3.0-or-later AND GPL-3.0-or-later`;
+  the GPL classifier is gone) and it still holds STACK's licence text as an attribution. `tools/stack_native/stack_input_data.py` writes the new
+  headers (`--check` agrees). `_extensions/ctm-checkers/` now also holds `LICENSE`, `NOTICE` and `GPL-3.0-STACK.txt`, because `quarto add` copies
+  only that folder; each wheel holds `LICENSE` and `NOTICE` in its dist-info. The wheels and both page scripts are rebuilt
+  (`python tools/build.py`; a rebuild from nothing gives the same bytes).
 
 ## 0.12.0 (Unreleased)
 

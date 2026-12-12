@@ -15,8 +15,9 @@ forbidden variables, and the spellings of each identifier by its lower case
 stack/maximaparser/unicode/symbols-stack.json and letters-stack.json: the
 characters STACK replaces before it parses an answer, in its order.
 
-Part of ctm-checkers, AGPL-3.0-or-later. The data it writes is STACK's
-(GPL-3.0-or-later), used here under the AGPL's section 13.
+Part of ctm-checkers, AGPL-3.0-or-later. The data it writes is STACK's (copyright
+and the pin in the header of each module and in NOTICE); the modules are
+licensed AGPL-3.0-or-later like the rest of ctm-checkers.
 """
 import argparse
 import json
@@ -104,6 +105,7 @@ def generate(source):
     replacements = list(symbols.items()) + list(letters.items())
     commit = commit_of(source)
     parts = [
+        '# SPDX-License-Identifier: AGPL-3.0-or-later',
         '"""STACK\'s data for its input rules (S-13).',
         '',
         'This is data of STACK (https://github.com/maths/moodle-qtype_stack), commit ' + commit[:12] + ':',
@@ -114,13 +116,12 @@ def generate(source):
         '',
         'Copyright of STACK: the University of Edinburgh (Chris Sangwin and others), Aalto',
         'University and the other contributors named in STACK\'s doc/en/About/Credits.md.',
-        'Licence: the GNU General Public License, version 3 or (at your option) any later',
-        'version (GPL-3.0-or-later); the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/',
+        'STACK states its licence as the GNU General Public License, version 3 or (at your',
+        'option) any later version; the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/',
         'licenses/GPL-3.0-STACK.txt, and in the repository, tests/stack/native_compliance/COPYING.txt.',
         '',
-        'ctm-checkers is AGPL-3.0-or-later; it combines with this GPL-3.0-or-later data under',
-        'section 13 of both licences. The STACK wheel is distributed under both',
-        '(AGPL-3.0-or-later AND GPL-3.0-or-later)."""',
+        'This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE',
+        'lists the STACK files it comes from)."""',
         '',
         f'STACK_COMMIT = {commit!r}',
         '',

@@ -2,7 +2,14 @@ ctm-checkers: notices of derived and vendored material
 =====================================================
 
 ctm-checkers is licensed AGPL-3.0-or-later (LICENSE). Its own code, including
-the Python ports listed in section 1, is AGPL-3.0-or-later.
+the Python ports listed in section 1 and the modules that hold data of STACK
+(section 2), is AGPL-3.0-or-later; their headers say so (SPDX-License-Identifier).
+The upstream licence of each source is given once, as written, below.
+
+Copies for the users of the packages: _extensions/ctm-checkers/ holds LICENSE,
+this NOTICE and the text of STACK's licence (GPL-3.0-STACK.txt, STACK's COPYING.txt
+at the pin), because `quarto add` copies only that folder; each wheel holds LICENSE
+and this NOTICE in its dist-info/licenses, and the STACK wheel also the GPL text.
 
 This file lists what ctm-checkers took from other projects: the upstream
 project, the exact upstream file, the upstream copyright line, the upstream
