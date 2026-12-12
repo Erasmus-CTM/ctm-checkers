@@ -443,3 +443,38 @@ class ChoiceAndOptionTests(unittest.TestCase):
         for mode in ("8", "bogus"):
             with self.subTest(mode=mode), self.assertRaises(UnsupportedQuestion):
                 import_xml(self.with_input(mode=mode), native=True)
+
+
+class InformationItemTests(unittest.TestCase):
+    """A question with no input and no response tree is an information item of STACK: only the native engine reads one."""
+    XML = (ROOT / "examples/stack/polynomial-expansion.xml").read_text()
+
+    def without(self, tag):
+        import re
+        return re.sub(rf"<{tag}>.*?</{tag}>", "", self.XML, flags=re.S)
+
+    def test_no_input_and_no_tree_is_read_by_the_native_import(self):
+        xml = self.without("input")
+        xml = self.without_prt(xml)
+        question, = import_xml(xml, native=True)
+        self.assertEqual((question["inputs"], question["prts"]), ([], []))
+
+    def without_prt(self, xml):
+        import re
+        return re.sub(r"<prt>.*?</prt>", "", xml, flags=re.S)
+
+    def test_the_other_importers_still_refuse_it(self):
+        xml = self.without_prt(self.without("input"))
+        with self.assertRaisesRegex(UnsupportedQuestion, "requires unique inputs"):
+            import_xml(xml)
+        with self.assertRaisesRegex(UnsupportedQuestion, "requires response trees"):
+            import_xml(self.without_prt(self.XML))
+        # inputs and no tree: the native import reads it, the others do not
+        self.assertEqual(import_xml(self.without_prt(self.XML), native=True)[0]["prts"], [])
+
+    def test_duplicate_inputs_are_refused_by_both(self):
+        import re
+        block = re.search(r"<input>.*?</input>", self.XML, flags=re.S).group(0)
+        for native in (False, True):
+            with self.subTest(native=native), self.assertRaisesRegex(UnsupportedQuestion, "requires unique inputs"):
+                import_xml(self.XML.replace(block, block + block), native=native)
