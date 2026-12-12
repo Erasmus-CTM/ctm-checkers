@@ -10,6 +10,26 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Audit 2026-12-12 (F04): the power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
+  Python mirror in `student_input.py`) refuses `sin^2(x)`, `sin^-2(x)`, `2sin^2(x)` and `sin^y(x)` (a trigonometric name, a `^`, and then a
+  bare group or a call) with the message "You cannot take a power of a trig function by writing sin^. The square of the value of \(\sin(x)\)
+  is typed in as sin(x)^2.  The inverse of \(\sin(x)\) is written asin(x) and not \(\sin^{-1}(x)\) .", one message for each name, in every
+  `insertstars` mode. Before, the modes that split a name into letters (2, 5 and 7) admitted `sin^2(x)` as the product `s*i*n^2*x` and the
+  answer was graded and penalised. The names are the trigonometric functions of the security map (`TRIG_FUNCTIONS`). The message follows
+  the messages about missing stars and spaces and comes before the message about a space after a trigonometric function. Texts in which the
+  group is followed by an operator that takes it as an operand (`sin^2(x)/y`, `sin^2(x)^2`, `sin^2(x)*y`) are not flagged, as before. Three
+  differences in the star filters that the comparison with the PHP validation found are fixed with it: a space before a sign that follows `^`,
+  `**` or `not` (`a^ -2b`) and a space at the start of the text (` 2b`) are not spaces between two terms, and whitespace between a number and a
+  list (`3 [1]`, `b/3 [1]`) is a fixed space (it was admitted as `3[1]` in the modes that accept no spaces). The statement of
+  "Limits that the engine's grammar keeps" in the batch-2 entry below ("a power of a trigonometric function is not refused by the admission
+  itself") no longer holds. Tests: `tests/stack/test_trig_power.py` (463 cases in Python and JavaScript; 157 of them fail on the admission
+  of this version's parent).
+
+- **Audit 2026-12-12 (F08): wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
+  question variables, feedback variables and answers now say only what the native code does (`engine.py`, `student_input.py`,
+  `tools/stack_native/check_validation.py`, `tools/stack_native/validation.php`, `tests/stack/test_forbidden_variables.py`,
+  `tests/stack/test_nested_collections.py`, `docs/api.md`, `docs/goldens.md`, `README.md` and this file). No behaviour changes.
+
 - **PHP-9 (STACK PHP parity, batch 9): information items, no golden row changes.** The native import (`import_xml(..., native=True)`) reads a
   question with no input and no response tree (a STACK information item) instead of refusing it with "requires unique inputs" and
   "requires response trees". Only that empty case is read: a tree with no input, an input with no tree and a block checker with no input are still
@@ -1158,8 +1178,8 @@ GPL-3.0-or-later`): it grows from 65 to 105 kB, its page script
     (two rules at once), 4 valid here but invalid for STACK by its
     forbidden operators (bodmas.xml, as before), 0 disagree. S-01's
     answers: 376 of 382 agree in verdict and message (in 0.4.0: 356 of
-    376); the 14 `ta_perimeter` and `ta_area` answers now name what STACK
-    names; `d+0*f` and the 5 feedback-variable answers stay as in 0.4.0.
+    376); the 14 `ta_perimeter` and `ta_area` answers now give the same
+    message; `d+0*f` and the 5 feedback-variable answers stay as in 0.4.0.
   - **Golden diff** (`tools/golden.py diff --base` the 0.5.0 head; `update
     --change S-13 --drop-stale`): 446 rows changed, 80 added, 3 removed:
 
@@ -1210,7 +1230,7 @@ GPL-3.0-or-later`): it grows from 65 to 105 kB, its page script
 
     By rule (inputs of changed answer rows): `x²` 106 (the new message),
     `3,5` 106, `2 x` 106, `π` 106 (valid: 72; then a matrix or collection
-    input's rule: 34), `ta_perimeter` and `ta_area` 14 (STACK's names),
+    input's rule: 34), `ta_perimeter` and `ta_area` 14 (the part of the name that the message gives),
     `x+SIN` 1 (`input-rules.xml`:
     STACK's message instead of "Contains a forbidden word"). Two answers
     `π` in corpus `AlgMap-10-1.xml` and `AlgMap-13-1-.xml` now reach the
@@ -1401,8 +1421,8 @@ existing row changes; math-exercise's tables do not change (H2).
     mutation of the feedback variables follows the new code (9 rows).
   - **Native STACK** (`tools/stack_native/check_validation.py`, STACK
     `10d3233`): 376 answers name a question or feedback variable: 356 agree
-    in verdict and message, 15 agree in verdict with other names in STACK's
-    message (S-13, as in 0.3.0), 5 name only feedback variables (`d`,
+    in verdict and message, 15 agree in verdict with another list of names in
+    the message (S-13, as in 0.3.0), 5 name only feedback variables (`d`,
     `sa`, and the new `w`, `zz`, `sa+zz`; listed apart, S-01); 0 disagree.
   - **Golden diff** (`tools/golden.py diff --base be8caa3`): 7 rows added
     to `stack/supplement`, none changed or removed. The 3 answers of
@@ -1439,10 +1459,8 @@ change (H2).
   `r` and `P` in `course-b-rank-pivots.xml`, `T` in `determinant-one.xml`
   and `d` in `python-checker.xml`; a feedback variable leaked the same way
   through the answer tests (`d` in the new supplement question scored 1).
-  Now validation rejects such an answer before evaluating it, as STACK does
-  (`question.php:430-441`, `cassecurity.class.php:373-376`): the input is
-  invalid with STACK's message for each name, in order
-  (`stackCas_forbiddenVariable`: "Forbidden variable or constant: ta."),
+  Now validation rejects such an answer before evaluating it: the input is
+  invalid with the message "Forbidden variable or constant: ta." for each name, in order,
   with no preview and no response tree. Question tests still resolve the
   names on the author's side (`_qtest_answer`): no `stack.tests` row
   changes. Feedback variables are forbidden too: this engine's answer tests
@@ -1456,9 +1474,8 @@ change (H2).
     names a variable with STACK's own PHP input validation (STACK
     `10d3233`, PHP 8, no Maxima): of 373 such inputs, 356 get the same
     verdict and message; 15 the same verdict (`forbiddenVariable`) with
-    other names in STACK's message (14 S-13 cases: STACK's message names
-    `perimeter` for `ta_perimeter`, an unknown name of three letters or
-    more; and `d+0*f`, which names a feedback variable); 2 name only a
+    another list of names in the message (14 S-13 cases, such as
+    `ta_perimeter`; and `d+0*f`, which names a feedback variable); 2 name only a
     feedback variable: invalid here (S-01), listed apart.
   - **Golden diff** (`tools/golden.py diff --base 8c3db5e`): 366 rows
     changed and 6 added, all `stack.answer` rows in which an answer names a

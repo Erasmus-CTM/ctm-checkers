@@ -150,6 +150,8 @@
         space = false;
       }
       items.forEach((item, i) => { item.call = item.k === 'name' && items[i + 1]?.v === '(' && items[i + 1].star !== 'space'; });
+      // STACK's preparser trims the answer: the whitespace before the first item is no whitespace that a star has seen.
+      if (items.length) items[0].pre = '';
       return items;
     }
     const part = (value, star) => ({k: /^[0-9]+$/.test(value) ? 'number' : 'name', v: value, pre: '', star, call: false});
@@ -165,6 +167,8 @@
         const item = items[k];
         if (['(', '[', '{', 'not', 'nounnot'].includes(item.v)) return true;
         if (item.v !== '+' && item.v !== '-') return false;
+        // The whitespace before the sign of an exponent (a^ -2b) and before a sign that follows `not` is not seen by the star: STACK's parser has reduced it.
+        if (k > 0 && (items[k - 1].v === '^' || items[k - 1].v === '**' || items[k - 1].v === 'not' || items[k - 1].v === 'nounnot')) return false;
         return k === 0 || (items[k - 1].k === 'op' && !closing.includes(items[k - 1].v)) || (logic.has(items[k - 1].v) && items[k - 1].k !== 'number');
       };
       if (closing.includes(items[index].v) || items[index].star !== null) return false;
@@ -242,6 +246,77 @@
         items.xFound = true;
       });
     }
+    // The filter 025_no_trig_power (stack/cas/parsingrules): the power of a trigonometric function written without brackets. It runs before the
+    // filters that insert stars, on the tree of the lexer's and the parser's own stars, and refuses three shapes (the invalid node is skipped by
+    // the security check). The first is a star that the lexer inserted before a bracket (sin^2(x), sin^-2(x), 2sin^2(x)) whose right operand is
+    // that bracket alone (not (x)*y, (x)/y, (x)^2, (x)(y), (x)[1], (x)!, nor a logic word after it) and whose left operand is a power whose base is a
+    // trigonometric function by itself (a^b^sin^2(x) has the base a; not sin^2(x), which is the power of a prefix operator). The second is a
+    // power whose base is a trigonometric function and whose exponent is a call (sin^y(x), but not sin^y(x)^2). The third (a name of a
+    // trigonometric function that has a superscript character) cannot occur: the characters are refused before.
+    const TRIG_POWER = name => 'You cannot take a power of a trig function by writing ' + name + '^. The square of the value of \\(\\' + name
+      + '(x)\\) is typed in as ' + name + '(x)^2.  The inverse of \\(\\' + name + '(x)\\) is written a' + name + '(x) and not \\(\\' + name + '^{-1}(x)\\) .';
+    function trigPowers(items) {
+      const isPower = item => item !== undefined && item.k === 'op' && (item.v === '^' || item.v === '**');
+      const closer = open => {
+        for (let j = open, depth = 0; j < items.length; j++) {
+          if (OPEN.includes(items[j].v) && items[j].k === 'op') depth++;
+          else if (CLOSE.includes(items[j].v) && items[j].k === 'op' && --depth === 0) return j;
+        }
+        return -1;
+      };
+      // The first item of the operand that ends at items[end] (a name, a number, a bracket with the name of its call or the operand it indexes,
+      // and the factorials that follow), or -1.
+      const operandStart = end => {
+        let j = end;
+        for (;;) {
+          while (j >= 0 && items[j].k === 'op' && (items[j].v === '!' || items[j].v === '!!')) j--;
+          if (j < 0) return -1;
+          if (!(items[j].k === 'op' && CLOSE.includes(items[j].v))) return j;
+          let open = j;
+          for (let depth = 0; open >= 0; open--) {
+            if (items[open].k === 'op' && CLOSE.includes(items[open].v)) depth++;
+            else if (items[open].k === 'op' && OPEN.includes(items[open].v) && --depth === 0) break;
+          }
+          if (open < 0) return -1;
+          const before = items[open - 1];
+          if (open > 0 && items[open].v === '(' && before.k === 'name' && before.call) return open - 1;
+          if (open > 0 && items[open].v === '[' && (before.k === 'name' || before.k === 'number' || (before.k === 'op' && CLOSE.includes(before.v)))) { j = open - 1; continue; }
+          return open;
+        }
+      };
+      const found = [];
+      items.forEach((item, i) => {
+        // 1. sin^2(x): the star that the lexer inserted between a number and a bracket.
+        if (item.k === 'op' && item.v === '(' && item.star === 'insert' && i > 0 && items[i - 1].k === 'number') {
+          const end = closer(i), next = items[end + 1];
+          if (end < 0 || !(next === undefined || (next.k === 'op' && next.star === null && ['+', '-', '=', '<', '>', '<=', '>=', '#', ',', ')', ']', '}'].includes(next.v)))) return;
+          // The left operand: a power chain (a^b^c^2 is a^(b^(c^2))) with the sign of an exponent (a^-b) on the way.
+          let p = i - 1, powers = 0, base = null;
+          for (;;) {
+            while (p > 1 && items[p - 1].k === 'op' && (items[p - 1].v === '-' || items[p - 1].v === '+') && isPower(items[p - 2])) p--;
+            if (p > 1 && isPower(items[p - 1])) {
+              const start = operandStart(p - 2);
+              if (start < 0) return;
+              powers++; base = {start, end: p - 2, operator: items[p - 1].v}; p = start;
+            } else break;
+          }
+          if (!powers || base.start !== base.end || base.operator !== '^') return;
+          const name = items[base.start];
+          if (name.k !== 'name' || name.call || !trigFunctions.has(name.v) || (base.start > 0 && ['not', 'nounnot'].includes(items[base.start - 1].v))) return;
+          found.push({name: name.v, from: base.start, to: end});
+        }
+        // 2. sin^y(x): a power whose exponent is a call.
+        if (item.k === 'op' && item.v === '^' && i > 0 && items[i - 1].k === 'name' && !items[i - 1].call && trigFunctions.has(items[i - 1].v)
+          && items[i + 1]?.k === 'name' && items[i + 1].call && !(i > 1 && ['not', 'nounnot'].includes(items[i - 2].v))) {
+          const end = closer(i + 2), next = items[end + 1];
+          // What follows the call decides whether it is the whole exponent: a power, a factorial, an index or a second call (without a space) goes on with it, and so does a
+          // logic word (STACK's tree nests the logic operators under the power).
+          if (end < 0 || (next !== undefined && ((next.k === 'op' && ((next.v === '(' && next.star !== 'space') || (next.star === null && ['^', '**', '!', '!!', '['].includes(next.v)))) || (next.k === 'name' && logic.has(next.v))))) return;
+          found.push({name: items[i - 1].v, from: i - 1, to: end});
+        }
+      });
+      return found.sort((a, b) => a.from - b.from);
+    }
     function fixItems(items, bits, noSplit = new Set()) {
       // The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
       // that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
@@ -262,7 +337,12 @@
           && (b.k === 'name' || b.v === '(' || b.v === '{' || (a.k === 'number' && b.v === '[') || ([')', ']', '}'].includes(a.v) && b.k === 'number'))) {
           b.star = seenSpace(items, i - 1) ? 'space' : 'insert';
         }
+        // A number, whitespace and a list: the whitespace is a fixed space (3 [1]), as it is before a name.
+        if (b.star === null && b.pre !== '' && a.k === 'number' && b.v === '[') { b.star = 'space'; b.pre = ''; }
       }
+      // 025: before the filters that split names; what it refuses is skipped by the security check and by the filters 402, 403 and 406.
+      items.powers = trigPowers(items);
+      for (const power of items.powers) for (let j = power.from; j <= power.to; j++) items[j].skip = items[j].frozen = true;
       if (xMode) markUsedAsMultiplication(items);
       // 402: a prefix before the name of a known function (xsin(x)).
       for (let i = 0; i < items.length; i++) {
@@ -274,7 +354,7 @@
           if (!protectedFunctions.has(suffix)) continue;
           const group = {};
           items.splice(i, 1, {...item, v: item.v.slice(0, item.v.length - n), call: false, group},
-            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true, x210: item.x210});
+            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true, x210: item.x210, skip: item.skip});
           for (let j = i + 2, depth = 0; j < items.length; j++) {
             items[j].group = items[j].group ?? group;
             depth += items[j].v === '(' ? 1 : items[j].v === ')' ? -1 : 0;
@@ -298,7 +378,7 @@
         splits.push(item.v.slice(last));
         if (splits.length > 1) {
           const group = item.group ?? {};
-          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true, x210: item.x210} : {...item, v: value, group}));
+          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true, x210: item.x210, skip: item.skip} : {...item, v: value, group}));
           i += splits.length - 1;
         }
       }
@@ -336,7 +416,7 @@
           const group = item.group ?? {};
           // The node that the filter 410 makes of the name x10 is a new one: the mark of the filter 210 was on the name.
           const kept = item.x210id ? undefined : item.x210;
-          items.splice(i, 1, {...item, v: split[0], group, x210: kept, x210id: false}, {...part(split[1], 'insert'), group, made: true, x210: kept});
+          items.splice(i, 1, {...item, v: split[0], group, x210: kept, x210id: false}, {...part(split[1], 'insert'), group, made: true, x210: kept, skip: item.skip});
         }
       }
       return items;
@@ -384,10 +464,12 @@
       const flags = {spaces: insertstars === 0 || (bits & 2) !== 0, stars: insertstars === 0 || (bits & 1) !== 0, set: new Set()};
       const starred = written(items, '*', flags);
       // Mode 3 does not allow the stars of the filters either; STACK's security check does not look inside their products.
-      const groups = new Map(), xRanges = [];
+      const groups = new Map(), xRanges = [], powerRanges = [];
       let token = -1;
       items.forEach((item, at) => {
         token += item.star ? 2 : 1;
+        // The tokens of the products that the filter 025 refused.
+        if (item.skip) powerRanges.push([token, token + 1]);
         // The tokens of the products that the filter 210 marked (the tokens of the star before the first item of a run belong to it).
         if (item.x210) {
           if (at > 0 && items[at - 1].x210) xRanges[xRanges.length - 1][1] = token + 1;
@@ -401,10 +483,12 @@
       });
       // The error of the filter 210 follows the errors of the stars and the spaces (the parser's own); it is no reason for an invalid answer when the
       // filter 410 has split the name that it marked and nothing else is wrong.
-      const own = [...errors, ...trig.map(TRIG_SPACE)];
+      // One message for each name; the filter 025 comes before the filter 030 (a trigonometric function and a space).
+      const powers = [...new Set(items.powers.map(power => power.name))].map(TRIG_POWER);
+      const own = [...errors, ...powers, ...trig.map(TRIG_SPACE)];
       return {errors: [...own, ...(items.xFound ? [X_MULTIPLICATION] : [])], onlyX: items.xFound === true && !own.length && !xRanges.length,
         trig, text: starred, invalid: flags.set,
-        ranges: [...(insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []), ...xRanges]};
+        ranges: [...(insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []), ...xRanges, ...powerRanges]};
     }
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
     const lex = () => extendedMode
