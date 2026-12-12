@@ -36,6 +36,26 @@ existing Python subset. Unsupported constructs stay explicit, including
 chained equations, plus/minus alternatives and unsupported insertstars modes
 (the latter are configuration failures).
 
+## Units inputs (STACK PHP parity, batch 8)
+
+`admitExpression` takes two more options, both off by default (so the boundary above is unchanged outside a units input): `units: true`
+reads the answer as STACK reads the answer of a units input (the security of a units context), and `xMultiplication: true` applies the
+filter that STACK adds for number and units inputs, which refuses the letter x used as a multiplication sign (`523.2 x 10^2 m`).
+With `units: true` the units that STACK permits (the units with and without an SI prefix and the units of its list, `stack_units_data.py`)
+are readable and the filter that splits a run of letters into single letters leaves them whole; a unit written in another case or
+under a synonym (`hz`, `days`, `mols`) gets STACK's message that names the unit to use. The data is read from the pinned STACK by
+`tools/stack_native/stack_input_data.py` (checked in CI), and the behaviour is compared with the unmodified PHP classes by ctm-stack's
+`tests/native/test_php_parity_units.py` and with a golden file of their results here (`tests/stack/test_units_admission.py`).
+One difference is recorded: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
+When the filter 410 splits the name `x10` (`insertstars` 2 and 5) the answer stays valid and the message of the filter 210 goes with it: the
+admitted result carries it as `notice` (its `feedback` stays empty) for a consumer that shows the messages of a valid answer. A name that ends in digits and is
+followed by a number that starts with the decimal point (`ms0.5`, `x2.5`, `a1.5b`, `f1.5(x)`) is no decimal number, for every input and not only a units
+input. Known difference of verdicts: where the mode inserts stars (`insertstars` 1, 2, 4 and 5) STACK accepts the answer (`x2*.5`) and the shared parser
+refuses it with "Unexpected trailing text" (the filters that split the name would otherwise turn the last digit and the point into one number); where the
+mode does not insert stars (0 and 3) the answer is invalid in both, with STACK's message ("You seem to be missing * characters. Perhaps you meant to
+type x2*.5."). `tests/stack/data/php-units-admission.json.gz` lists the rows that it does not compare as `skipped`: the native
+admission refuses every one of them, and a row that STACK refuses and the native admission accepts is never skipped.
+
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS
 validation with the existing error. This API does not determine mathematical

@@ -324,8 +324,14 @@ class NativeAnswerTestAndPenaltyTests(unittest.TestCase):
                 with self.assertRaises(UnsupportedQuestion):
                     import_xml(xml)
         self.assertTrue(TESTS < NATIVE_TESTS)
-        # no native function: the units tests need the units declaration and input, Validator applies a function that the teacher names
-        for test in ("Units", "UnitsStrict", "UnitsAbsolute", "Validator", "NoSuchTest"):
+        # the units tests are native tests since batch 8 (tests/stack/test_units_admission.py); Validator applies a function that the teacher names
+        for test in ("Units", "UnitsStrict", "UnitsRelative"):
+            with self.subTest(test=test):
+                xml = self.xml(**{"<answertest>NumRelative</answertest>": f"<answertest>{test}</answertest>"})
+                self.assertEqual(import_xml(xml, native=True)[0]["prts"][0]["nodes"][0]["test"], test)
+                with self.assertRaises(UnsupportedQuestion):
+                    import_xml(xml)
+        for test in ("Validator", "NoSuchTest"):
             with self.subTest(refused=test), self.assertRaises(UnsupportedQuestion):
                 import_xml(self.xml(**{"<answertest>NumRelative</answertest>": f"<answertest>{test}</answertest>"}), native=True)
 
