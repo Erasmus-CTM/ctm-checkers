@@ -712,7 +712,24 @@
     // box as the learner typed it).
     const EQUIV_COMMENT_CHARS = /^[\p{L}\p{N} .,;:!?'()\[\]+\-=*\/@]*$/u;
     const EQUIV_COMMENT_MESSAGE = 'A comment may hold letters, digits, spaces and the characters . , ; : ! ? \' ( ) [ ] + - = * / @ only.';
+    // A text in quotes is a comment on a line of its own and nothing else: inside an expression it is no mathematics and the CAS cannot grade it.
+    // STACK writes a number in scientific notation (1e10) as the call displaysci and forbids that call in this input.
+    const EQUIV_STRING_MESSAGE = 'A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression.';
+    const EQUIV_SCI_MESSAGE = 'Forbidden function: displaysci. (A number in scientific notation, such as 1e10, is not accepted here: write the number out.)';
+    const EQUIV_LET_AFTER_EQUALS = 'A line that starts with = continues the line before it; a "let" line stands on its own, as in let x=2.';
     const equivMessage = message => ({status: 'invalid', canonical: null, tree: null, feedback: message});
+    // The faults that a tree of an expression line can hold whatever the input's other settings: a quoted text, a number in scientific notation.
+    function equivTreeFault(tree) {
+      const stack = [tree];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== 'object') continue;
+        if (node.kind === 'string') return EQUIV_STRING_MESSAGE;
+        if (node.kind === 'number' && /[eE]/.test(String(node.value))) return EQUIV_SCI_MESSAGE;
+        if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);
+      }
+      return null;
+    }
     function equivLine(line, options) {
       const base = {insertstars: options.insertstars, questionVariables: options.questionVariables, authorNames: options.authorNames,
         forbiddenWords: options.forbiddenWords, allowedWords: options.allowedWords, extended: true, plusMinus: true};
@@ -723,7 +740,9 @@
         if (!/^"[^"]*"$/.test(line) || line.length < 2) {
           const result = one(line);
           if (result.status !== 'admitted') return {kind: 'expression', ...refused(result)};
-          return result.tree.kind === 'string' ? {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)} : {kind: 'expression', ...result};
+          if (result.tree.kind === 'string') return {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)};
+          const fault = equivTreeFault(result.tree);
+          return {kind: 'expression', ...(fault ? equivMessage(fault) : result)};
         }
         if (!options.comments) return {kind: 'comment', ...equivMessage(EQUIV_NO_COMMENTS)};
         const text = line.slice(1, -1);
@@ -737,15 +756,22 @@
         if (result.status !== 'admitted') return {kind: 'let', ...refused(result)};
         const tree = result.tree;
         if (tree.kind !== 'equation' || tree.children[0].kind !== 'name') return {kind: 'let', ...equivMessage('A "let" line gives a value to a variable, as in let x=2.')};
+        const fault = equivTreeFault(tree);
+        if (fault) return {kind: 'let', ...equivMessage(fault)};
         return {kind: 'let', status: 'admitted', canonical: result.canonical, tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
       }
       // `= expression`: the unary equals of a line that continues the line before it.
       if (line[0] === '=') {
+        if (/^[ \t]*let(?![A-Za-z0-9_])/i.test(line.slice(1))) return {kind: 'prefixEquals', ...equivMessage(EQUIV_LET_AFTER_EQUALS)};
         const result = one(line.slice(1));
         if (result.status !== 'admitted') return {kind: 'prefixEquals', ...refused(result)};
+        const fault = equivTreeFault(result.tree);
+        if (fault) return {kind: 'prefixEquals', ...equivMessage(fault)};
         return {kind: 'prefixEquals', status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
       }
       const result = one(line);
+      const fault = result.status === 'admitted' ? equivTreeFault(result.tree) : null;
+      if (fault) return {kind: 'expression', ...equivMessage(fault)};
       return {kind: 'expression', ...(result.status === 'admitted' ? {status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})} : refused(result))};
     }
     function admitEquiv(raw, options = {}) {

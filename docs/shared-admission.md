@@ -71,18 +71,27 @@ with its own verdict, so a consumer can show the message beside the line that ca
 Limits: 32768 characters for the response (STACK's `maxinputlength`; a longer response is refused as a whole with "Your input is longer than permitted by
 STACK."), 200 lines, comments of up to 200 characters. A control character anywhere refuses the response.
 
-Known differences from STACK, each refused with a message and none of them accepting what STACK refuses (`tests/stack/test_equiv_admission.py`
+Known differences from STACK. Each is refused with a message here, except the last two, which are the only lines that this admission accepts and STACK refuses (`tests/stack/test_equiv_admission.py`
 replays `tests/stack/data/php-equiv-admission.json.gz`, the verdicts of STACK's own PHP class, produced by `tests/native/test_php_parity_equiv.py` of
 ctm-stack; the rows that differ on purpose are listed there as `skipped`, with what the shared admission said):
 
 - A comment holds letters (of any language), digits, spaces and `. , ; : ! ? ' ( ) [ ] + - = * / @` only. A comment is shown in a TeX text box, and a
   backslash, a brace, a dollar sign, a percent sign, `#`, `^`, `_`, `~` or an angle bracket in it would be TeX or markup for the host. STACK takes any text.
-- `let` needs `name = value`; STACK reads `let` followed by any statement (and fails in its own code on a `let` line without an assignment).
+- A text in double quotes is a line of its own, a comment, and nothing else: inside an expression (`x+"ab"=0`, `"a"+1`, `let x="a"`) it is refused with
+  "A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression." STACK accepts such a line and cannot grade it.
+- A number in scientific notation (`1e10`, `2.5E-3`, `x*1e3`) is refused with STACK's own words (`Forbidden function: displaysci`) and a hint to write
+  the number out; STACK refuses it too (its filter `displaysci`), and this keeps the two the same on a form that is easy to meet.
+- `let` needs `name = value`; STACK reads `let` followed by any statement (and fails in its own code on a `let` line without an assignment). A `let`
+  line after a leading `=` (`= let x=1`) is refused, as STACK refuses it.
 - An assignment (`a:3`), the question mark (`x=?`), an unbalanced double quote and any control character are refused. STACK reads the first as the
   value of the line, the second as a placeholder for the answer box, and the unbalanced quote as a product of letters and a string.
 - The trigonometric power (`cos^2 x`) is accepted here and refused by STACK (the one filter that the engine does not port, as for every input).
+- With `insertstars` 5, an operator word without its right-hand side (`x and`, `x or`, `x^2 and`) is read as a name between stars (`x*and`); STACK
+  refuses it ("Expected ... received "and""). The same holds for every input of the shared admission and was left as it is on main. Without
+  `insertstars` the line is refused. `tests/native/test_php_parity_equiv.py` of ctm-stack lists these two accepted differences (trig power and the
+  operator word) and fails on any other line that this admission accepts and STACK refuses.
 
-`tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (30 mutants, 28 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call).
+`tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (41 mutants, 39 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call).
 
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS

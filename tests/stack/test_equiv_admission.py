@@ -86,8 +86,9 @@ def test_the_lines_that_differ_on_purpose_are_refused_with_the_recorded_message(
         # [line, mode, comments, STACK valid, STACK messages, native admitted, native message]
         assert (line['status'] == 'admitted') == row[5] and normal(line['feedback'] or '') == row[6], row
         # the native admission admits a line that STACK refuses only for the one filter that the engine does not port (the power of a trigonometric
-        # function, 025_no_trig_power: the shared admission of every input has the same gap)
-        assert row[3] or not row[5] or 'power of a trig function' in row[4], row
+        # function, 025_no_trig_power: the shared admission of every input has the same gap), and, with insertstars, for an operator word left without
+        # its right-hand side (`x and` is read as x*and)
+        assert row[3] or not row[5] or 'power of a trig function' in row[4] or re.search(r'received "(and|or|nand|nor|xor|xnor|implies)"', row[4]), row
 
 
 def test_a_blank_response_and_blank_lines():
@@ -212,3 +213,42 @@ def test_the_equiv_input_reads_its_own_options_and_names_the_others():
             import_xml(question(options=option), native=True)
     with pytest.raises(UnsupportedQuestion, match='does not support the option'):
         import_xml(question(options='negpow'), native=True)
+
+
+QUOTED_MESSAGE = 'A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression.'
+
+
+@pytest.mark.parametrize('mode', [0, 5])
+@pytest.mark.parametrize('comments', [False, True])
+def test_a_text_in_quotes_is_only_a_comment_on_a_line_of_its_own(mode, comments):
+    # inside an expression, a `let`, a `=` line or after a comment's quote: no mathematics, and the CAS cannot grade it
+    for bad in ['x+"ab"=0', '"a"+1', 'x="a"', 'let x="a"', '= "a"+x', '"a"=1', 'f("a")', '(x+"q")^2=1', 'x="a" or x=1', '= x+"b"']:
+        got = lines(bad, mode=mode, comments=comments)
+        assert got['status'] == 'invalid', bad
+        assert got['lines'][0]['tree'] is None and got['lines'][0]['canonical'] is None
+        if bad[0] != '"' or comments:
+            assert got['lines'][0]['feedback'] == QUOTED_MESSAGE, (bad, got['lines'][0]['feedback'])
+    # a comment on a line of its own is as before
+    assert lines('x=1\n"so"\nx=2', mode=mode, comments=True)['status'] == 'admitted'
+
+
+@pytest.mark.parametrize('mode', [0, 5])
+def test_a_number_in_scientific_notation_is_refused_where_stack_refuses_it(mode):
+    for bad in ['1e10', '1E10', 'x=1e10', '1.5e3', '2.5E-2', 'x*1e3=2', '1e-3', 'let x=1e10', '= 2e5', '(x+1e2)^2=0', '1.5E-3+x']:
+        got = lines(bad, mode=mode)
+        assert got['status'] == 'invalid', bad
+        assert got['lines'][0]['feedback'].startswith('Forbidden function: displaysci.'), (bad, got['lines'][0]['feedback'])
+    # names that look like it, and ordinary decimals, are not numbers in scientific notation
+    for good in ['e10', 'x+e2', '0.5', '1.25', 'x=10', 'e^x', '2*e']:
+        assert lines(good, mode=mode)['status'] == 'admitted', good
+
+
+@pytest.mark.parametrize('mode', [0, 5])
+def test_a_let_line_cannot_follow_a_leading_equals(mode):
+    for bad in ['= let x=1', '=let y = 2', '=  let x=1', '= LET x=1', '=\tlet x=1']:
+        got = lines(bad, mode=mode)
+        assert got['status'] == 'invalid', bad
+        assert 'starts with =' in got['lines'][0]['feedback'], (bad, got['lines'][0]['feedback'])
+    # a name that only begins with let is a name; a `let` of its own is as before
+    assert lines('= let1+1', mode=mode)['status'] == 'admitted'
+    assert lines('let x=1\n= x+1', mode=mode)['status'] == 'admitted'

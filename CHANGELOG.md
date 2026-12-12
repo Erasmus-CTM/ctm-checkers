@@ -17,7 +17,9 @@ diff (docs/goldens.md).
   the native engine (`EQUIV_TYPES`; options `hideanswer`, `allowempty`, `nounits`, `hideequiv`, `hidedomain`, `firstline`, `comments`, `assume_pos`,
   `assume_real`, `calculus`, `checkvars`, `align`, `monospace`; `consolidatesubscripts` and `manualgraded:true` stop the build). Tests:
   `tests/stack/test_equiv_admission.py` with `tests/stack/data/php-equiv-admission.json.gz` (the verdicts of STACK's PHP class) and
-  `tools/mutate_equiv_admission.py` (the mutation check).
+  `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
+  are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
+  lists the two lines that this admission accepts and STACK refuses (the trigonometric power, an operator word without an operand).
 - **Drag-and-drop input (Parsons, grouping, matching), no golden row changes:** `ctm_checkers.parsons` (standard library only, in the
   base wheel, so math-exercise pages carry it without the STACK engine): the strict reader of the learner's JSON
   (`read_answer`, the vectors of ctm-libs' `tests/parsons-vectors.json`), Python ports of STACK's `parsons_answer`, `match_answer`,
