@@ -5,17 +5,17 @@ and messages in the tables: those that name a question or feedback variable
 
     python tools/stack_native/check_validation.py --stack-source STACK [--out FILE]
 
-STACK forbids a student the names that the question variables write
-(question.php:430-442, cassecurity.class.php:373-376) with the validation
-error "Forbidden variable or constant: …" (answer note forbiddenVariable).
-For every input of a `stack.answer` row whose answer names such a variable
+ctm_checkers.stack refuses a student the names that the question variables
+write, with the validation error "Forbidden variable or constant: …" (answer
+note forbiddenVariable); this script compares that verdict with the one of
+native STACK. For every input of a `stack.answer` row whose answer names such a variable
 (PHP 8 and STACK at the commit of native-stack.yml; no Maxima: validation
 is STACK's PHP side):
 
 - agree: both invalid, with the same message (STACK's markup removed);
-- agree, other message: both invalid with STACK's forbiddenVariable, but
-  STACK's message names other names of the answer: the unknown names of
-  three letters or more (S-13, in ctm_checkers.stack since 0.6.0);
+- agree, other message: both invalid with the answer note forbiddenVariable,
+  but the messages name different names of the answer (S-13, in
+  ctm_checkers.stack since 0.6.0);
 - feedback variable: the answer names only a PRT's feedback variable;
   ctm_checkers.stack forbids it (S-01), because its answer tests evaluate the
   student's expression where the feedback variables are defined; listed apart,

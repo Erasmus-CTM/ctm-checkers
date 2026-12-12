@@ -386,17 +386,16 @@ def instantiate(question: dict, seed: int = 1) -> dict:
         raise UnsupportedQuestion(name, "instantiation", str(exc)) from exc
 
 
-# STACK's message for a name a student may not use (lang/en/qtype_stack.php,
-# stackCas_forbiddenVariable: "Forbidden variable or constant: {$a->forbid}.").
+# The message for a name a student may not use.
 FORBIDDEN_VARIABLE = _FORBIDDEN_VARIABLE
 
 
 def _author_names(question, env):
     """The names of the question variables and of the PRTs' feedback
-    variables: a student may not use them (S-01). STACK forbids the names the
-    question variables write: "If the teacher defines 'ta' to be the answer,
-    the student could type in 'ta'! We forbid this." (question.php:430-441,
-    cassecurity.class.php:373-376). Feedback variables are forbidden too: the
+    variables: a student may not use them (S-01). If a question variable holds
+    the model answer (`ta`), a student who could type `ta` would be graded
+    against the model answer itself, so the engine refuses every name that the
+    question variables write. The feedback variables are refused too: the
     answer tests evaluate the student's expression where they are defined.
     Every response tree's, in the grammar of the assignments
     (expressions.assignment_statements)."""

@@ -233,7 +233,7 @@ def test_learner_decimal_qvar_aliases_fail_validation_and_exact_teachers_keep_fl
     q=base_question();q['variables']='a:6; ordered:[102/5]; unordered:{1,2}; d:100.4-80.0; alias:d;'
     v=instantiate(q,17)
     # S-01 (0.3.0): a learner may not name a question variable at all, so
-    # these answers stop at STACK's "forbidden variable" before the rule on
+    # these answers stop at the "forbidden variable" message before the rule on
     # decimal author aliases ("... use exact fractions") is reached.
     for source, name in (('[d]', 'd'), ('[[alias]]', 'alias'), ('{d}', 'd')):
         result=validate(q,{'sequence':source,'members':'{1,2}','explained':'{1,2}'},variant=v)
