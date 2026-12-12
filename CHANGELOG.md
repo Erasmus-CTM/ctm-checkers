@@ -10,6 +10,11 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **PHP-9 (STACK PHP parity, batch 9): information items, no golden row changes.** The native import (`import_xml(..., native=True)`) reads a
+  question with no input, no response tree and no checker (a STACK information item) instead of refusing it with "requires unique inputs" and
+  "requires response trees"; a question with inputs and no tree, or with a tree and no inputs, is read as before
+  (`tests/stack/test_importer.py::InformationItemTests`, three tests that fail on the importer of batch 8). `admission.js` is unchanged.
+
 - **Drag-and-drop input (Parsons, grouping, matching), no golden row changes:** `ctm_checkers.parsons` (standard library only, in the
   base wheel, so math-exercise pages carry it without the STACK engine): the strict reader of the learner's JSON
   (`read_answer`, the vectors of ctm-libs' `tests/parsons-vectors.json`), Python ports of STACK's `parsons_answer`, `match_answer`,
