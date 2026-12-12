@@ -39,7 +39,11 @@ TEXT_TYPES = {"freetext", "singlechar", "textarea", "notes", "varmatrix"}
 PARSONS_TYPES = {"parsons"}
 # The units input of STACK (stack/input/units): a number and units, checked by the library's stack_validate_units; only the native engine has it.
 UNITS_TYPES = {"units"}
-NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES | PARSONS_TYPES | UNITS_TYPES
+# The equivalence reasoning input of STACK (stack/input/equiv): a list of lines, each an expression, an equation, a `let` line or (with
+# the `comments` option) a quoted comment, checked line by line and as an argument; only the native engine has it. The shared line
+# admission is admitEquiv in admission.js.
+EQUIV_TYPES = {"equiv"}
+NATIVE_INPUT_TYPES = INPUT_TYPES | CHOICE_TYPES | TEXT_TYPES | PARSONS_TYPES | UNITS_TYPES | EQUIV_TYPES
 
 # The question-level options of a STACK question that the SymPy engine does not
 # read (S-07): the values it can honour, the default first. A question that
@@ -97,6 +101,10 @@ EXTRA_OPTIONS = {
                   "monospace": FLAG, "manualgraded": FLAG},
     # stack_json_input::$extraoptions, which stack_parsons_input extends.
     "parsons": {**_BASE, "validator": FNAME, "manualgraded": FLAG},
+    # stack_equiv_input::$extraoptions (equiv.class.php:37-60).
+    "equiv": {**_BASE, "nounits": FLAG, "hideequiv": FLAG, "hidedomain": FLAG, "firstline": FLAG, "comments": FLAG, "assume_pos": FLAG,
+              "assume_real": FLAG, "calculus": FLAG, "consolidatesubscripts": FLAG, "checkvars": INTEGER, "align": ALIGN,
+              "monospace": FLAG, "manualgraded": FLAG},
     # stack_units_input::$extraoptions (units.class.php:28-45).
     "units": {**_BASE, "simp": FLAG, "negpow": FLAG, "mindp": INTEGER, "maxdp": INTEGER, "minsf": INTEGER, "maxsf": INTEGER, "align": ALIGN,
               "consolidatesubscripts": FLAG, "validator": FNAME, "feedback": FNAME, "monospace": FLAG, "manualgraded": FLAG},
@@ -113,6 +121,8 @@ NATIVE_OPTIONS = {
     "textarea": {"hideanswer", "nounits", "align", "monospace"}, "notes": {"hideanswer", "allowempty"},
     "varmatrix": {"hideanswer", "monospace"},
     "parsons": {"hideanswer", "allowempty"},
+    "equiv": {"hideanswer", "allowempty", "nounits", "hideequiv", "hidedomain", "firstline", "comments", "assume_pos", "assume_real",
+              "calculus", "checkvars", "align", "monospace"},
     "units": {"hideanswer", "allowempty", "negpow", "mindp", "maxdp", "minsf", "maxsf", "align", "monospace"},
 }
 # The input types whose `manualgraded` extra option is true unless the question says otherwise.

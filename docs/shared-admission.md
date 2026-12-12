@@ -56,6 +56,43 @@ mode does not insert stars (0 and 3) the answer is invalid in both, with STACK's
 type x2*.5."). `tests/stack/data/php-units-admission.json.gz` lists the rows that it does not compare as `skipped`: the native
 admission refuses every one of them, and a row that STACK refuses and the native admission accepts is never skipped.
 
+## Equivalence reasoning lines (STACK PHP parity, batch 9b)
+
+`admitEquiv(text, options)` reads the response of an equivalence reasoning input (stack_equiv_input) line by line, each line as an algebraic answer
+of the input (`insertstars`, the question's variables, the forbidden and allowed words as for `admitExpression`, with the extended grammar, no
+semicolon and no keys). The response is cut at the line feed, every line is trimmed of PHP's white space (space, tab, line feed, carriage return, NUL,
+vertical tab) and a line with nothing in it is no line; a response with no line is `blank` (the input's `allowempty` is the host's to apply).
+A line is one of four kinds (`lines[i].kind`): an `expression`, `= expression` (`prefixEquals`, the line that continues the one before it),
+`let name = value` (`let`) and, with the option `comments`, a text in double quotes (`comment`). `+-` is the operator `#pm#` on these lines only
+(`admitExpression` takes `plusMinus: true` for it; every other caller still gets "Plus/minus input requires explicit alternatives"). The result is
+`{status: 'blank' | 'admitted' | 'invalid', lines: [{index, raw, kind, status, canonical, tree, feedback}], feedback}`; `lines` holds every line
+with its own verdict, so a consumer can show the message beside the line that caused it.
+
+Limits: 32768 characters for the response (STACK's `maxinputlength`; a longer response is refused as a whole with "Your input is longer than permitted by
+STACK."), 200 lines, comments of up to 200 characters. A control character anywhere refuses the response.
+
+Known differences from STACK. Each is refused with a message here, except the last two, which are the only lines that this admission accepts and STACK refuses (`tests/stack/test_equiv_admission.py`
+replays `tests/stack/data/php-equiv-admission.json.gz`, the verdicts of STACK's own PHP class, produced by `tests/native/test_php_parity_equiv.py` of
+ctm-stack; the rows that differ on purpose are listed there as `skipped`, with what the shared admission said):
+
+- A comment holds letters (of any language), digits, spaces and `. , ; : ! ? ' ( ) [ ] + - = * / @` only. A comment is shown in a TeX text box, and a
+  backslash, a brace, a dollar sign, a percent sign, `#`, `^`, `_`, `~` or an angle bracket in it would be TeX or markup for the host. STACK takes any text.
+- A text in double quotes is a line of its own, a comment, and nothing else: inside an expression (`x+"ab"=0`, `"a"+1`, `let x="a"`) it is refused with
+  "A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression." STACK accepts such a line and cannot grade it.
+- A number in scientific notation (`1e10`, `2.5E-3`, `x*1e3`) is refused with STACK's own words (`Forbidden function: displaysci`) and a hint to write
+  the number out; STACK refuses it too (its filter `displaysci`), and this keeps the two the same on a form that is easy to meet.
+- `let` needs `name = value`; STACK reads `let` followed by any statement (and fails in its own code on a `let` line without an assignment). A `let`
+  line after a leading `=` (`= let x=1`) is refused, as STACK refuses it.
+- An assignment (`a:3`), the question mark (`x=?`), an unbalanced double quote and any control character are refused. STACK reads the first as the
+  value of the line, the second as a placeholder for the answer box, and the unbalanced quote as a product of letters and a string.
+- The trigonometric power (`cos^2 x`) is accepted here and refused by STACK (the one filter that the engine does not port, as for every input).
+- With `insertstars` 5, an operator word without its right-hand side (`x and`, `x or`, `x^2 and`) is read as a name between stars (`x*and`); STACK
+  refuses it ("Expected ... received "and""). The same holds for every input of the shared admission and was left as it is on main. Without
+  `insertstars` the line is refused. `tests/native/test_php_parity_equiv.py` of ctm-stack lists these two accepted differences (trig power and the
+  operator word) and fails on any other line that this admission accepts and STACK refuses.
+
+`tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (41 mutants, 39 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call).
+
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS
 validation with the existing error. This API does not determine mathematical

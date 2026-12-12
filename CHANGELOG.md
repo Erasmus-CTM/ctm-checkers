@@ -10,6 +10,17 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Equivalence reasoning input (`equiv`), no golden row changes:** `admitEquiv` in the shared admission (`admission.js`): the lines of the
+  response of STACK's equiv input, each admitted as an algebraic answer of the input, with `= expression`, `let name = value`, `+-` (the
+  operator `#pm#`, on these lines only) and, with `comments`, a text in double quotes limited to plain characters; limits of 32768 characters, 200
+  lines and 200 characters per comment; docs/shared-admission.md lists the differences from STACK. The importer reads the input type `equiv` for
+  the native engine (`EQUIV_TYPES`; options `hideanswer`, `allowempty`, `nounits`, `hideequiv`, `hidedomain`, `firstline`, `comments`, `assume_pos`,
+  `assume_real`, `calculus`, `checkvars`, `align`, `monospace`; `consolidatesubscripts` and `manualgraded:true` stop the build). Tests:
+  `tests/stack/test_equiv_admission.py` with `tests/stack/data/php-equiv-admission.json.gz` (the verdicts of STACK's PHP class) and
+  `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
+  are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
+  lists the two lines that this admission accepts and STACK refuses (the trigonometric power, an operator word without an operand).
+
 - **PHP-9 (STACK PHP parity, batch 9): information items, no golden row changes.** The native import (`import_xml(..., native=True)`) reads a
   question with no input and no response tree (a STACK information item) instead of refusing it with "requires unique inputs" and
   "requires response trees". Only that empty case is read: a tree with no input, an input with no tree and a block checker with no input are still
