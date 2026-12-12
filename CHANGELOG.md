@@ -20,6 +20,9 @@ diff (docs/goldens.md).
   `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
   are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
   lists the two lines that this admission accepts and STACK refuses (the trigonometric power, an operator word without an operand).
+  Second review: a call of a function of Maxima's string library in an expression (`x+ascii(65)=0`, `x=ascii(92)`) is refused with the same
+  reason (a text in an expression is a comment that is not on a line of its own); the mutation script counts its equivalent mutants apart
+  from the killed ones (48 mutants, 46 killed, 2 equivalent).
 
 - **PHP-9 (STACK PHP parity, batch 9): information items, no golden row changes.** The native import (`import_xml(..., native=True)`) reads a
   question with no input and no response tree (a STACK information item) instead of refusing it with "requires unique inputs" and

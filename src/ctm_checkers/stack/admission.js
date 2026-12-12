@@ -715,7 +715,16 @@
     // A text in quotes is a comment on a line of its own and nothing else: inside an expression it is no mathematics and the CAS cannot grade it.
     // STACK writes a number in scientific notation (1e10) as the call displaysci and forbids that call in this input.
     const EQUIV_STRING_MESSAGE = 'A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression.';
+    const EQUIV_STRING_CALL_MESSAGE = 'The function %s makes a text, and a text is a comment: it cannot be part of an expression.';
     const EQUIV_SCI_MESSAGE = 'Forbidden function: displaysci. (A number in scientific notation, such as 1e10, is not accepted here: write the number out.)';
+    // The functions of Maxima's string library that give a text (or a list of texts) back, and that STACK's security map lets a student call or that a
+    // map of another version might: `ascii(65)` is "A", and a text inside an expression is no mathematics (the CAS cannot grade it, and it would
+    // reach the typesetter as the characters of the text: `ascii(92)` is a backslash). The security map names no return types, so the list is of the
+    // functions of the library; the engine checks every evaluated line for a text as well (equiv-engine.js), so that a function that this list lacks
+    // is still refused before it is graded.
+    const EQUIV_STRING_FUNCTIONS = new Set(['ascii', 'charat', 'charlist', 'concat', 'printf', 'scopy', 'sconcat', 'sdowncase', 'sexplode', 'simplode', 'sinsert',
+      'sinvertcase', 'smake', 'split', 'sremove', 'sremovefirst', 'sreverse', 'ssort', 'ssubst', 'ssubstfirst', 'string', 'strim', 'striml', 'strimr',
+      'substring', 'supcase', 'tex', 'tex1', 'tokens']);
     const EQUIV_LET_AFTER_EQUALS = 'A line that starts with = continues the line before it; a "let" line stands on its own, as in let x=2.';
     const equivMessage = message => ({status: 'invalid', canonical: null, tree: null, feedback: message});
     // The faults that a tree of an expression line can hold whatever the input's other settings: a quoted text, a number in scientific notation.
@@ -725,6 +734,7 @@
         const node = stack.pop();
         if (!node || typeof node !== 'object') continue;
         if (node.kind === 'string') return EQUIV_STRING_MESSAGE;
+        if (node.kind === 'call' && EQUIV_STRING_FUNCTIONS.has(String(node.value).toLowerCase())) return EQUIV_STRING_CALL_MESSAGE.replace('%s', String(node.value));
         if (node.kind === 'number' && /[eE]/.test(String(node.value))) return EQUIV_SCI_MESSAGE;
         if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);
       }

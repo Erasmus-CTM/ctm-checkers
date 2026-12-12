@@ -252,3 +252,36 @@ def test_a_let_line_cannot_follow_a_leading_equals(mode):
     # a name that only begins with let is a name; a `let` of its own is as before
     assert lines('= let1+1', mode=mode)['status'] == 'admitted'
     assert lines('let x=1\n= x+1', mode=mode)['status'] == 'admitted'
+
+
+STRING_CALL = 'The function %s makes a text, and a text is a comment: it cannot be part of an expression.'
+# The functions of Maxima's string library that a student may call in STACK's security map (function 's'), and the others that give a text back.
+STUDENT_STRING_FUNCTIONS = ['ascii', 'charat', 'charlist', 'sinvertcase', 'smake', 'sinsert', 'substring', 'supcase']
+
+
+def test_the_string_functions_that_a_student_may_call_are_the_ones_the_admission_refuses():
+    # the list is of the functions of the library (the security map has no return types): every one of them that the map lets a student call is refused
+    # with its own message, whichever of the three lines the call is in, and the others are refused as functions that a student may not call
+    data = json.loads(resources.files('ctm_checkers.stack').joinpath('admission-data.json').read_text(encoding='utf-8'))
+    callable_names = set(data['CALLABLE'])
+    assert set(STUDENT_STRING_FUNCTIONS) <= callable_names, 'the map no longer lets a student call one of them: update the list of this test'
+    for name in STUDENT_STRING_FUNCTIONS:
+        for line in ['x+%s(65)=0', '%s(65)', 'x=%s(92)', '= %s(65)+x', 'let x=%s(65)', 'sin(%s(65))=0']:
+            got = lines(line.replace('%s', name))
+            assert got['status'] == 'invalid', (name, line)
+            assert got['lines'][0]['feedback'] == STRING_CALL % name, (name, line, got['lines'][0]['feedback'])
+            assert got['lines'][0]['tree'] is None and got['lines'][0]['canonical'] is None
+    for name in ['sconcat', 'sdowncase', 'simplode', 'ssubst', 'string', 'concat', 'tex1', 'printf']:
+        assert lines('x+%s(y)=0' % name)['status'] == 'invalid', name
+
+
+def test_the_calls_of_the_review_are_refused_in_every_mode_and_with_comments_off_or_on():
+    for mode in [0, 5]:
+        for comments in [False, True]:
+            for line in ['x+ascii(65)=0', 'ascii(65)', 'x=ascii(92)', 'ascii(123)=ascii(125)']:
+                got = lines('x^2-5*x+6=0\n' + line, mode=mode, comments=comments)
+                assert got['status'] == 'invalid' and got['lines'][1]['status'] == 'invalid', (line, mode, comments)
+                assert got['lines'][1]['feedback'] == STRING_CALL % 'ascii'
+    # names and calls that make no text are as before
+    for good in ['x+cint(y)=0', 'slength(y)', 'x=sposition(a,b)', 'f(x)=sin(x)']:
+        assert lines(good)['status'] == 'admitted', good

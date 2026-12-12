@@ -51,6 +51,13 @@ MUTANTS = {
     'let-after-equals-allowed': ("if (/^[ \\t]*let(?![A-Za-z0-9_])/i.test(line.slice(1))) return {kind: 'prefixEquals', ...equivMessage(EQUIV_LET_AFTER_EQUALS)};", ""),
     'let-after-equals-case-sensitive': ("/^[ \\t]*let(?![A-Za-z0-9_])/i.test(line.slice(1))", "/^[ \\t]*let(?![A-Za-z0-9_])/.test(line.slice(1))"),
     'let-after-equals-needs-no-space': ("/^[ \\t]*let(?![A-Za-z0-9_])/i", "/^ let(?![A-Za-z0-9_])/i"),
+    'string-call-allowed': ("if (node.kind === 'call' && EQUIV_STRING_FUNCTIONS.has(String(node.value).toLowerCase())) return EQUIV_STRING_CALL_MESSAGE.replace('%s', String(node.value));", ""),
+    'string-call-only-for-ascii': ("EQUIV_STRING_FUNCTIONS.has(String(node.value).toLowerCase())", "String(node.value).toLowerCase() === 'ascii'"),
+    'string-call-list-without-charlist': ("'charat', 'charlist', 'concat',", "'charat', 'concat',"),
+    'string-call-list-without-substring': ("'substring', 'supcase', 'tex',", "'supcase', 'tex',"),
+    'string-call-list-without-sinvertcase': ("'sinvertcase', 'smake',", "'smake',"),
+    'string-call-message-without-name': ("EQUIV_STRING_CALL_MESSAGE.replace('%s', String(node.value))", "EQUIV_STRING_CALL_MESSAGE"),
+    'string-call-not-in-tree-walk': ("if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);", "if (Array.isArray(node.children) && node.kind !== 'call') for (const child of node.children) stack.push(child);"),
     'comment-tree-expression': ("tree: {kind: 'string', value: line, children: []}", "tree: null"),
     # equivalent: a refused result carries no tree whatever the line says
     'refused-keeps-tree': ("const refused = result => ({status: result.status, canonical: null, tree: null, feedback: result.feedback});", "const refused = result => ({status: result.status, canonical: null, tree: result.tree, feedback: result.feedback});"),
@@ -81,8 +88,11 @@ def main():
             results[name] = 'killed' if run.returncode != 0 else 'SURVIVED'
             print(name, results[name], flush=True)
         (copy / FILE).write_text(original, encoding='utf-8')
+    killed = [name for name, value in results.items() if value == 'killed']
+    equivalent = [name for name, value in results.items() if value == 'SURVIVED' and name in EQUIVALENT]
     survivors = [name for name, value in results.items() if value != 'killed' and name not in EQUIVALENT]
-    print('%d mutants, %d killed, survivors: %s' % (len(MUTANTS), len(MUTANTS) - len(survivors), survivors))
+    print('%d mutants: %d killed, %d equivalent (they survive, and cannot change a verdict), %d survivors or not applicable: %s'
+          % (len(MUTANTS), len(killed), len(equivalent), len(survivors), survivors))
     return 1 if survivors else 0
 
 

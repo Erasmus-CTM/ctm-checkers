@@ -79,6 +79,12 @@ ctm-stack; the rows that differ on purpose are listed there as `skipped`, with w
   backslash, a brace, a dollar sign, a percent sign, `#`, `^`, `_`, `~` or an angle bracket in it would be TeX or markup for the host. STACK takes any text.
 - A text in double quotes is a line of its own, a comment, and nothing else: inside an expression (`x+"ab"=0`, `"a"+1`, `let x="a"`) it is refused with
   "A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression." STACK accepts such a line and cannot grade it.
+- A function of Maxima's string library, which gives a text back, is refused in an expression for the same reason (`x+ascii(65)=0`, `x=ascii(92)`,
+  `ascii(123)=ascii(125)`, a line that is only `ascii(65)`): "The function ascii makes a text, and a text is a comment: it cannot be part of an
+  expression." The security map of STACK marks no return types, so the list is of the functions of the library that a student may call there (`ascii`,
+  `charat`, `charlist`, `sinvertcase`, `smake`, `sinsert`, `substring`, `supcase`) and of those that it does not let a student call (`sconcat`, `string`, ...:
+  they are refused as functions). A function that is on neither list is still stopped before the grade: the engine of ctm-stack looks at every line that the
+  CAS has evaluated for a text. STACK accepts these lines and gives the typesetter whatever characters they make.
 - A number in scientific notation (`1e10`, `2.5E-3`, `x*1e3`) is refused with STACK's own words (`Forbidden function: displaysci`) and a hint to write
   the number out; STACK refuses it too (its filter `displaysci`), and this keeps the two the same on a form that is easy to meet.
 - `let` needs `name = value`; STACK reads `let` followed by any statement (and fails in its own code on a `let` line without an assignment). A `let`
@@ -91,7 +97,7 @@ ctm-stack; the rows that differ on purpose are listed there as `skipped`, with w
   `insertstars` the line is refused. `tests/native/test_php_parity_equiv.py` of ctm-stack lists these two accepted differences (trig power and the
   operator word) and fails on any other line that this admission accepts and STACK refuses.
 
-`tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (41 mutants, 39 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call).
+`tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (48 mutants, 46 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call; the summary line counts the two apart from the killed ones).
 
 Admission here means **text and syntax admitted**, before CAS evaluation.
 For example, `0^0` is admitted syntax and still fails Maxima/SymPy CAS
