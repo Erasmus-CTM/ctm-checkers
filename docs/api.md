@@ -243,6 +243,11 @@ python -m ctm_checkers.stack.cli prepare --file F --question NAME --id ID [--che
 python -m ctm_checkers.stack.cli test --file F [--question NAME] [--seed S ...] [--checker SOURCE_FILE]
 ```
 
+For the native import (`import_xml(..., native=True)`) a question with no input and no response tree is an information item: it is
+read as it is (its texts and variables), and its `inputs` and `prts` are empty lists. Only that empty case is read: a question that has inputs
+and no tree, a tree and no inputs, and a block checker with no input are refused with the same messages as before ("requires response trees or a
+block checker", "requires unique inputs"), by the native import too. Every other importer refuses an information item.
+
 `ctm-stack` owns the card shell in Lua. `prepare` returns its payload; `render`
 remains for the documentation-site transition. Block `checker:` source defines
 `check(response, symbols)` and uses the shared `core.custom.execute_checker`,
