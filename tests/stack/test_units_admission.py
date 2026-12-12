@@ -69,6 +69,29 @@ def test_the_admission_of_a_units_answer_is_what_stack_says(golden):
             assert (valid, normal(feedback)) == (row[2], row[3]), row
 
 
+def test_a_name_that_ends_in_digits_before_a_decimal_point_is_refused_in_every_mode_and_every_input():
+    # A rule of every input (the cases run with units here; the plain parser has the same code): the name x2 followed by the number .5 is no decimal number.
+    # The modes that do not insert stars (0 and 3) say what STACK says: the missing star, with the suggestion. The modes that insert stars (1, 2, 4 and 5)
+    # refuse it with the trailing text, where STACK accepts it: a verdict difference that the documents list.
+    texts = ['x2.5', 'a1.5b', 'f1.5(x)', 'x2.5*y']
+    suggestion = {'x2.5': 'x2*.5', 'a1.5b': 'a1*.5*b', 'f1.5(x)': 'f1*.5*(x)', 'x2.5*y': 'x2*.5*y'}
+    modes = (0, 1, 2, 3, 4, 5)
+    for outcome in run([[text, mode] for text in texts for mode in modes])[:1]:
+        for (valid, feedback), (text, mode) in zip(outcome, [(text, mode) for text in texts for mode in modes]):
+            assert not valid, (text, mode)
+            if mode in (0, 3):
+                assert normal(feedback).startswith('You seem to be missing * characters. Perhaps you meant to type ' + suggestion[text] + '.'), (text, mode, feedback)
+            else:
+                assert normal(feedback) == 'Unexpected trailing text', (text, mode, feedback)
+    # the rows of the golden file agree: the messages of the modes 0 and 3 are compared with STACK's own
+    assert any(row[1] == 0 and not row[2] and 'kPa2*.50*0' in row[3] for row in golden_rows())
+
+
+def golden_rows():
+    with gzip.open(DATA, 'rt', encoding='utf-8') as stream:
+        return json.load(stream)['rows']
+
+
 def test_the_rows_that_the_golden_file_skips_are_only_those_that_stack_accepts_or_that_both_refuse(golden):
     # [answer, mode, STACK valid, STACK messages, native message]: the native admission refuses every one of them and never accepts what STACK refuses
     assert len(golden['skipped']) > 50
@@ -151,10 +174,10 @@ def test_a_free_text_that_is_graded_by_hand_tells_the_author_how_to_have_it_grad
     assert 'manualgraded:false' in str(caught.value)
 
 
-def test_the_forbidden_and_allowed_words_and_the_names_of_the_question_with_a_unit_in_the_answer():
-    # What STACK's classes answer for a unit in the answer of a units input (compared with them by ctm-stack's test_php_parity_units.py): a word that the
-    # input forbids is refused even if it is a unit, a word that it allows is read, the names of the question do not hide a unit, and without the units
-    # (`nounits`: units false) a unit is a name like another.
+def test_forbidden_and_allowed_words_question_names_and_a_unit_in_the_answer():
+    # The verdicts of the admission for a unit in the answer of a units input (compared with the reference classes by ctm-stack's test_php_parity_units.py):
+    # a word that the input forbids is refused, a word that it allows is read, the names that the question defines are given and the unit is read, and with
+    # `units: false` (the option `nounits`) a unit is a name like another.
     assert shutil.which('node')
     package = resources.files('ctm_checkers.stack')
     program = r'''

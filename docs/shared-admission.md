@@ -48,9 +48,12 @@ under a synonym (`hz`, `days`, `mols`) gets STACK's message that names the unit 
 `tests/native/test_php_parity_units.py` and with a golden file of their results here (`tests/stack/test_units_admission.py`).
 One difference is recorded: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
 When the filter 410 splits the name `x10` (`insertstars` 2 and 5) the answer stays valid and the message of the filter 210 goes with it: the
-admitted result carries it as `notice` (its `feedback` stays empty) for a consumer that shows the messages of a valid answer. A name that is
-followed by a number that starts with the decimal point (`ms0.5`) is refused in every mode (STACK reads two factors there, which the filters that split
-the name would turn into one number). `tests/stack/data/php-units-admission.json.gz` lists the rows that it does not compare as `skipped`: the native
+admitted result carries it as `notice` (its `feedback` stays empty) for a consumer that shows the messages of a valid answer. A name that ends in digits and is
+followed by a number that starts with the decimal point (`ms0.5`, `x2.5`, `a1.5b`, `f1.5(x)`) is no decimal number, for every input and not only a units
+input. Known difference of verdicts: where the mode inserts stars (`insertstars` 1, 2, 4 and 5) STACK accepts the answer (`x2*.5`) and the shared parser
+refuses it with "Unexpected trailing text" (the filters that split the name would otherwise turn the last digit and the point into one number); where the
+mode does not insert stars (0 and 3) the answer is invalid in both, with STACK's message ("You seem to be missing * characters. Perhaps you meant to
+type x2*.5."). `tests/stack/data/php-units-admission.json.gz` lists the rows that it does not compare as `skipped`: the native
 admission refuses every one of them, and a row that STACK refuses and the native admission accepts is never skipped.
 
 Admission here means **text and syntax admitted**, before CAS evaluation.

@@ -357,9 +357,16 @@
       const bits = MODE_BITS[insertstars];
       const items = starItems(markSpaces(text) ?? text);
       if (items === null) return null;
-      // A name that ends in digits and is followed by a number that starts with the decimal point (ms0.5) is the grammar's own refusal (trailing text). The
-      // filters that split a name would make a decimal number of the last digit and the point (ms0.5 is m*s*0.5), where STACK has m*s*0*.5.
-      if (items.some((item, i) => i > 0 && item.k === 'number' && item.v[0] === '.' && item.star === null && item.pre === '' && items[i - 1].k === 'name' && !items[i - 1].call && /[0-9]$/.test(items[i - 1].v))) return null;
+      // A name that ends in digits and is followed by a number that starts with the decimal point (ms0.5, x2.5) is no decimal number: STACK reads the name and
+      // the number .5 (x2*.5). The modes that do not insert stars refuse it with the message of the missing star, as STACK does; the modes that insert them
+      // would have to read x2*.5, which the grammar has no number for, and the answer is refused with the grammar's trailing text (STACK accepts it there: a
+      // verdict difference for every input; the filters that split a name would otherwise have made a number of the last digit and the point, ms0.5 is m*s*0.5).
+      for (let i = 1; i < items.length; i++) {
+        const item = items[i];
+        if (!(item.k === 'number' && item.v[0] === '.' && item.star === null && item.pre === '' && items[i - 1].k === 'name' && !items[i - 1].call && /[0-9]$/.test(items[i - 1].v))) continue;
+        if (bits & 1) return null;
+        item.star = 'insert';
+      }
       // The limits are those of the answer as written; the starred text has up to twice the tokens.
       if (!text.trim() || text.length > limits.MAX_CHARS) invalid('Empty or oversized expression');
       if (items.length > limits.MAX_TOKENS) invalid('Too many tokens');

@@ -49,10 +49,12 @@ diff (docs/goldens.md).
   Known difference, recorded in the tests: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
   Review fixes: (1) the message of the filter 210 now reaches a valid answer: when the filter 410 splits the name `x10` (`insertstars` 2 and 5)
   the answer stays valid, and `admitExpression` carries the message as `notice` on the admitted result (its `feedback` stays empty), as STACK shows it with
-  the interpretation of the valid answer; the golden rows hold it and the tests compare the messages of valid rows too. (2) A name that is followed
-  by a number that starts with the decimal point (`x.5`, `ms0.5`, `ab2.5`) is refused in every mode, with the grammar's trailing-text message: in the
-  modes that split the name (2 and 5) the answer was accepted and the last digit and the point were made one number (`m*s*0.5` where STACK has
-  `m*s*0*.5`), a case that STACK refuses when the answer has another space. (3) The golden file lists the rows that it skips (`skipped`: STACK accepts
+  the interpretation of the valid answer; the golden rows hold it and the tests compare the messages of valid rows too. (2) A name that ends in digits and is followed
+  by a number that starts with the decimal point (`ms0.5`, `ab2.5`, `x2.5`, `a1.5b`, `f1.5(x)`) is no decimal number, for every input and not only a units input:
+  in the modes that split the name (2 and 5) the answer was accepted and the last digit and the point were made one number (`m*s*0.5` where STACK has
+  `m*s*0*.5`). Listed difference of verdicts: where the mode inserts stars (`insertstars` 1, 2, 4 and 5) STACK accepts `x2.5` (`x2*.5`) and the shared
+  parser refuses it with "Unexpected trailing text"; where the mode does not insert stars (0 and 3) both refuse, and the message is STACK's ("You seem to be
+  missing * characters. Perhaps you meant to type x2*.5."; it was the trailing text there too). The golden file moved 24 rows from `skipped` to the compared rows. (3) The golden file lists the rows that it skips (`skipped`: STACK accepts
   and the grammar refuses, or both refuse and the text differs, with what each side said) and its tests check that the native admission refuses every one:
   a row that STACK refuses and the native admission accepts is never skipped. The file is produced by `python tests/native/test_php_parity_units.py FILE`
   of ctm-stack (the units' tests: `tests/stack/test_units_admission.py`).
