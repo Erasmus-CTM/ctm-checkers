@@ -7,8 +7,8 @@ the Python ports listed in section 1, is AGPL-3.0-or-later.
 This file lists what ctm-checkers took from other projects: the upstream
 project, the exact upstream file, the upstream copyright line, the upstream
 licence statement as the upstream file or project states it, and the pinned
-upstream commit. The same list for the whole CTM Assessment package is in each
-component's NOTICE.
+upstream commit. The other components keep their own NOTICE; the list for the whole CTM
+Assessment package is in the NOTICE of Erasmus-CTM/ctm-assessment.
 
 Pins. STACK is https://github.com/maths/moodle-qtype_stack. Unless a line says
 otherwise, the pin is the commit 33383047af39c204bf4442802a058f8b918b2b1b
@@ -52,10 +52,10 @@ src/ctm_checkers/parsons/proof.py
   Sangwin, University of Edinburgh").
   Licence of the upstream files: see above (Maxima header, "version two").
   Pin: 33383047af39c204bf4442802a058f8b918b2b1b.
-  What: proof trees (proof_flatten, proof_keys_sub, proof_alternatives,
-  proof_assessment, proof_assessment_display, proof_assessment_dag and the
-  operators proof, proof_c, proof_opt, proof_iff, proof_cases, proof_goal,
-  proof_ind). The ordering of Maxima's sets is reproduced by maxima_less; no
+  What: proof trees and their assessment (for example proof_flatten, proof_keys_sub,
+  proof_alternatives, proof_assessment, proof_assessment_dag and the operators proof,
+  proof_c, proof_opt, proof_iff, proof_cases, proof_goal, proof_ind; the full list
+  is in CHANGELOG.md, 0.13.0). The ordering of Maxima's sets is reproduced by maxima_less; no
   Maxima source file is included.
 
 src/ctm_checkers/parsons/match.py
