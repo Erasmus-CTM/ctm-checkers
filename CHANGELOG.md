@@ -10,6 +10,14 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Equivalence reasoning input (`equiv`), no golden row changes:** `admitEquiv` in the shared admission (`admission.js`): the lines of the
+  response of STACK's equiv input, each admitted as an algebraic answer of the input, with `= expression`, `let name = value`, `+-` (the
+  operator `#pm#`, on these lines only) and, with `comments`, a text in double quotes limited to plain characters; limits of 32768 characters, 200
+  lines and 200 characters per comment; docs/shared-admission.md lists the differences from STACK. The importer reads the input type `equiv` for
+  the native engine (`EQUIV_TYPES`; options `hideanswer`, `allowempty`, `nounits`, `hideequiv`, `hidedomain`, `firstline`, `comments`, `assume_pos`,
+  `assume_real`, `calculus`, `checkvars`, `align`, `monospace`; `consolidatesubscripts` and `manualgraded:true` stop the build). Tests:
+  `tests/stack/test_equiv_admission.py` with `tests/stack/data/php-equiv-admission.json.gz` (the verdicts of STACK's PHP class) and
+  `tools/mutate_equiv_admission.py` (the mutation check).
 - **Drag-and-drop input (Parsons, grouping, matching), no golden row changes:** `ctm_checkers.parsons` (standard library only, in the
   base wheel, so math-exercise pages carry it without the STACK engine): the strict reader of the learner's JSON
   (`read_answer`, the vectors of ctm-libs' `tests/parsons-vectors.json`), Python ports of STACK's `parsons_answer`, `match_answer`,

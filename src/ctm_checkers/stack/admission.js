@@ -67,7 +67,7 @@
     // `units`: the input is a units input (stack_cas_security with units): the units are constants that a student may read (is_allowed_to_read),
     // that the filter 410 does not split (get_protected_identifiers), and the security check looks for the synonyms and the wrong case of a unit.
     // `xMultiplication`: the filter 210_x_used_as_multiplication, which the numerical and the units inputs apply (inputbase::validate_contents_filters).
-    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false;
+    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false, plusMinusMode = false;
     const RELATIONS = new Set(['<', '>', '<=', '>=', '#']);
     // The text of the string literals that were set aside before the stars and spaces were read ("s0", "s1", ...), put back into a text or a node.
     const unmaskText = value => extendedMode && literals.length ? value.replace(/"s([0-9]+)"/g, (found, index) => literals[Number(index)] ?? found) : value;
@@ -144,7 +144,7 @@
         pos = pattern.lastIndex;
         if (match[2] !== undefined) { space = true; continue; }
         const value = match[3] ?? match[4] ?? match[5] ?? match[6];
-        if (value === '+-') return null;
+        if (value === '+-' && !plusMinusMode) return null;
         items.push({k: match[3] !== undefined ? 'number' : match[4] !== undefined ? 'name' : match[6] !== undefined ? 'string' : 'op', v: value,
           pre: match[1], star: space ? 'space' : null, call: false});
         space = false;
@@ -525,7 +525,7 @@
           invalid('Unexpected character ' + quoted(character) + ' (U+' + character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + ') at position ' + position);
         }
         const kind = tokenKind(match), value = match[1] ?? match[2] ?? match[3] ?? match[4];
-        if (value === '+-') unsupported('Plus/minus input requires explicit alternatives');
+        if (value === '+-' && !plusMinusMode) unsupported('Plus/minus input requires explicit alternatives');
         if (kind === 'number' && value.length > limits.MAX_DIGITS) invalid('Number too long');
         out.push([kind, value, pattern.lastIndex - value.length, pattern.lastIndex]);
         pos = pattern.lastIndex;
@@ -536,7 +536,7 @@
     }
     const node = (kind, value = '', children = []) => ({kind, value, children});
     const binding = new Map(Object.entries({xor: 0, xnor: 0, implies: 1, or: 2, nounor: 2, and: 4, nounand: 4,
-      '=': 6, '+': 10, '-': 10, '*': 20, '/': 20, '^': 30, '**': 30}));
+      '=': 6, '+': 10, '-': 10, '+-': 10, '*': 20, '/': 20, '^': 30, '**': 30}));
     // `factor`: the starred text of an answer that was within the limits has up to twice the tokens.
     function parse(text, insertstars, report = null, factor = 1) {
       const tokens = tokenize(text, factor);
@@ -566,7 +566,7 @@
             // (the extended grammar marks a call that STACK lets a student make and that the native engine does not refuse)
             if (approved) lhs.policy = true;
           } else lhs = node('name', value);
-        } else if (value === '+' || value === '-') lhs = node('unary', value, [expression(25, depth + 1)]);
+        } else if (value === '+' || value === '-' || (plusMinusMode && value === '+-')) lhs = node('unary', value, [expression(25, depth + 1)]);
         else if (value === '(') { lhs = expression(0, depth + 1); take(')'); if (extendedMode) grouped.add(lhs); }
         else if (value === '[' || value === '{') {
           const closing = value === '[' ? ']' : '}', items = [];
@@ -635,7 +635,7 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false} = options;
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false, plusMinus = false} = options;
       for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
       // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
@@ -644,7 +644,7 @@
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
-      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true;
+      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true; plusMinusMode = plusMinus === true;
       callPolicy = extendedMode ? name => !isUnsafeWord(name) && isCallable(name, keys, forbiddenSet, allowedSet) : null;
       try {
         normalized = studentText(raw);
@@ -694,10 +694,76 @@
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
       } finally {
-        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false;
+        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false; plusMinusMode = false;
       }
     }
-    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, isUnsafeWord});
+    // ---- The lines of an equivalence reasoning input (stack_equiv_input).
+    // The response is cut into lines at the line feed (response_to_contents), every line is trimmed of PHP's white space, and a line with nothing
+    // in it is no line. Each line is read as an algebraic answer of the input, with the settings of the input's own reading
+    // (caslines_to_answer: `+-` is the operator #pm#, no semicolon, no keys), and the grammar of a line (the parser rule Equivline) adds three
+    // things: `= expression` (the unary equals, stackeq), `let v = value` (stacklet) and, with the option `comments`, a text in double quotes.
+    const EQUIV_MAX_LINES = 200, EQUIV_MAX_CHARS = 32768, EQUIV_COMMENT_MAX = 200;
+    const EQUIV_TRIM = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g;
+    // stack_string('equivnocomments'), stack_string('studentinputtoolong').
+    const EQUIV_NO_COMMENTS = 'You are not permitted to use comments in this input type.  Please just work line by line.';
+    const EQUIV_TOO_LONG = 'Your input is longer than permitted by STACK.';
+    // What a comment may hold: its text is typeset inside a TeX text box by the host, where a backslash, a brace, a dollar sign, a percent sign and the like
+    // are TeX; a comment therefore holds letters, digits, spaces and the punctuation of ordinary prose only (a difference from STACK, which sets it in the
+    // box as the learner typed it).
+    const EQUIV_COMMENT_CHARS = /^[\p{L}\p{N} .,;:!?'()\[\]+\-=*\/@]*$/u;
+    const EQUIV_COMMENT_MESSAGE = 'A comment may hold letters, digits, spaces and the characters . , ; : ! ? \' ( ) [ ] + - = * / @ only.';
+    const equivMessage = message => ({status: 'invalid', canonical: null, tree: null, feedback: message});
+    function equivLine(line, options) {
+      const base = {insertstars: options.insertstars, questionVariables: options.questionVariables, authorNames: options.authorNames,
+        forbiddenWords: options.forbiddenWords, allowedWords: options.allowedWords, extended: true, plusMinus: true};
+      const one = text => admitExpression(text, base);
+      const refused = result => ({status: result.status, canonical: null, tree: null, feedback: result.feedback});
+      // A comment: the whole line is one string, read here without the expression parser (the text is never an expression).
+      if (line[0] === '"') {
+        if (!/^"[^"]*"$/.test(line) || line.length < 2) {
+          const result = one(line);
+          if (result.status !== 'admitted') return {kind: 'expression', ...refused(result)};
+          return result.tree.kind === 'string' ? {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)} : {kind: 'expression', ...result};
+        }
+        if (!options.comments) return {kind: 'comment', ...equivMessage(EQUIV_NO_COMMENTS)};
+        const text = line.slice(1, -1);
+        if (text.length > EQUIV_COMMENT_MAX || !EQUIV_COMMENT_CHARS.test(text)) return {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)};
+        return {kind: 'comment', status: 'admitted', canonical: line, tree: {kind: 'string', value: line, children: []}, feedback: ''};
+      }
+      // `let v = value`: the word, then white space (the preparser protects `let ` from the insertion of stars).
+      const let_ = /^let[ \t]+(.*)$/s.exec(line);
+      if (let_) {
+        const result = one(let_[1]);
+        if (result.status !== 'admitted') return {kind: 'let', ...refused(result)};
+        const tree = result.tree;
+        if (tree.kind !== 'equation' || tree.children[0].kind !== 'name') return {kind: 'let', ...equivMessage('A "let" line gives a value to a variable, as in let x=2.')};
+        return {kind: 'let', status: 'admitted', canonical: result.canonical, tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
+      }
+      // `= expression`: the unary equals of a line that continues the line before it.
+      if (line[0] === '=') {
+        const result = one(line.slice(1));
+        if (result.status !== 'admitted') return {kind: 'prefixEquals', ...refused(result)};
+        return {kind: 'prefixEquals', status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
+      }
+      const result = one(line);
+      return {kind: 'expression', ...(result.status === 'admitted' ? {status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})} : refused(result))};
+    }
+    function admitEquiv(raw, options = {}) {
+      if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected the text of an equivalence reasoning answer and admission options');
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords = [], comments = false} = options;
+      for (const names of [questionVariables, authorNames, forbiddenWords, allowedWords]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
+      if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
+      if (typeof comments !== 'boolean') throw new TypeError('Expected comments to be true or false');
+      const answer = {schema: 1, stackCommit: data.stackCommit};
+      if (raw.length > EQUIV_MAX_CHARS || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw)) return {...answer, status: 'invalid', lines: [], feedback: EQUIV_TOO_LONG};
+      const texts = raw.split('\n').map(line => line.replace(EQUIV_TRIM, '')).filter(line => line !== '');
+      if (!texts.length) return {...answer, status: 'blank', lines: [], feedback: ''};
+      if (texts.length > EQUIV_MAX_LINES) return {...answer, status: 'invalid', lines: [], feedback: EQUIV_TOO_LONG};
+      const lines = texts.map((text, index) => ({index: index + 1, raw: text, ...equivLine(text, {insertstars, questionVariables, authorNames, forbiddenWords, allowedWords, comments})}));
+      const bad = lines.filter(line => line.status !== 'admitted');
+      return {...answer, status: bad.length ? 'invalid' : 'admitted', lines, feedback: [...new Set(bad.map(line => line.feedback))].join(' ')};
+    }
+    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, admitEquiv, isUnsafeWord});
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = createAdmission;
   else root.CTMCreateStackAdmission = createAdmission;
