@@ -539,7 +539,9 @@ def _question(element, native=False):
     options = _question_options(name, element, native)
     inputs = [_input(name, x, native) for x in element.findall("input")]
     prts = [_prt(name, x, native) for x in element.findall("prt")]
-    _check(name, "inputs", bool(inputs) and len({x["name"] for x in inputs}) == len(inputs), "requires unique inputs")
+    # An information item (no input and no response tree) is a question of STACK; only the native engine reads one. A tree with no input
+    # (it would grade an empty answer) and an input with no tree are not that, and are refused as before.
+    _check(name, "inputs", (bool(inputs) or (native and not prts)) and len({x["name"] for x in inputs}) == len(inputs), "requires unique inputs")
     _check(name, "prts", len({x["name"] for x in prts}) == len(prts), "requires unique response trees")
     for prt in prts:
         for node in prt["nodes"]:
@@ -624,7 +626,11 @@ def import_xml(source: str | Path, *, checker: str | None = None, checker_value=
             _check(question['name'], 'checker', not any(p['name'] == 'checker' for p in question['prts']),
                    'The checker response-tree name is reserved when a block checker is present')
             question.update(checker=checker, checker_value=checker_value)
-        _check(question['name'], 'prts', bool(question['prts']) or bool(checker), 'requires response trees or a block checker:')
+        # a block checker grades the inputs: it needs one
+        if checker is not None:
+            _check(question['name'], 'inputs', bool(question['inputs']), 'requires unique inputs')
+        _check(question['name'], 'prts', bool(question['prts']) or bool(checker) or (native and not question['inputs']),
+               'requires response trees or a block checker:')
         if tests is not None:
             question['authored_tests'] = tests
         result.append(question)

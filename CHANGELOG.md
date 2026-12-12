@@ -20,6 +20,14 @@ diff (docs/goldens.md).
   `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
   are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
   lists the two lines that this admission accepts and STACK refuses (the trigonometric power, an operator word without an operand).
+
+- **PHP-9 (STACK PHP parity, batch 9): information items, no golden row changes.** The native import (`import_xml(..., native=True)`) reads a
+  question with no input and no response tree (a STACK information item) instead of refusing it with "requires unique inputs" and
+  "requires response trees". Only that empty case is read: a tree with no input, an input with no tree and a block checker with no input are still
+  refused with the same messages, by the native import too. The other importers refuse an information item as before
+  (`tests/stack/test_importer.py::InformationItemTests`, 5 tests: one fails on the importer of batch 8 (the information item is read); the
+  others pin the refusals that stay, and two of them fail on a version of this change that read a tree without input). `admission.js` is unchanged.
+
 - **Drag-and-drop input (Parsons, grouping, matching), no golden row changes:** `ctm_checkers.parsons` (standard library only, in the
   base wheel, so math-exercise pages carry it without the STACK engine): the strict reader of the learner's JSON
   (`read_answer`, the vectors of ctm-libs' `tests/parsons-vectors.json`), Python ports of STACK's `parsons_answer`, `match_answer`,
