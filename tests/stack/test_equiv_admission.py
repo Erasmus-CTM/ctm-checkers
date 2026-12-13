@@ -85,10 +85,9 @@ def test_the_lines_that_differ_on_purpose_are_refused_with_the_recorded_message(
         line = got['lines'][0]
         # [line, mode, comments, STACK valid, STACK messages, native admitted, native message]
         assert (line['status'] == 'admitted') == row[5] and normal(line['feedback'] or '') == row[6], row
-        # the native admission admits a line that STACK refuses only for the one filter that the engine does not port (the power of a trigonometric
-        # function, 025_no_trig_power: the shared admission of every input has the same gap), and, with insertstars, for an operator word left without
-        # its right-hand side (`x and` is read as x*and)
-        assert row[3] or not row[5] or 'power of a trig function' in row[4] or re.search(r'received "(and|or|nand|nor|xor|xnor|implies)"', row[4]), row
+        # the native admission admits a line that STACK refuses only with insertstars, for an operator word left without its right-hand side
+        # (`x and` is read as x*and); the power of a trigonometric function is refused here as it is by STACK
+        assert row[3] or not row[5] or re.search(r'received "(and|or|nand|nor|xor|xnor|implies)"', row[4]), row
 
 
 def test_a_blank_response_and_blank_lines():
