@@ -39,11 +39,15 @@ REFUSED = {
 }
 # Texts that are not a power of a trigonometric function: the message must not be given.
 NOT_REFUSED = ['2(x)', '2(x)+3', 'sin^y*(x)', 'sin^y+(x)', 'sin^y+1', 'sin^y', 'a^sin^2(x)', 'a^b^sin^2(x)', '(a+sin)^2(x)', 'sin^2(x)^2', 'sin^2(x)/2', 'sin^2(x)*y', 'sin(x)^2', 'sin(x)^-1', 'sin^2(x)/y', 'sin^(2)(x)', 'sin^2 (x)', 'sin^2*(x)', 'sin^2*x', 'x^2(y)', 'x^2*sin(x)',
-               'sin(x^2)', 'sin x^2', 'arcsin^2(x)', 'asin(x)^2', '(sin)^2(x)']
-# Only the extended grammar (the native engine) reads these.
+               'sin(x^2)', 'sin x^2', 'sin[1]^2(x)', 'sin [1]^2(x)', 'sin[x]^2(x)', 'arcsin^2(x)', 'asin(x)^2', '(sin)^2(x)']
+# The extended grammar (the native engine) reads all of these; the Python reader reads every one of them but the factorial, so they go through both
+# (the Python reader answers a learner of a `cas: sympy` card).
 EXTENDED_NOT_REFUSED = ['sin**2(x)', 'sin**y(x)', 'not sin^2(x)', 'not sin^y(x)', 'sin^y(x)(z)', 'sin^y(x)[1]', 'sin^y(x)^2', 'sin^y(x)!', 'sin^y(x)**2', 'sin^y(x) and z']
+JS_ONLY = ['sin^y(x)!']
 # Admitted by the modes that split a name into letters: the quotient or the power that follows the group binds it, so it is not a bare group
-ADMITTED = {('sin^2(x)/y', 2), ('sin^2(x)/y', 5), ('sin^2(x)/y', 7), ('sin^2(x)^2', 2), ('sin^2(x)^2', 5), ('sin^2(x)^2', 7)}
+ADMITTED = {('sin^2(x)/y', 2), ('sin^2(x)/y', 5), ('sin^2(x)/y', 7), ('sin^2(x)^2', 2), ('sin^2(x)^2', 5), ('sin^2(x)^2', 7),
+            # an index of the name is not a bare name: the power that follows it is a power of the indexed value
+            *[(text, mode) for text in ('sin[1]^2(x)', 'sin [1]^2(x)', 'sin[x]^2(x)') for mode in (2, 5, 7)]}
 
 JS = r"""
 const fs = require('node:fs'), vm = require('node:vm');
@@ -101,7 +105,7 @@ def test_the_message_comes_after_the_missing_stars_and_before_other_messages(res
 @pytest.mark.parametrize('text', NOT_REFUSED + EXTENDED_NOT_REFUSED)
 @pytest.mark.parametrize('mode', MODES)
 def test_other_texts_do_not_get_the_message(results, text, mode):
-    for language in ('js',) if text in EXTENDED_NOT_REFUSED else ('js', 'py'):
+    for language in ('js',) if text in JS_ONLY else ('js', 'py'):
         status, feedback = results[(text, mode)][language]
         assert 'power of a trig function' not in feedback, (language, text, mode, feedback)
         if (text, mode) in ADMITTED:

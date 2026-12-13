@@ -22,8 +22,11 @@ diff (docs/goldens.md).
   `**` or `not` (`a^ -2b`) and a space at the start of the text (` 2b`) are not spaces between two terms, and whitespace between a number and a
   list (`3 [1]`, `b/3 [1]`) is a fixed space (it was admitted as `3[1]` in the modes that accept no spaces). The statement of
   "Limits that the engine's grammar keeps" in the batch-2 entry below ("a power of a trigonometric function is not refused by the admission
-  itself") no longer holds. Tests: `tests/stack/test_trig_power.py` (463 cases in Python and JavaScript; 157 of them fail on the admission
-  of this version's parent).
+  itself") no longer holds. Tests: `tests/stack/test_trig_power.py` (487 cases in Python and JavaScript; 157 of the first 463 fail on the admission
+  of this version's parent). The Python reader answers the learners of `cas: sympy` cards, so the texts that only the extended grammar reads
+  (`sin**2(x)`, `not sin^2(x)`, `sin^y(x)^2`, `sin^y(x) and z`, ...) now go through it as well (all but the factorial, which its grammar has no
+  token for), and an index after the name (`sin[1]^2(x)`) is a case of both readers. ctm-stack compares the Python reader with PHP over the
+  sweep of answers in every mode (`tests/native/test_php_parity_inputs.py`).
 
 - **Audit 2026-12-12 (F08): wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
   question variables, feedback variables and answers now say only what the native code does (`engine.py`, `student_input.py`,
