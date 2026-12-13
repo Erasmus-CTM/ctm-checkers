@@ -130,6 +130,18 @@ def test_a_line_reads_let_a_leading_equals_and_plus_minus():
     assert run([['x', 5, False]])[0]['status'] == 'admitted'
 
 
+def test_the_whitespace_after_a_leading_equals_is_kept_and_the_whitespace_before_a_line_is_not():
+    # STACK trims the answer, so the whitespace at the start of a line is no whitespace that a star has seen; the space that follows the `=` of a line is
+    # (STACK refuses `= 10h` and `= 3x` where it admits `10h` and `3x`, with insertstars 1 and 2: "Illegal spaces found")
+    for mode in (1, 2):
+        for text in ('= 10h', '= 3x', '=  2y'):
+            got = lines(text, mode=mode)
+            assert got['status'] == 'invalid' and 'Illegal spaces found' in got['feedback'], (text, mode, got['feedback'])
+        for text in ('10h', '  3x', '=10h', '=3x', 'x=10h', 'x=3x'):
+            assert lines(text, mode=mode)['status'] == 'admitted', (text, mode)
+    assert lines('= 10h', mode=5)['status'] == 'admitted'
+
+
 def test_the_plus_minus_operator_is_only_read_by_the_equivalence_admission():
     package = resources.files('ctm_checkers.stack')
     program = r'''

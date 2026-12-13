@@ -67,7 +67,7 @@
     // `units`: the input is a units input (stack_cas_security with units): the units are constants that a student may read (is_allowed_to_read),
     // that the filter 410 does not split (get_protected_identifiers), and the security check looks for the synonyms and the wrong case of a unit.
     // `xMultiplication`: the filter 210_x_used_as_multiplication, which the numerical and the units inputs apply (inputbase::validate_contents_filters).
-    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false, plusMinusMode = false;
+    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false, plusMinusMode = false, keepLeading = false;
     const RELATIONS = new Set(['<', '>', '<=', '>=', '#']);
     // The text of the string literals that were set aside before the stars and spaces were read ("s0", "s1", ...), put back into a text or a node.
     const unmaskText = value => extendedMode && literals.length ? value.replace(/"s([0-9]+)"/g, (found, index) => literals[Number(index)] ?? found) : value;
@@ -150,8 +150,9 @@
         space = false;
       }
       items.forEach((item, i) => { item.call = item.k === 'name' && items[i + 1]?.v === '(' && items[i + 1].star !== 'space'; });
-      // STACK's preparser trims the answer: the whitespace before the first item is no whitespace that a star has seen.
-      if (items.length) items[0].pre = '';
+      // STACK's preparser trims the answer: the whitespace before the first item is no whitespace that a star has seen. (Not the whitespace that
+      // follows the `=` of an equivalence line that starts with it: the answer was trimmed before that sign.)
+      if (items.length && !keepLeading) items[0].pre = '';
       return items;
     }
     const part = (value, star) => ({k: /^[0-9]+$/.test(value) ? 'number' : 'name', v: value, pre: '', star, call: false});
@@ -719,7 +720,7 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false, plusMinus = false} = options;
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false, plusMinus = false, afterEquals = false} = options;
       for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
       // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
@@ -728,7 +729,7 @@
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
-      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true; plusMinusMode = plusMinus === true;
+      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true; plusMinusMode = plusMinus === true; keepLeading = afterEquals === true;
       callPolicy = extendedMode ? name => !isUnsafeWord(name) && isCallable(name, keys, forbiddenSet, allowedSet) : null;
       try {
         normalized = studentText(raw);
@@ -778,7 +779,7 @@
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
       } finally {
-        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false; plusMinusMode = false;
+        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false; plusMinusMode = false; keepLeading = false;
       }
     }
     // ---- The lines of an equivalence reasoning input (stack_equiv_input).
@@ -857,7 +858,7 @@
       // `= expression`: the unary equals of a line that continues the line before it.
       if (line[0] === '=') {
         if (/^[ \t]*let(?![A-Za-z0-9_])/i.test(line.slice(1))) return {kind: 'prefixEquals', ...equivMessage(EQUIV_LET_AFTER_EQUALS)};
-        const result = one(line.slice(1));
+        const result = admitExpression(line.slice(1), {...base, afterEquals: true});
         if (result.status !== 'admitted') return {kind: 'prefixEquals', ...refused(result)};
         const fault = equivTreeFault(result.tree);
         if (fault) return {kind: 'prefixEquals', ...equivMessage(fault)};

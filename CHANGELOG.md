@@ -19,7 +19,7 @@ diff (docs/goldens.md).
   the messages about missing stars and spaces and comes before the message about a space after a trigonometric function. Texts in which the
   group is followed by an operator that takes it as an operand (`sin^2(x)/y`, `sin^2(x)^2`, `sin^2(x)*y`) are not flagged, as before. Three
   differences in the star filters that the comparison with the PHP validation found are fixed with it: a space before a sign that follows `^`,
-  `**` or `not` (`a^ -2b`) and a space at the start of the text (` 2b`) are not spaces between two terms, and whitespace between a number and a
+  `**` or `not` (`a^ -2b`) and a space at the start of the text (` 2b`; not the space that follows the `=` of an equivalence reasoning line, `= 10h`, which stays a space that a star has seen, as STACK reads it: `tests/stack/test_equiv_admission.py`) are not spaces between two terms, and whitespace between a number and a
   list (`3 [1]`, `b/3 [1]`) is a fixed space (it was admitted as `3[1]` in the modes that accept no spaces). The statement of
   "Limits that the engine's grammar keeps" in the batch-2 entry below ("a power of a trigonometric function is not refused by the admission
   itself") no longer holds. Tests: `tests/stack/test_trig_power.py` (495 cases in Python and JavaScript; 157 of the first 463 fail on the admission
