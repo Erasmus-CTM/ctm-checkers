@@ -1,9 +1,9 @@
 """S-01 (ctm-checkers 0.3.0): a student may not use the names of question
-variables or feedback variables. STACK: "If the teacher defines 'ta' to be
-the answer, the student could type in 'ta'! We forbid this."
-(question.php:430-441, cassecurity.class.php:373-376), with the validation
-error "Forbidden variable or constant: …" and no preview. Question tests
-still resolve those names on the author's side (_qtest_answer).
+variables or feedback variables. If the question variable `ta` holds the model
+answer, a student who could type `ta` would be graded against it, so the answer
+is refused with the validation error "Forbidden variable or constant: …" and
+no preview. Question tests still resolve those names on the author's side
+(_qtest_answer).
 
 tools/stack_native/check_validation.py compares the golden rows of such
 answers with native STACK's own validation (native-stack.yml)."""
@@ -45,7 +45,7 @@ LEAKS = [
 ]
 
 
-STACK_PARTS = {"ta_perimeter": "perimeter", "ta_area": "area"}
+PARTS_NAMED = {"ta_perimeter": "perimeter", "ta_area": "area"}
 
 
 @pytest.mark.parametrize("name, checkers, answers", LEAKS, ids=[case[0] for case in LEAKS])
@@ -59,9 +59,9 @@ def test_the_leak_cases_are_invalid_without_a_preview(name, checkers, answers):
     assert graded["prts"] == {}
     for key, text in answers.items():
         if text in variant["env"]:
-            # STACK checks ta_perimeter part by part and forbids perimeter, a
+            # The engine checks ta_perimeter part by part and names perimeter, a
             # name of three letters or more (S-13, 0.6.0; before: ta_perimeter).
-            named = STACK_PARTS.get(text, text)
+            named = PARTS_NAMED.get(text, text)
             assert checked["inputs"][key] == {"valid": False, "latex": "", "feedback": message(named)}
             assert graded["inputs"][key] == checked["inputs"][key]
 
@@ -166,8 +166,7 @@ def test_a_teacher_answer_with_other_names_builds():
     assert grade(q, {"ans1": "t^2+1"}, variant=variant)["score"] == 1.0
 
 
-def test_the_message_is_stacks():
-    # lang/en/qtype_stack.php: $string['stackCas_forbiddenVariable'] = 'Forbidden variable or constant: {$a->forbid}.';
+def test_the_message_for_a_name_that_a_student_may_not_use():
     assert engine.FORBIDDEN_VARIABLE.format(name="ta") == "Forbidden variable or constant: ta."
 
 
@@ -209,7 +208,7 @@ def test_golden_answer_rows():
             checked = row["output"]["validate"]["inputs"]
             for name, found in used.items():
                 if found:
-                    # Each name, or with S-13 (0.6.0) the part STACK forbids (ta_perimeter: perimeter).
+                    # Each name, or with S-13 (0.6.0) the part that the message names (ta_perimeter: perimeter).
                     feedback = checked[name]["feedback"]
                     assert not checked[name]["valid"] and checked[name]["latex"] == "", row["id"]
                     assert all(any(message(part) in feedback for part in [n] + n.split("_")) for n in found), row["id"]

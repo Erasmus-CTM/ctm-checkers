@@ -91,10 +91,10 @@ ctm-stack; the rows that differ on purpose are listed there as `skipped`, with w
   line after a leading `=` (`= let x=1`) is refused, as STACK refuses it.
 - An assignment (`a:3`), the question mark (`x=?`), an unbalanced double quote and any control character are refused. STACK reads the first as the
   value of the line, the second as a placeholder for the answer box, and the unbalanced quote as a product of letters and a string.
-- The trigonometric power (`cos^2 x`) is accepted here and refused by STACK (the one filter that the engine does not port, as for every input).
+- The trigonometric power (`cos^2 x`) is refused, as for every input (the first function of the power names the message, F04).
 - With `insertstars` 5, an operator word without its right-hand side (`x and`, `x or`, `x^2 and`) is read as a name between stars (`x*and`); STACK
   refuses it ("Expected ... received "and""). The same holds for every input of the shared admission and was left as it is on main. Without
-  `insertstars` the line is refused. `tests/native/test_php_parity_equiv.py` of ctm-stack lists these two accepted differences (trig power and the
+  `insertstars` the line is refused. `tests/native/test_php_parity_equiv.py` of ctm-stack lists this accepted difference (the
   operator word) and fails on any other line that this admission accepts and STACK refuses.
 
 `tools/mutate_equiv_admission.py` is the mutation check of `admitEquiv`: it changes one rule at a time in a scratch copy and runs the test file (48 mutants, 46 killed; the other two change no behaviour: a refused result carries no tree whatever the line says, and the flag of `+-` is set again on entry of every call; the summary line counts the two apart from the killed ones).

@@ -319,7 +319,7 @@ the first row that differs). Rows that differ in all (of 5,969), by table:
 | S-01: feedback variables not forbidden | 9 | supplement |
 | S-01: only an answer that is a name alone is checked, not the names inside it | 19 | questions-library 4, supplement 15 |
 | S-01: only the first forbidden name in the message | 4 | supplement |
-| S-01: another message than STACK's | 395 | probe-questions 13, questions-project 127, questions-library 144, questions-helm 64, questions-course 16, supplement 31 |
+| S-01: another message for such a name | 395 | probe-questions 13, questions-project 127, questions-library 144, questions-helm 64, questions-course 16, supplement 31 |
 | S-01: only the first response tree's feedback variables (the review of S-01) | 3 | supplement |
 | the assignments split at semicolons only, not at newlines (the review of S-01) | 180 | questions-helm 177, supplement 3 |
 | S-01: the build does not check the teacher's answers for names a student may not type (the review of S-01) | 3 | supplement |

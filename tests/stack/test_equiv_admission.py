@@ -85,10 +85,9 @@ def test_the_lines_that_differ_on_purpose_are_refused_with_the_recorded_message(
         line = got['lines'][0]
         # [line, mode, comments, STACK valid, STACK messages, native admitted, native message]
         assert (line['status'] == 'admitted') == row[5] and normal(line['feedback'] or '') == row[6], row
-        # the native admission admits a line that STACK refuses only for the one filter that the engine does not port (the power of a trigonometric
-        # function, 025_no_trig_power: the shared admission of every input has the same gap), and, with insertstars, for an operator word left without
-        # its right-hand side (`x and` is read as x*and)
-        assert row[3] or not row[5] or 'power of a trig function' in row[4] or re.search(r'received "(and|or|nand|nor|xor|xnor|implies)"', row[4]), row
+        # the native admission admits a line that STACK refuses only with insertstars, for an operator word left without its right-hand side
+        # (`x and` is read as x*and); the power of a trigonometric function is refused here as it is by STACK
+        assert row[3] or not row[5] or re.search(r'received "(and|or|nand|nor|xor|xnor|implies)"', row[4]), row
 
 
 def test_a_blank_response_and_blank_lines():
@@ -129,6 +128,18 @@ def test_a_line_reads_let_a_leading_equals_and_plus_minus():
         assert lines(bad)['status'] == 'invalid', bad
     # a `+-` is no operator outside an equivalence reasoning line (the plain admission has its own rules)
     assert run([['x', 5, False]])[0]['status'] == 'admitted'
+
+
+def test_the_whitespace_after_a_leading_equals_is_kept_and_the_whitespace_before_a_line_is_not():
+    # STACK trims the answer, so the whitespace at the start of a line is no whitespace that a star has seen; the space that follows the `=` of a line is
+    # (STACK refuses `= 10h` and `= 3x` where it admits `10h` and `3x`, with insertstars 1 and 2: "Illegal spaces found")
+    for mode in (1, 2):
+        for text in ('= 10h', '= 3x', '=  2y'):
+            got = lines(text, mode=mode)
+            assert got['status'] == 'invalid' and 'Illegal spaces found' in got['feedback'], (text, mode, got['feedback'])
+        for text in ('10h', '  3x', '=10h', '=3x', 'x=10h', 'x=3x'):
+            assert lines(text, mode=mode)['status'] == 'admitted', (text, mode)
+    assert lines('= 10h', mode=5)['status'] == 'admitted'
 
 
 def test_the_plus_minus_operator_is_only_read_by_the_equivalence_admission():
