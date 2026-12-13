@@ -36,6 +36,8 @@ REFUSED = {
     '3 sin^2(x)': ['sin'],
     'sinh^2(x)': ['sinh'],
     'tan^2(x)+sin^y(x)': ['tan', 'sin'],
+    # a power inside the exponent of another: the names come in the order of the text (the outer power is written first)
+    'sin^(cos^y(x))^2(z)': ['sin', 'cos'],
 }
 # Texts that are not a power of a trigonometric function: the message must not be given.
 NOT_REFUSED = ['2(x)', '2(x)+3', 'sin^y*(x)', 'sin^y+(x)', 'sin^y+1', 'sin^y', 'a^sin^2(x)', 'a^b^sin^2(x)', '(a+sin)^2(x)', 'sin^2(x)^2', 'sin^2(x)/2', 'sin^2(x)*y', 'sin(x)^2', 'sin(x)^-1', 'sin^2(x)/y', 'sin^(2)(x)', 'sin^2 (x)', 'sin^2*(x)', 'sin^2*x', 'x^2(y)', 'x^2*sin(x)',
