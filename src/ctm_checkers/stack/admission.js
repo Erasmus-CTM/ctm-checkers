@@ -69,7 +69,7 @@
     // `units`: the input is a units input (stack_cas_security with units): the units are constants that a student may read (is_allowed_to_read),
     // that the filter 410 does not split (get_protected_identifiers), and the security check looks for the synonyms and the wrong case of a unit.
     // `xMultiplication`: the filter 210_x_used_as_multiplication, which the numerical and the units inputs apply (inputbase::validate_contents_filters).
-    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false;
+    let extendedMode = false, callPolicy = null, literals = [], unitsMode = false, xMode = false, plusMinusMode = false, keepLeading = false;
     const RELATIONS = new Set(['<', '>', '<=', '>=', '#']);
     // The text of the string literals that were set aside before the stars and spaces were read ("s0", "s1", ...), put back into a text or a node.
     const unmaskText = value => extendedMode && literals.length ? value.replace(/"s([0-9]+)"/g, (found, index) => literals[Number(index)] ?? found) : value;
@@ -146,12 +146,15 @@
         pos = pattern.lastIndex;
         if (match[2] !== undefined) { space = true; continue; }
         const value = match[3] ?? match[4] ?? match[5] ?? match[6];
-        if (value === '+-') return null;
+        if (value === '+-' && !plusMinusMode) return null;
         items.push({k: match[3] !== undefined ? 'number' : match[4] !== undefined ? 'name' : match[6] !== undefined ? 'string' : 'op', v: value,
           pre: match[1], star: space ? 'space' : null, call: false});
         space = false;
       }
       items.forEach((item, i) => { item.call = item.k === 'name' && items[i + 1]?.v === '(' && items[i + 1].star !== 'space'; });
+      // STACK's preparser trims the answer: the whitespace before the first item is no whitespace that a star has seen. (Not the whitespace that
+      // follows the `=` of an equivalence line that starts with it: the answer was trimmed before that sign.)
+      if (items.length && !keepLeading) items[0].pre = '';
       return items;
     }
     const part = (value, star) => ({k: /^[0-9]+$/.test(value) ? 'number' : 'name', v: value, pre: '', star, call: false});
@@ -167,6 +170,8 @@
         const item = items[k];
         if (['(', '[', '{', 'not', 'nounnot'].includes(item.v)) return true;
         if (item.v !== '+' && item.v !== '-') return false;
+        // The whitespace before the sign of an exponent (a^ -2b) and before a sign that follows `not` is not seen by the star: STACK's parser has reduced it.
+        if (k > 0 && (items[k - 1].v === '^' || items[k - 1].v === '**' || items[k - 1].v === 'not' || items[k - 1].v === 'nounnot')) return false;
         return k === 0 || (items[k - 1].k === 'op' && !closing.includes(items[k - 1].v)) || (logic.has(items[k - 1].v) && items[k - 1].k !== 'number');
       };
       if (closing.includes(items[index].v) || items[index].star !== null) return false;
@@ -244,6 +249,77 @@
         items.xFound = true;
       });
     }
+    // The filter 025_no_trig_power (stack/cas/parsingrules): the power of a trigonometric function written without brackets. It runs before the
+    // filters that insert stars, on the tree of the lexer's and the parser's own stars, and refuses three shapes (the invalid node is skipped by
+    // the security check). The first is a star that the lexer inserted before a bracket (sin^2(x), sin^-2(x), 2sin^2(x)) whose right operand is
+    // that bracket alone (not (x)*y, (x)/y, (x)^2, (x)(y), (x)[1], (x)!, nor a logic word after it) and whose left operand is a power whose base is a
+    // trigonometric function by itself (a^b^sin^2(x) has the base a; not sin^2(x), which is the power of a prefix operator). The second is a
+    // power whose base is a trigonometric function and whose exponent is a call (sin^y(x), but not sin^y(x)^2). The third (a name of a
+    // trigonometric function that has a superscript character) cannot occur: the characters are refused before.
+    const TRIG_POWER = name => 'You cannot take a power of a trig function by writing ' + name + '^. The square of the value of \\(\\' + name
+      + '(x)\\) is typed in as ' + name + '(x)^2.  The inverse of \\(\\' + name + '(x)\\) is written a' + name + '(x) and not \\(\\' + name + '^{-1}(x)\\) .';
+    function trigPowers(items) {
+      const isPower = item => item !== undefined && item.k === 'op' && (item.v === '^' || item.v === '**');
+      const closer = open => {
+        for (let j = open, depth = 0; j < items.length; j++) {
+          if (OPEN.includes(items[j].v) && items[j].k === 'op') depth++;
+          else if (CLOSE.includes(items[j].v) && items[j].k === 'op' && --depth === 0) return j;
+        }
+        return -1;
+      };
+      // The first item of the operand that ends at items[end] (a name, a number, a bracket with the name of its call or the operand it indexes,
+      // and the factorials that follow), or -1.
+      const operandStart = end => {
+        let j = end;
+        for (;;) {
+          while (j >= 0 && items[j].k === 'op' && (items[j].v === '!' || items[j].v === '!!')) j--;
+          if (j < 0) return -1;
+          if (!(items[j].k === 'op' && CLOSE.includes(items[j].v))) return j;
+          let open = j;
+          for (let depth = 0; open >= 0; open--) {
+            if (items[open].k === 'op' && CLOSE.includes(items[open].v)) depth++;
+            else if (items[open].k === 'op' && OPEN.includes(items[open].v) && --depth === 0) break;
+          }
+          if (open < 0) return -1;
+          const before = items[open - 1];
+          if (open > 0 && items[open].v === '(' && before.k === 'name' && before.call) return open - 1;
+          if (open > 0 && items[open].v === '[' && (before.k === 'name' || before.k === 'number' || (before.k === 'op' && CLOSE.includes(before.v)))) { j = open - 1; continue; }
+          return open;
+        }
+      };
+      const found = [];
+      items.forEach((item, i) => {
+        // 1. sin^2(x): the star that the lexer inserted between a number and a bracket.
+        if (item.k === 'op' && item.v === '(' && item.star === 'insert' && i > 0 && items[i - 1].k === 'number') {
+          const end = closer(i), next = items[end + 1];
+          if (end < 0 || !(next === undefined || (next.k === 'op' && next.star === null && ['+', '-', '=', '<', '>', '<=', '>=', '#', ',', ')', ']', '}'].includes(next.v)))) return;
+          // The left operand: a power chain (a^b^c^2 is a^(b^(c^2))) with the sign of an exponent (a^-b) on the way.
+          let p = i - 1, powers = 0, base = null;
+          for (;;) {
+            while (p > 1 && items[p - 1].k === 'op' && (items[p - 1].v === '-' || items[p - 1].v === '+') && isPower(items[p - 2])) p--;
+            if (p > 1 && isPower(items[p - 1])) {
+              const start = operandStart(p - 2);
+              if (start < 0) return;
+              powers++; base = {start, end: p - 2, operator: items[p - 1].v}; p = start;
+            } else break;
+          }
+          if (!powers || base.start !== base.end || base.operator !== '^') return;
+          const name = items[base.start];
+          if (name.k !== 'name' || name.call || !trigFunctions.has(name.v) || (base.start > 0 && ['not', 'nounnot'].includes(items[base.start - 1].v))) return;
+          found.push({name: name.v, from: base.start, to: end});
+        }
+        // 2. sin^y(x): a power whose exponent is a call.
+        if (item.k === 'op' && item.v === '^' && i > 0 && items[i - 1].k === 'name' && !items[i - 1].call && trigFunctions.has(items[i - 1].v)
+          && items[i + 1]?.k === 'name' && items[i + 1].call && !(i > 1 && ['not', 'nounnot'].includes(items[i - 2].v))) {
+          const end = closer(i + 2), next = items[end + 1];
+          // What follows the call decides whether it is the whole exponent: a power, a factorial, an index or a second call (without a space) goes on with it, and so does a
+          // logic word (STACK's tree nests the logic operators under the power).
+          if (end < 0 || (next !== undefined && ((next.k === 'op' && ((next.v === '(' && next.star !== 'space') || (next.star === null && ['^', '**', '!', '!!', '['].includes(next.v)))) || (next.k === 'name' && logic.has(next.v))))) return;
+          found.push({name: items[i - 1].v, from: i - 1, to: end});
+        }
+      });
+      return found.sort((a, b) => a.from - b.from);
+    }
     function fixItems(items, bits, noSplit = new Set()) {
       // The filters 402, 403 and 406 skip what a trigonometric function and a space have made invalid: the product
       // that starts with the function (sin x^2 is sin*(x^2): up to the end of the product).
@@ -264,7 +340,12 @@
           && (b.k === 'name' || b.v === '(' || b.v === '{' || (a.k === 'number' && b.v === '[') || ([')', ']', '}'].includes(a.v) && b.k === 'number'))) {
           b.star = seenSpace(items, i - 1) ? 'space' : 'insert';
         }
+        // A number, whitespace and a list: the whitespace is a fixed space (3 [1]), as it is before a name.
+        if (b.star === null && b.pre !== '' && a.k === 'number' && b.v === '[') { b.star = 'space'; b.pre = ''; }
       }
+      // 025: before the filters that split names; what it refuses is skipped by the security check and by the filters 402, 403 and 406.
+      items.powers = trigPowers(items);
+      for (const power of items.powers) for (let j = power.from; j <= power.to; j++) items[j].skip = items[j].frozen = true;
       if (xMode) markUsedAsMultiplication(items);
       // 402: a prefix before the name of a known function (xsin(x)).
       for (let i = 0; i < items.length; i++) {
@@ -276,7 +357,7 @@
           if (!protectedFunctions.has(suffix)) continue;
           const group = {};
           items.splice(i, 1, {...item, v: item.v.slice(0, item.v.length - n), call: false, group},
-            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true, x210: item.x210});
+            {k: 'name', v: suffix, pre: '', star: 'insert', call: true, group, made: true, x210: item.x210, skip: item.skip});
           for (let j = i + 2, depth = 0; j < items.length; j++) {
             items[j].group = items[j].group ?? group;
             depth += items[j].v === '(' ? 1 : items[j].v === ')' ? -1 : 0;
@@ -300,7 +381,7 @@
         splits.push(item.v.slice(last));
         if (splits.length > 1) {
           const group = item.group ?? {};
-          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true, x210: item.x210} : {...item, v: value, group}));
+          items.splice(i, 1, ...splits.map((value, n) => n ? {...part(value, 'insert'), group, made: true, x210: item.x210, skip: item.skip} : {...item, v: value, group}));
           i += splits.length - 1;
         }
       }
@@ -338,7 +419,7 @@
           const group = item.group ?? {};
           // The node that the filter 410 makes of the name x10 is a new one: the mark of the filter 210 was on the name.
           const kept = item.x210id ? undefined : item.x210;
-          items.splice(i, 1, {...item, v: split[0], group, x210: kept, x210id: false}, {...part(split[1], 'insert'), group, made: true, x210: kept});
+          items.splice(i, 1, {...item, v: split[0], group, x210: kept, x210id: false}, {...part(split[1], 'insert'), group, made: true, x210: kept, skip: item.skip});
         }
       }
       return items;
@@ -386,10 +467,12 @@
       const flags = {spaces: insertstars === 0 || (bits & 2) !== 0, stars: insertstars === 0 || (bits & 1) !== 0, set: new Set()};
       const starred = written(items, '*', flags);
       // Mode 3 does not allow the stars of the filters either; STACK's security check does not look inside their products.
-      const groups = new Map(), xRanges = [];
+      const groups = new Map(), xRanges = [], powerRanges = [];
       let token = -1;
       items.forEach((item, at) => {
         token += item.star ? 2 : 1;
+        // The tokens of the products that the filter 025 refused.
+        if (item.skip) powerRanges.push([token, token + 1]);
         // The tokens of the products that the filter 210 marked (the tokens of the star before the first item of a run belong to it).
         if (item.x210) {
           if (at > 0 && items[at - 1].x210) xRanges[xRanges.length - 1][1] = token + 1;
@@ -403,10 +486,12 @@
       });
       // The error of the filter 210 follows the errors of the stars and the spaces (the parser's own); it is no reason for an invalid answer when the
       // filter 410 has split the name that it marked and nothing else is wrong.
-      const own = [...errors, ...trig.map(TRIG_SPACE)];
+      // One message for each name; the filter 025 comes before the filter 030 (a trigonometric function and a space).
+      const powers = [...new Set(items.powers.map(power => power.name))].map(TRIG_POWER);
+      const own = [...errors, ...powers, ...trig.map(TRIG_SPACE)];
       return {errors: [...own, ...(items.xFound ? [X_MULTIPLICATION] : [])], onlyX: items.xFound === true && !own.length && !xRanges.length,
         trig, text: starred, invalid: flags.set,
-        ranges: [...(insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []), ...xRanges]};
+        ranges: [...(insertstars === 3 ? [...groups.values()].map(([from, to]) => [from, to + 1]) : []), ...xRanges, ...powerRanges]};
     }
     // Same lexical order and ASCII rules as the existing bounded Python grammar.
     const lex = () => extendedMode
@@ -527,7 +612,7 @@
           invalid('Unexpected character ' + quoted(character) + ' (U+' + character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + ') at position ' + position);
         }
         const kind = tokenKind(match), value = match[1] ?? match[2] ?? match[3] ?? match[4];
-        if (value === '+-') unsupported('Plus/minus input requires explicit alternatives');
+        if (value === '+-' && !plusMinusMode) unsupported('Plus/minus input requires explicit alternatives');
         if (kind === 'number' && value.length > limits.MAX_DIGITS) invalid('Number too long');
         out.push([kind, value, pattern.lastIndex - value.length, pattern.lastIndex]);
         pos = pattern.lastIndex;
@@ -538,7 +623,7 @@
     }
     const node = (kind, value = '', children = []) => ({kind, value, children});
     const binding = new Map(Object.entries({xor: 0, xnor: 0, implies: 1, or: 2, nounor: 2, and: 4, nounand: 4,
-      '=': 6, '+': 10, '-': 10, '*': 20, '/': 20, '^': 30, '**': 30}));
+      '=': 6, '+': 10, '-': 10, '+-': 10, '*': 20, '/': 20, '^': 30, '**': 30}));
     // `factor`: the starred text of an answer that was within the limits has up to twice the tokens.
     function parse(text, insertstars, report = null, factor = 1) {
       const tokens = tokenize(text, factor);
@@ -568,7 +653,7 @@
             // (the extended grammar marks a call that STACK lets a student make and that the native engine does not refuse)
             if (approved) lhs.policy = true;
           } else lhs = node('name', value);
-        } else if (value === '+' || value === '-') lhs = node('unary', value, [expression(25, depth + 1)]);
+        } else if (value === '+' || value === '-' || (plusMinusMode && value === '+-')) lhs = node('unary', value, [expression(25, depth + 1)]);
         else if (value === '(') { lhs = expression(0, depth + 1); take(')'); if (extendedMode) grouped.add(lhs); }
         else if (value === '[' || value === '{') {
           const closing = value === '[' ? ']' : '}', items = [];
@@ -637,7 +722,7 @@
     }
     function admitExpression(raw, options = {}) {
       if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected expression text and admission options');
-      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false} = options;
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords: allowedInput = [], extended = false, units = false, xMultiplication = false, plusMinus = false, afterEquals = false} = options;
       for (const names of [questionVariables, authorNames, forbiddenWords, allowedInput]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
       if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
       // A word that unlocks a name the engine never runs is ignored, whatever an author allows.
@@ -646,7 +731,7 @@
       // The filter that splits a prefix from a function's name leaves an allowed word whole (402).
       const noSplit = new Set(allowedWords.filter(word => !forbiddenSet.has(word) && !keys.has(word)));
       let normalized = null;
-      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true;
+      extendedMode = extended === true; literals = []; unitsMode = units === true; xMode = xMultiplication === true; plusMinusMode = plusMinus === true; keepLeading = afterEquals === true;
       callPolicy = extendedMode ? name => !isUnsafeWord(name) && isCallable(name, keys, forbiddenSet, allowedSet) : null;
       try {
         normalized = studentText(raw);
@@ -696,10 +781,112 @@
         if (!(error instanceof AdmissionError)) throw error;
         return {schema: 1, stackCommit: data.stackCommit, status: error.status, normalized, canonical: null, tree: null, feedback: error.message};
       } finally {
-        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false;
+        extendedMode = false; callPolicy = null; literals = []; unitsMode = false; xMode = false; plusMinusMode = false; keepLeading = false;
       }
     }
-    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, isUnsafeWord});
+    // ---- The lines of an equivalence reasoning input (stack_equiv_input).
+    // The response is cut into lines at the line feed (response_to_contents), every line is trimmed of PHP's white space, and a line with nothing
+    // in it is no line. Each line is read as an algebraic answer of the input, with the settings of the input's own reading
+    // (caslines_to_answer: `+-` is the operator #pm#, no semicolon, no keys), and the grammar of a line (the parser rule Equivline) adds three
+    // things: `= expression` (the unary equals, stackeq), `let v = value` (stacklet) and, with the option `comments`, a text in double quotes.
+    const EQUIV_MAX_LINES = 200, EQUIV_MAX_CHARS = 32768, EQUIV_COMMENT_MAX = 200;
+    const EQUIV_TRIM = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g;
+    // stack_string('equivnocomments'), stack_string('studentinputtoolong').
+    const EQUIV_NO_COMMENTS = 'You are not permitted to use comments in this input type.  Please just work line by line.';
+    const EQUIV_TOO_LONG = 'Your input is longer than permitted by STACK.';
+    // What a comment may hold: its text is typeset inside a TeX text box by the host, where a backslash, a brace, a dollar sign, a percent sign and the like
+    // are TeX; a comment therefore holds letters, digits, spaces and the punctuation of ordinary prose only (a difference from STACK, which sets it in the
+    // box as the learner typed it).
+    const EQUIV_COMMENT_CHARS = /^[\p{L}\p{N} .,;:!?'()\[\]+\-=*\/@]*$/u;
+    const EQUIV_COMMENT_MESSAGE = 'A comment may hold letters, digits, spaces and the characters . , ; : ! ? \' ( ) [ ] + - = * / @ only.';
+    // A text in quotes is a comment on a line of its own and nothing else: inside an expression it is no mathematics and the CAS cannot grade it.
+    // STACK writes a number in scientific notation (1e10) as the call displaysci and forbids that call in this input.
+    const EQUIV_STRING_MESSAGE = 'A text in quotes is a comment, and a comment is a line of its own: it cannot be part of an expression.';
+    const EQUIV_STRING_CALL_MESSAGE = 'The function %s makes a text, and a text is a comment: it cannot be part of an expression.';
+    const EQUIV_SCI_MESSAGE = 'Forbidden function: displaysci. (A number in scientific notation, such as 1e10, is not accepted here: write the number out.)';
+    // The functions of Maxima's string library that give a text (or a list of texts) back, and that STACK's security map lets a student call or that a
+    // map of another version might: `ascii(65)` is "A", and a text inside an expression is no mathematics (the CAS cannot grade it, and it would
+    // reach the typesetter as the characters of the text: `ascii(92)` is a backslash). The security map names no return types, so the list is of the
+    // functions of the library; the engine checks every evaluated line for a text as well (equiv-engine.js), so that a function that this list lacks
+    // is still refused before it is graded.
+    const EQUIV_STRING_FUNCTIONS = new Set(['ascii', 'charat', 'charlist', 'concat', 'printf', 'scopy', 'sconcat', 'sdowncase', 'sexplode', 'simplode', 'sinsert',
+      'sinvertcase', 'smake', 'split', 'sremove', 'sremovefirst', 'sreverse', 'ssort', 'ssubst', 'ssubstfirst', 'string', 'strim', 'striml', 'strimr',
+      'substring', 'supcase', 'tex', 'tex1', 'tokens']);
+    const EQUIV_LET_AFTER_EQUALS = 'A line that starts with = continues the line before it; a "let" line stands on its own, as in let x=2.';
+    const equivMessage = message => ({status: 'invalid', canonical: null, tree: null, feedback: message});
+    // The faults that a tree of an expression line can hold whatever the input's other settings: a quoted text, a number in scientific notation.
+    function equivTreeFault(tree) {
+      const stack = [tree];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== 'object') continue;
+        if (node.kind === 'string') return EQUIV_STRING_MESSAGE;
+        if (node.kind === 'call' && EQUIV_STRING_FUNCTIONS.has(String(node.value).toLowerCase())) return EQUIV_STRING_CALL_MESSAGE.replace('%s', String(node.value));
+        if (node.kind === 'number' && /[eE]/.test(String(node.value))) return EQUIV_SCI_MESSAGE;
+        if (Array.isArray(node.children)) for (const child of node.children) stack.push(child);
+      }
+      return null;
+    }
+    function equivLine(line, options) {
+      const base = {insertstars: options.insertstars, questionVariables: options.questionVariables, authorNames: options.authorNames,
+        forbiddenWords: options.forbiddenWords, allowedWords: options.allowedWords, extended: true, plusMinus: true};
+      const one = text => admitExpression(text, base);
+      const refused = result => ({status: result.status, canonical: null, tree: null, feedback: result.feedback});
+      // A comment: the whole line is one string, read here without the expression parser (the text is never an expression).
+      if (line[0] === '"') {
+        if (!/^"[^"]*"$/.test(line) || line.length < 2) {
+          const result = one(line);
+          if (result.status !== 'admitted') return {kind: 'expression', ...refused(result)};
+          if (result.tree.kind === 'string') return {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)};
+          const fault = equivTreeFault(result.tree);
+          return {kind: 'expression', ...(fault ? equivMessage(fault) : result)};
+        }
+        if (!options.comments) return {kind: 'comment', ...equivMessage(EQUIV_NO_COMMENTS)};
+        const text = line.slice(1, -1);
+        if (text.length > EQUIV_COMMENT_MAX || !EQUIV_COMMENT_CHARS.test(text)) return {kind: 'comment', ...equivMessage(EQUIV_COMMENT_MESSAGE)};
+        return {kind: 'comment', status: 'admitted', canonical: line, tree: {kind: 'string', value: line, children: []}, feedback: ''};
+      }
+      // `let v = value`: the word, then white space (the preparser protects `let ` from the insertion of stars).
+      const let_ = /^let[ \t]+(.*)$/s.exec(line);
+      if (let_) {
+        const result = one(let_[1]);
+        if (result.status !== 'admitted') return {kind: 'let', ...refused(result)};
+        const tree = result.tree;
+        if (tree.kind !== 'equation' || tree.children[0].kind !== 'name') return {kind: 'let', ...equivMessage('A "let" line gives a value to a variable, as in let x=2.')};
+        const fault = equivTreeFault(tree);
+        if (fault) return {kind: 'let', ...equivMessage(fault)};
+        return {kind: 'let', status: 'admitted', canonical: result.canonical, tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
+      }
+      // `= expression`: the unary equals of a line that continues the line before it.
+      if (line[0] === '=') {
+        if (/^[ \t]*let(?![A-Za-z0-9_])/i.test(line.slice(1))) return {kind: 'prefixEquals', ...equivMessage(EQUIV_LET_AFTER_EQUALS)};
+        const result = admitExpression(line.slice(1), {...base, afterEquals: true});
+        if (result.status !== 'admitted') return {kind: 'prefixEquals', ...refused(result)};
+        const fault = equivTreeFault(result.tree);
+        if (fault) return {kind: 'prefixEquals', ...equivMessage(fault)};
+        return {kind: 'prefixEquals', status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})};
+      }
+      const result = one(line);
+      const fault = result.status === 'admitted' ? equivTreeFault(result.tree) : null;
+      if (fault) return {kind: 'expression', ...equivMessage(fault)};
+      return {kind: 'expression', ...(result.status === 'admitted' ? {status: 'admitted', canonical: result.canonical, tree: result.tree, feedback: '', ...(result.notice ? {notice: result.notice} : {})} : refused(result))};
+    }
+    function admitEquiv(raw, options = {}) {
+      if (typeof raw !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Expected the text of an equivalence reasoning answer and admission options');
+      const {insertstars = 0, questionVariables = [], authorNames = [], forbiddenWords = [], allowedWords = [], comments = false} = options;
+      for (const names of [questionVariables, authorNames, forbiddenWords, allowedWords]) if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw new TypeError('Expected arrays of author variable names');
+      if (!Number.isInteger(insertstars) || insertstars < 0 || insertstars > 7) throw new TypeError('Expected insertstars 0 to 7');
+      if (typeof comments !== 'boolean') throw new TypeError('Expected comments to be true or false');
+      const answer = {schema: 1, stackCommit: data.stackCommit};
+      if (raw.length > EQUIV_MAX_CHARS || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw)) return {...answer, status: 'invalid', lines: [], feedback: EQUIV_TOO_LONG};
+      const texts = raw.split('\n').map(line => line.replace(EQUIV_TRIM, '')).filter(line => line !== '');
+      if (!texts.length) return {...answer, status: 'blank', lines: [], feedback: ''};
+      if (texts.length > EQUIV_MAX_LINES) return {...answer, status: 'invalid', lines: [], feedback: EQUIV_TOO_LONG};
+      const lines = texts.map((text, index) => ({index: index + 1, raw: text, ...equivLine(text, {insertstars, questionVariables, authorNames, forbiddenWords, allowedWords, comments})}));
+      const bad = lines.filter(line => line.status !== 'admitted');
+      return {...answer, status: bad.length ? 'invalid' : 'admitted', lines, feedback: [...new Set(bad.map(line => line.feedback))].join(' ')};
+    }
+    return Object.freeze({schema: 1, stackCommit: data.stackCommit, admitExpression, admitEquiv, isUnsafeWord});
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = createAdmission;
   else root.CTMCreateStackAdmission = createAdmission;

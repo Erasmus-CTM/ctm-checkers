@@ -9,9 +9,10 @@ tools/stack_native/stack_input_data.py of ctm-checkers (first generated on 21 Oc
 
 Copyright of STACK: the University of Edinburgh (Chris Sangwin and others), Aalto
 University and the other contributors named in STACK's doc/en/About/Credits.md.
-STACK states its licence as the GNU General Public License, version 3 or (at your
-option) any later version; the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/
-licenses/GPL-3.0-STACK.txt, and in the repository, tests/stack/native_compliance/COPYING.txt.
+STACK's Readme says: "The STACK source code is Licensed under the GNU General Public,
+License Version 3." (the JSON files carry no header of their own); the text is in the
+STACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the
+repository, tests/stack/native_compliance/COPYING.txt.
 
 This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE
 lists the STACK files it comes from)."""

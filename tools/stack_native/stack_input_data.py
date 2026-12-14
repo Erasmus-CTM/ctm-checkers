@@ -116,9 +116,10 @@ def generate(source):
         '',
         'Copyright of STACK: the University of Edinburgh (Chris Sangwin and others), Aalto',
         'University and the other contributors named in STACK\'s doc/en/About/Credits.md.',
-        'STACK states its licence as the GNU General Public License, version 3 or (at your',
-        'option) any later version; the text is in the STACK wheel, ctm_checkers_stack-*.dist-info/',
-        'licenses/GPL-3.0-STACK.txt, and in the repository, tests/stack/native_compliance/COPYING.txt.',
+        'STACK\'s Readme says: "The STACK source code is Licensed under the GNU General Public,',
+        'License Version 3." (the JSON files carry no header of their own); the text is in the',
+        'STACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the',
+        'repository, tests/stack/native_compliance/COPYING.txt.',
         '',
         'This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE',
         'lists the STACK files it comes from)."""',
@@ -165,7 +166,9 @@ def generate(source):
     prefixes, units, plain, synonyms = units_data(source)
     units_text = '\n'.join([header.replace("STACK's data for its filters that insert stars (S-13).", "STACK's data for scientific units (S-13).", 1)
         .replace('stack/cas/security-map.json, stack/maximaparser/unicode/symbols-stack.json and\nletters-stack.json, changed into Python literals (sorted, one entry a line)',
-                 'stack/cas/casstring.units.class.php (the prefixes, the units, the units without\na prefix and the synonyms), changed into Python literals (one entry a line)'),
+                 'stack/cas/casstring.units.class.php (the prefixes, the units, the units without\na prefix and the synonyms), changed into Python literals (one entry a line)')
+        .replace('STACK\'s Readme says: "The STACK source code is Licensed under the GNU General Public,\nLicense Version 3." (the JSON files carry no header of their own); the text is in the\nSTACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the\nrepository, tests/stack/native_compliance/COPYING.txt.',
+                 'The header of that PHP file says: GNU General Public License, either version 3 or (at\nyour option) any later version; the text is in the STACK wheel,\nctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the repository,\ntests/stack/native_compliance/COPYING.txt.'),
         f'STACK_COMMIT = {commit!r}', '',
         '# The prefixes (supportedprefix), the units that take a prefix (supportedunits) and the units that do not (nonprefixunits), by their code,',
         '# in the order of the PHP arrays; stack_cas_casstring_units::get_permitted_units is every prefix and unit together, then the others.',
