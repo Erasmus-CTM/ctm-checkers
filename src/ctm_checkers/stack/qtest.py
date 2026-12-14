@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """How STACK compares the result of a question test with its expected result.
 
 A port of stack_question_test_result (stack/questiontestresult.php, commit
@@ -9,9 +10,9 @@ with the same cases.
 
 Copyright of STACK: the University of Edinburgh (Chris Sangwin and others),
 Aalto University and the other contributors named in STACK's
-doc/en/About/Credits.md. Licence: GPL-3.0-or-later. ctm-checkers is
-AGPL-3.0-or-later; it combines with this GPL-3.0-or-later data under section 13
-of both licences.
+doc/en/About/Credits.md. STACK states its licence as GPL version 3 or (at your
+option) any later version. This module is part of ctm-checkers and is licensed
+AGPL-3.0-or-later (LICENSE; NOTICE lists the STACK files it comes from).
 """
 
 from __future__ import annotations

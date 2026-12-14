@@ -66,18 +66,18 @@ version (AGPL-3.0-or-later); see [LICENSE](LICENSE). The STACK engine and its
 tools came from stack-sympy (AGPL-3.0), relicensed AGPL-3.0-or-later by the
 CTM team, its authors (October 2026).
 
-**STACK's data in the STACK wheel.** `src/ctm_checkers/stack/stack_data.py` is
-data of STACK (the identifiers by their security, the case spellings, the
-Unicode replacements; generated from STACK's files by
+**STACK's data in the STACK wheel.** `src/ctm_checkers/stack/stack_data.py` and
+its siblings are data of STACK (the identifiers by their security, the case
+spellings, the Unicode replacements; generated from STACK's files by
 `tools/stack_native/stack_input_data.py`), copyright the University of
-Edinburgh, Aalto University and STACK's other contributors, licensed
-GPL-3.0-or-later. It is combined with our AGPL-3.0-or-later code under
-section 13 of both licences. The wheel that carries it (`ctm_checkers_stack`,
-and the page script `ctm-checkers-stack.js` with it) is licensed
-`AGPL-3.0-or-later AND GPL-3.0-or-later`, and holds the GPL's text
+Edinburgh, Aalto University and STACK's other contributors; STACK's Readme
+says GPL Version 3 (NOTICE gives what each upstream file says). Like every file of ctm-checkers they are licensed
+AGPL-3.0-or-later (SPDX line in each header); [NOTICE](NOTICE) names the STACK
+files and the pin. The STACK wheel (`ctm_checkers_stack`, and the page script
+`ctm-checkers-stack.js` with it) holds STACK's licence text
 (`dist-info/licenses/GPL-3.0-STACK.txt`, the copy of
 `tests/stack/native_compliance/COPYING.txt`); the base wheel and math pages
-carry none of it.
+carry none of it. `_extensions/ctm-checkers/` holds `LICENSE`, `NOTICE` and that text as well.
 
 Third-party test data and example questions keep their own licences, with
 their notices: `tests/stack/native_compliance/COPYING.txt` (STACK's

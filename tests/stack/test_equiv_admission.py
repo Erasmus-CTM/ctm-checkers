@@ -120,6 +120,30 @@ def test_the_lines_of_a_hostile_response_are_refused():
         assert all(l['tree'] is None for l in got['lines'] if l['status'] != 'admitted')
 
 
+def test_a_tab_inside_a_line_refuses_that_line_and_a_tab_at_its_ends_is_trimmed():
+    got = lines('x\t+1\nx+2')
+    assert got['status'] == 'invalid'
+    assert [l['status'] for l in got['lines']] == ['invalid', 'admitted']
+    assert got['lines'][0]['feedback'] == 'CAS commands may not contain the following characters: \\t.'
+    assert got['lines'][0]['tree'] is None
+    trimmed = lines('\tx+1\t\n\ty+2')
+    assert trimmed['status'] == 'admitted' and [l['raw'] for l in trimmed['lines']] == ['x+1', 'y+2']
+
+
+def test_a_tab_in_a_comment_and_a_c1_control_or_no_break_space_refuse_only_their_line():
+    got = lines('"a\tb"\nx+1', comments=True)
+    assert [l['status'] for l in got['lines']] == ['invalid', 'admitted']
+    assert got['lines'][0]['kind'] == 'comment' and got['lines'][0]['feedback'].startswith('A comment may hold letters')
+    for char in ('\u0085', '\u0080', '\u009f', '\u00a0'):
+        got = lines('x' + char + '+1\ny')
+        assert got['status'] == 'invalid' and [l['status'] for l in got['lines']] == ['invalid', 'admitted'], char
+        assert got['lines'][0]['feedback'].startswith('CAS commands may not contain the following characters'), char
+        got = lines('"a' + char + 'b"\nx+1', comments=True)
+        assert [l['status'] for l in got['lines']] == ['invalid', 'admitted'] and got['lines'][0]['kind'] == 'comment', char
+    trailing = lines('x+1\u0085')
+    assert trailing['lines'][0]['status'] == 'invalid', 'a C1 control at the end of a line is not trimmed'
+
+
 def test_a_line_reads_let_a_leading_equals_and_plus_minus():
     got = lines('let a=2\n= x+3\nx=+-2\nx=1+-2\n+-x', mode=5)
     assert [l['kind'] for l in got['lines']] == ['let', 'prefixEquals', 'expression', 'expression', 'expression'] and got['status'] == 'admitted'

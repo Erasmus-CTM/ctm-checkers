@@ -237,6 +237,32 @@ diff (docs/goldens.md).
   legacy adapter and the commands that only it served in `tools/golden.py`). The golden tables are still verified with the
   built wheels, and the mutation tests still run nightly.
 
+### Notices
+
+- **`NOTICE`** lists what ctm-checkers took from other projects (STACK's Maxima proof and matching libraries, its PHP and JSON data, its sample
+  questions and test fixtures, recorded output of STACK and Maxima) with the upstream file, copyright line, licence statement and pinned
+  commit. `ctm_checkers/parsons/proof.py` and `match.py` carry the upstream copyright lines (Chris Sangwin 2023, Salvatore Mercuri 2024), name the
+  ported files and the pin, and state that the ports are AGPL-3.0-or-later. No behaviour changes; the wheels are rebuilt because the two
+  module headers are in them. `tests/test_notices.py` keeps the headers and the NOTICE in step.
+- **Everything is AGPL-3.0-or-later** (decision of AC). The headers of `stack_*_data.py`, `qtest.py`, `forbidden.py` and `admission.js` carry
+  `SPDX-License-Identifier: AGPL-3.0-or-later` and no longer speak of a combination "under section 13 of both licences"; they keep STACK's
+  copyright, the pin and the source files. The STACK wheel's licence is `AGPL-3.0-or-later` (it was `AGPL-3.0-or-later AND GPL-3.0-or-later`;
+  the GPL classifier is gone) and it still holds STACK's licence text as an attribution. `tools/stack_native/stack_input_data.py` writes the new
+  headers (`--check` agrees). `_extensions/ctm-checkers/` now also holds `LICENSE`, `NOTICE` and `GPL-3.0-STACK.txt`, because `quarto add` copies
+  only that folder; each wheel holds `LICENSE` and `NOTICE` in its dist-info. The wheels and both page scripts are rebuilt
+  (`python tools/build.py`; a rebuild from nothing gives the same bytes).
+- **Header wording follows each upstream file.** `stack_data.py`, `stack_forbidden_data.py` and `stack_protected_data.py` come from STACK's JSON
+  files, which have no header: their headers now quote STACK's Readme ("Licensed under the GNU General Public, License Version 3.") as NOTICE
+  does; `stack_units_data.py` comes from a PHP file and says what its header says ("version 3 ... or any later version").
+- `tools/stack_native/check_reference_migration.py` (the audit of the 4.14 migration, a step of `native-stack.yml`) compared the whole text of
+  `stack_data.py` with its text before the migration; the new licence header made that fail. It now compares the data from `STACK_COMMIT` on
+  (only the commit differs there) and requires that the header names the pinned commit.
+- Where an upstream file has no header, the headers of `admission.js`, the STACK page script (`tools/build.py`) and `README.md` no longer say that STACK
+  "states GPL version 3 or later": they name STACK's Readme (GPL Version 3) or point to NOTICE. `docs/shared-admission.md` also says what a tab in a
+  comment line and a C1 control or no-break space do (they refuse only their line; tested).
+- `docs/shared-admission.md` states what the equivalence admission does with a tab: trimmed at the ends of a line, a refused line inside one
+  (`tests/stack/test_equiv_admission.py` pins it).
+
 ## 0.12.0 (Unreleased)
 
 ### Grading changes
