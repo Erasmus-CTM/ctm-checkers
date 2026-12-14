@@ -1,8 +1,8 @@
 /* Shared STACK expression admission, AGPL-3.0-or-later.
  * SPDX-License-Identifier: AGPL-3.0-or-later. The accompanying data is derived from
  * STACK (https://github.com/maths/moodle-qtype_stack at 33383047af39; copyright the
- * University of Edinburgh, Aalto University and STACK's other contributors; STACK
- * states GPL version 3 or later); see NOTICE.
+ * University of Edinburgh, Aalto University and STACK's other contributors; STACK's
+ * Readme says GPL Version 3); see NOTICE.
  * Factory only: no eval, CAS, DOM, network, runtime startup or global state.
  * This bounded grammar is CTM's current subset, not STACK's full PHP parser.
  */

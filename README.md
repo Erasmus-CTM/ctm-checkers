@@ -70,8 +70,8 @@ CTM team, its authors (October 2026).
 its siblings are data of STACK (the identifiers by their security, the case
 spellings, the Unicode replacements; generated from STACK's files by
 `tools/stack_native/stack_input_data.py`), copyright the University of
-Edinburgh, Aalto University and STACK's other contributors; STACK states
-GPL version 3 or later. Like every file of ctm-checkers they are licensed
+Edinburgh, Aalto University and STACK's other contributors; STACK's Readme
+says GPL Version 3 (NOTICE gives what each upstream file says). Like every file of ctm-checkers they are licensed
 AGPL-3.0-or-later (SPDX line in each header); [NOTICE](NOTICE) names the STACK
 files and the pin. The STACK wheel (`ctm_checkers_stack`, and the page script
 `ctm-checkers-stack.js` with it) holds STACK's licence text

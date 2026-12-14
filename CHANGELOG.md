@@ -257,6 +257,9 @@ diff (docs/goldens.md).
 - `tools/stack_native/check_reference_migration.py` (the audit of the 4.14 migration, a step of `native-stack.yml`) compared the whole text of
   `stack_data.py` with its text before the migration; the new licence header made that fail. It now compares the data from `STACK_COMMIT` on
   (only the commit differs there) and requires that the header names the pinned commit.
+- Where an upstream file has no header, the headers of `admission.js`, the STACK page script (`tools/build.py`) and `README.md` no longer say that STACK
+  "states GPL version 3 or later": they name STACK's Readme (GPL Version 3) or point to NOTICE. `docs/shared-admission.md` also says what a tab in a
+  comment line and a C1 control or no-break space do (they refuse only their line; tested).
 - `docs/shared-admission.md` states what the equivalence admission does with a tab: trimmed at the ends of a line, a refused line inside one
   (`tests/stack/test_equiv_admission.py` pins it).
 

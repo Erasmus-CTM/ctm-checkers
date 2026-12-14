@@ -70,7 +70,7 @@ with its own verdict, so a consumer can show the message beside the line that ca
 
 Limits: 32768 characters for the response (STACK's `maxinputlength`; a longer response is refused as a whole with "Your input is longer than permitted by
 STACK."), 200 lines, comments of up to 200 characters. A control character anywhere refuses the response (the control characters other than tab, line feed and carriage return).
-A tab at the start or the end of a line is trimmed with the other white space; a tab inside a line refuses that line (not the response) with "CAS commands may not contain the following characters: \t.".
+A tab at the start or the end of a line is trimmed with the other white space; a tab inside an expression line refuses that line (not the response) with "CAS commands may not contain the following characters: \t."; a tab inside a comment line (with the option `comments`) refuses that line with the comment-character message ("A comment may hold letters, digits, spaces and the characters ... only."). The control characters of the C1 range (U+0080 to U+009F, such as U+0085) and the no-break space are not control characters of the response check and are not trimmed: they refuse only the line that holds them (an expression line with the "CAS commands may not contain the following characters" message, a comment line with the comment-character message), and the other lines keep their own verdicts.
 
 Known differences from STACK. Each is refused with a message here, except the last two, which are the only lines that this admission accepts and STACK refuses (`tests/stack/test_equiv_admission.py`
 replays `tests/stack/data/php-equiv-admission.json.gz`, the verdicts of STACK's own PHP class, produced by `tests/native/test_php_parity_equiv.py` of

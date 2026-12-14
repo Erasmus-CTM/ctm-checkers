@@ -321,8 +321,8 @@ def part_script(version, api, data, part):
    from src/; do not edit. AGPL-3.0-or-later; source: https://github.com/Erasmus-CTM/ctm-checkers
    The wheel in this script also holds ctm_checkers/stack/stack_data.py, data of
    STACK (https://github.com/maths/moodle-qtype_stack; copyright the University
-   of Edinburgh, Aalto University and STACK's other contributors; STACK states
-   GPL version 3 or later). Every file of the wheel is licensed
+   of Edinburgh, Aalto University and STACK's other contributors; NOTICE gives
+   what STACK's Readme and file headers say about its licence). Every file of the wheel is licensed
    AGPL-3.0-or-later; STACK's licence text is in the wheel
    (dist-info/licenses) and NOTICE lists the STACK files. */
 (function (root) {{
