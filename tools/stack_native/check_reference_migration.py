@@ -43,7 +43,11 @@ def audit(stack):
         records.append({'path': name, 'sha256': hashlib.sha256(after).hexdigest(), 'identical': True})
     data_path = 'src/ctm_checkers/stack/stack_data.py'
     before_data = blob(ROOT, BASE, data_path).decode()
-    assert (ROOT / data_path).read_text() == before_data.replace(BEFORE, AFTER).replace(BEFORE[:12], AFTER[:12])
+    # The licence header of the module is ctm-checkers' own text and has changed since BASE (SPDX line, STACK's licence quoted as its Readme and
+    # headers state it); the data from STACK_COMMIT on is what the migration changes, and only the commit differs in it.
+    current_data = (ROOT / data_path).read_text()
+    assert current_data.index("\nSTACK_COMMIT = ") > 0 and AFTER[:12] in current_data[:current_data.index("\nSTACK_COMMIT = ")]
+    assert current_data[current_data.index("\nSTACK_COMMIT = "):] == before_data[before_data.index("\nSTACK_COMMIT = "):].replace(BEFORE, AFTER)
     fixture_path = 'tests/stack/native_compliance/fixtures.json'
     before_fixture = json.loads(blob(ROOT, BASE, fixture_path))
     after_fixture = json.loads((ROOT / fixture_path).read_bytes())

@@ -254,6 +254,9 @@ diff (docs/goldens.md).
 - **Header wording follows each upstream file.** `stack_data.py`, `stack_forbidden_data.py` and `stack_protected_data.py` come from STACK's JSON
   files, which have no header: their headers now quote STACK's Readme ("Licensed under the GNU General Public, License Version 3.") as NOTICE
   does; `stack_units_data.py` comes from a PHP file and says what its header says ("version 3 ... or any later version").
+- `tools/stack_native/check_reference_migration.py` (the audit of the 4.14 migration, a step of `native-stack.yml`) compared the whole text of
+  `stack_data.py` with its text before the migration; the new licence header made that fail. It now compares the data from `STACK_COMMIT` on
+  (only the commit differs there) and requires that the header names the pinned commit.
 - `docs/shared-admission.md` states what the equivalence admission does with a tab: trimmed at the ends of a line, a refused line inside one
   (`tests/stack/test_equiv_admission.py` pins it).
 
