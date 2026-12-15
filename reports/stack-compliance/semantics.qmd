@@ -86,7 +86,7 @@ must stay inside the configured bounds.
 The unchanged 2,303-row inventory gains 13 supported official matrix rows
 (452 to 465 supported rows overall). All 13 match desired outcomes in direct
 CPython execution. Native comparison and browser Pyodide parity are enforced
-by the existing pinned CI harness. The [matrix decision record](https://github.com/Erasmus-CTM/stack-sympy/blob/main/docs/audits/bounded-matrices.md)
+by the existing pinned CI harness. The [matrix decision record](https://github.com/Erasmus-CTM/ctm-stack/blob/cf2ed4bd6a92d74e9b801aed7b5775c81e1d861d/docs/audits/bounded-matrices.md)
 documents the bounds, provenance restrictions and remaining excluded matrix
 cases. The set and trigonometric questions below remain unchanged.
 

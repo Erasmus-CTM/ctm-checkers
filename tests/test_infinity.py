@@ -48,5 +48,36 @@ class InfinityTests(unittest.TestCase):
                 self.assertNotEqual(status(mode, 'oo - oo', '0'), 'correct')
 
 
+class InfinityAsALimitTests(unittest.TestCase):
+    """A Sum, Integral or Limit that only has oo as its bound is graded by its value, as before."""
+
+    def test_series_integrals_and_limits_keep_their_value(self):
+        series = 'Sum(1/2**n, (n, 0, oo))'
+        for mode in ('equivalent', 'numeric', 'set'):
+            with self.subTest(mode=mode):
+                self.assertEqual(status(mode, '2', series), 'correct')
+                self.assertEqual(status(mode, series, '2'), 'correct')
+                self.assertEqual(status(mode, '3', series), 'wrong')
+        self.assertEqual(status('equivalent', 'pi**2/6', 'Sum(1/n**2, (n, 1, oo))'), 'correct')
+        self.assertEqual(status('numeric', '1.6449', 'Sum(1/n**2, (n, 1, oo))', tolerance='0.001'), 'correct')
+        self.assertEqual(status('numeric', '1.6449', 'Sum(1/n**2, (n, 1, oo))', decplaces='3'), 'correct')
+        self.assertEqual(status('equivalent', '1', 'Integral(exp(-x), (x, 0, oo))'), 'correct')
+        self.assertEqual(status('equivalent', 'E', 'Limit((1+1/n)**n, n, oo)'), 'correct')
+        self.assertEqual(status('equivalent', '2', 'Limit((1+1/n)**n, n, oo)'), 'wrong')
+
+    def test_minus_infinity_and_complex_infinity(self):
+        self.assertEqual(status('equivalent', '-oo', '-inf'), 'correct')
+        self.assertEqual(status('equivalent', 'zoo', 'zoo'), 'correct')
+        self.assertEqual(status('equivalent', 'zoo', 'oo'), 'wrong')
+        self.assertEqual(status('equivalent', 'oo', 'zoo'), 'wrong')
+
+    def test_numbers_beyond_the_range_of_a_float(self):
+        self.assertEqual(status('numeric', '1e400', '1e400'), 'correct')
+        self.assertEqual(status('numeric', '1', '1e400'), 'wrong')
+        self.assertEqual(status('numeric', '1e308', '1e400'), 'wrong')
+        self.assertEqual(status('numeric', '1e400', 'oo'), 'wrong')
+        self.assertEqual(status('numeric', 'oo', '1e400'), 'wrong')
+
+
 if __name__ == '__main__':
     unittest.main()

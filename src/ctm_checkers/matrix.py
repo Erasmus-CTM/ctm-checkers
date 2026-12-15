@@ -1,6 +1,9 @@
 """Basis assessment for matrix answers (math-exercise 0.10.0's assess_basis,
 moved verbatim; stack-sympy's basis_helper.py holds the same function and
-moves here with its engine)."""
+moves here with its engine). The one line that is not verbatim is
+`space_name = _bare_noun(space_name)` in assess_basis (a leading "the"/"a" of
+the name is dropped); tests/stack/test_python_basis.py hashes the function
+without that line."""
 import re
 
 from sympy import Matrix, zeros

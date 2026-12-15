@@ -12,9 +12,13 @@ diff (docs/goldens.md).
 
 - **GR-INF: infinity in typed answers: `oo`, `inf` and `-oo` are graded as themselves in every mode; one golden row changes (`math_exercise/requests-supplement` `003c31fb9902bd60`, equivalent mode, answer `inf` for the key `oo`: wrong 0.0 before, correct 1.0 now).** The in-page input
   help lists `oo` and `inf`, but the answer `oo` for the expected `oo` was marked wrong in `equivalent`, `exact`, `numeric` and `set` modes
-  (the difference of two infinities is not a number), and `numeric` mode accepted `1` and `oo` for the expected `-oo`/`oo` (the
-  comparison `inf <= 1e-8 * inf` held). Now an answer or key that is or contains an infinity (or nan) is compared as it is: `oo`, `inf`
-  and `-oo` equal only themselves; `oo - oo` is never accepted. Tests: `tests/test_infinity.py` (3 of its 5 tests fail before).
+  (the difference of two infinities is not a number), and `numeric` mode accepted `1` for an expected `oo` and `oo` for `-oo` (the
+  comparison `inf <= 1e-8 * inf` held). Now, when the usual test (the difference is zero, or a float comparison) cannot decide because an
+  infinity is involved, the two answers are compared as SymPy evaluates them: `oo`, `inf` and `-oo` equal only themselves, and so does `zoo`
+  (`1/0` is accepted for the key `zoo`); SymPy's evaluated forms count as the same value (`2*oo`, `oo + 1` and `exp(oo)` are `oo`); `oo - oo`
+  (nan) is never accepted. A `Sum`, `Integral` or `Limit` whose bound is `oo` is still graded by its value, as before (`Sum(1/2**n, (n, 0, oo))`
+  equals `2`). In `numeric` mode a number beyond the range of a float (`1e400`) is compared in SymPy too: it equals itself, not `1`, `1e308` or `oo`.
+  Tests: `tests/test_infinity.py` (the infinity tests fail before; the `Sum`, `Integral` and `Limit` tests pass before and after).
 - **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
   "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
 
@@ -244,6 +248,14 @@ diff (docs/goldens.md).
   51 question-test rows.
 
 ### CI and tools
+
+- **The question tests and the native variants producer find `{.math-exercise}` blocks as well as `{math-exercise}`** (no grading change).
+  math-exercise accepts the dot form, which every Quarto leaves for filters, while newer Quarto reads the older form's name as the language
+  `math` and sends the page to Jupyter. `ctm_checkers.math_exercise.authored` (the `question-tests.py` runner) takes ` ```{.math-exercise}`
+  (the class may come with other attributes in any order, as in the filter: `{#q .math-exercise}`, `{.exam .math-exercise key=value}`; fences of
+  more than three backticks, tildes and a space after the fence are found too) and ` ```{math-exercise}`; the producer's source discovery
+  takes a code block with the class `math-exercise` or `{math-exercise}`. Tests: `tests/test_authored.py`, `tests/test_variants_producer.py`.
+  The built wheels and `ctm-checkers.js` are rebuilt.
 
 - The legacy golden replay was retired after the consolidation (the nightly step of `Tests`, the step of `Pyodide`, the
   legacy adapter and the commands that only it served in `tools/golden.py`). The golden tables are still verified with the

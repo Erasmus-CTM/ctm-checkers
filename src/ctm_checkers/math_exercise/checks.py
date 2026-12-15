@@ -2,6 +2,8 @@
 equivalent and exact modes, forms and the reject rule (moved verbatim from
 math-exercise 0.10.0's _math_check; the request's fields replace the
 _math_* globals that the page set)."""
+import cmath
+
 from sympy import Basic, S, cancel, expand, factor, simplify, together
 
 from .numeric import exact_within_tolerance, round_places, sigfigs_round, within_tolerance
@@ -20,7 +22,8 @@ _NON_FINITE = (S.Infinity, S.NegativeInfinity, S.ComplexInfinity, S.NaN)
 
 
 def non_finite(*exprs):
-    """True if an expression is or contains oo, -oo, zoo or nan."""
+    """True if an expression is or contains oo, -oo, zoo or nan. A Sum, Integral or Limit that only
+    has oo as its limit counts too; the callers use this after the usual test failed."""
     return any(isinstance(e, Basic) and e.has(*_NON_FINITE) for e in exprs)
 
 
@@ -65,11 +68,10 @@ def check(request):
             for si in s_items:
                 found = None
                 for ci in unmatched:
-                    if non_finite(si, ci):
+                    d = simplify(si - ci)
+                    same = d == 0 or (d.is_number and abs(complex(d.evalf())) < 1e-8)
+                    if not same and non_finite(d):
                         same = same_non_finite(si, ci)
-                    else:
-                        d = simplify(si - ci)
-                        same = d == 0 or (d.is_number and abs(complex(d.evalf())) < 1e-8)
                     if same:
                         found = ci
                         break
@@ -86,22 +88,24 @@ def check(request):
         _ms = parse_expr(request["student"], local_dict=_local, transformations=TRANSFORMATIONS)
         _mc = parse_expr(request["correct"],  local_dict=_local, transformations=TRANSFORMATIONS)
 
-        if mode == "numeric" and non_finite(_ms, _mc):
-            ok = same_non_finite(_ms, _mc)
-            return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
         if mode == "numeric":
             sv, cv = complex(_ms.evalf()), complex(_mc.evalf())
+            if not (cmath.isfinite(sv) and cmath.isfinite(cv)):
+                # oo, -oo, or a number beyond the range of a float (1e400): compare in SymPy, which
+                # keeps them apart (a float comparison of inf with 1 or 1e308 accepts them).
+                es, ec = _ms.evalf(), _mc.evalf()
+                ok = bool(es == ec) and not es.has(S.NaN)
+                return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             if abs(sv.imag) > 1e-9 or abs(cv.imag) > 1e-9:
                 return {"status": "wrong", "score": 0.0}
             ok = num_equal(sv.real, cv.real, request, exact=lambda: exact_within_tolerance(
                 request["student"], request["correct"], request["tolerance"], _local))
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        if non_finite(_ms, _mc):
+        _d  = simplify(_ms - _mc)
+        _eq = (_d == 0) or (_d.is_number and abs(complex(_d.evalf())) < 1e-10)
+        if not _eq and non_finite(_d):
             _eq = same_non_finite(_ms, _mc)
-        else:
-            _d  = simplify(_ms - _mc)
-            _eq = (_d == 0) or (_d.is_number and abs(complex(_d.evalf())) < 1e-10)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
         if mode == "exact":

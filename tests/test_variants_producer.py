@@ -85,6 +85,17 @@ class ProducerTests(unittest.TestCase):
             with self.assertRaisesRegex(VariantError,'distinct'):discover(root,['**/*.qmd'],parse,ast=ast)
             with self.assertRaises(VariantError):inside(root,'../escape')
 
+    def test_discovery_finds_the_dot_form_and_the_older_form_of_the_exercise_block(self):
+        def parse(raw):return {'label':raw,'variables':'not executed'},'question'
+        for classes in (['math-exercise'],['{math-exercise}']):
+            with self.subTest(classes=classes),tempfile.TemporaryDirectory() as folder:
+                root=Path(folder);(root/'one.qmd').write_text('one')
+                found=discover(root,['**/*.qmd'],parse,ast=lambda text,c=classes:{'blocks':[{'t':'CodeBlock','c':[['',c,[]],text]}]})
+                self.assertEqual([item['label'] for item in found],['one'])
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);(root/'one.qmd').write_text('one')
+            self.assertEqual(discover(root,['**/*.qmd'],parse,ast=lambda text:{'blocks':[{'t':'CodeBlock','c':[['',['python'],[]],text]}]}),[])
+
     def test_context_rejects_stale_source_producer_dispatch_and_privileged_fork(self):
         api=MetadataAPI();event={'repository':{'full_name':'org/course'},'pull_request':{'number':7,'head':{'sha':HEAD}}}
         args=dict(repository='org/course',event_name='pull_request',event=event,run_id='20',source_head=HEAD,producer_head=BASE)
