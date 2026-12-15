@@ -63,7 +63,7 @@ def discover(project, patterns, parse_source, *, ast=_ast):
             if node.get("t") == "CodeBlock":
                 classes, raw = node["c"][0][1], node["c"][1]
                 stack = any(name.strip('{}.') == 'stack-question' for name in classes)
-                if "{math-exercise}" in classes or stack:
+                if "{math-exercise}" in classes or "math-exercise" in classes or stack:
                     options, question = parse_source(raw)
                     if not stack and "variables" not in options and options.get("pool") not in (True, "true"):
                         return
