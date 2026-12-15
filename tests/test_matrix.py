@@ -50,3 +50,17 @@ def test_basis_assessment_is_symmetric_supports_rows_and_handles_empty_bases():
     normalized = normalize_result({"score": 0.5, "show_score": False})
     assert normalized["status"] == "partial"
     assert normalized["show_score"] is False
+
+
+def test_a_space_name_with_an_article_does_not_double_it():
+    for given in ("plane", "the plane", "The plane", "a plane", "  the   plane"):
+        for matrix, dimension in ((Matrix(0, 0, []), 2), (Matrix([[1], [1]]), 2),
+                                  (Matrix([[1, 0, 1], [0, 1, 1]]), 2), (Matrix([[0], [0]]), 2)):
+            result = assess_basis(matrix, axis="columns", target_dimension=dimension,
+                                  belongs=lambda vector: vector[0, 0] == 1, name="B", space_name=given)
+            text = result["feedback"].lower()
+            assert "the the" not in text and "the a " not in text, (given, text)
+            assert "plane" in text.split() or "plane." in text.split() or text == "", (given, text)
+    trivial = assess_basis(Matrix([[1]]), axis="columns", target_dimension=0,
+                           belongs=lambda vector: True, name="B", space_name="the zero space")
+    assert trivial["feedback"].startswith("The zero space is trivial")

@@ -10,6 +10,14 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Infinity in typed answers: `oo`, `inf` and `-oo` are graded as themselves in every mode, no golden row changes.** The in-page input
+  help lists `oo` and `inf`, but the answer `oo` for the expected `oo` was marked wrong in `equivalent`, `exact`, `numeric` and `set` modes
+  (the difference of two infinities is not a number), and `numeric` mode accepted `1` and `oo` for the expected `-oo`/`oo` (the
+  comparison `inf <= 1e-8 * inf` held). Now an answer or key that is or contains an infinity (or nan) is compared as it is: `oo`, `inf`
+  and `-oo` equal only themselves; `oo - oo` is never accepted. Tests: `tests/test_infinity.py` (3 of its 5 tests fail before).
+- **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
+  "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
+
 - **Audit 2026-12-12 (F04): the power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
   Python mirror in `student_input.py`) refuses `sin^2(x)`, `sin^-2(x)`, `2sin^2(x)` and `sin^y(x)` (a trigonometric name, a `^`, and then a
   bare group or a call) with the message "You cannot take a power of a trig function by writing sin^. The square of the value of \(\sin(x)\)

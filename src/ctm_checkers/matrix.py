@@ -1,7 +1,17 @@
 """Basis assessment for matrix answers (math-exercise 0.10.0's assess_basis,
 moved verbatim; stack-sympy's basis_helper.py holds the same function and
 moves here with its engine)."""
+import re
+
 from sympy import Matrix, zeros
+
+_LEADING_ARTICLE = re.compile(r"^\s*(?:the|an?)\s+", re.IGNORECASE)
+
+
+def _bare_noun(space_name):
+    # The feedback sentences say "the {space_name}", so a name that starts with
+    # an article ("the plane") would read "the the plane".
+    return _LEADING_ARTICLE.sub("", str(space_name), count=1).strip() or str(space_name)
 
 
 def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space"):
@@ -11,6 +21,7 @@ def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="s
     target space.  This helper owns rank, dependence, scoring, assessment
     colors, and standard feedback so individual checkers do not duplicate them.
     """
+    space_name = _bare_noun(space_name)
     if axis not in ("rows", "columns"):
         raise ValueError("Basis assessment axis must be rows or columns")
     target_dimension = int(target_dimension)
