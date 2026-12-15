@@ -2,7 +2,7 @@
 equivalent and exact modes, forms and the reject rule (moved verbatim from
 math-exercise 0.10.0's _math_check; the request's fields replace the
 _math_* globals that the page set)."""
-from sympy import S, cancel, expand, factor, simplify, together
+from sympy import Basic, S, cancel, expand, factor, simplify, together
 
 from .numeric import exact_within_tolerance, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
@@ -21,7 +21,7 @@ _NON_FINITE = (S.Infinity, S.NegativeInfinity, S.ComplexInfinity, S.NaN)
 
 def non_finite(*exprs):
     """True if an expression is or contains oo, -oo, zoo or nan."""
-    return any(e.has(*_NON_FINITE) for e in exprs)
+    return any(isinstance(e, Basic) and e.has(*_NON_FINITE) for e in exprs)
 
 
 def same_non_finite(a, b):
