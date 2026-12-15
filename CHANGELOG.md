@@ -17,8 +17,12 @@ diff (docs/goldens.md).
   infinity is involved, the two answers are compared as SymPy evaluates them: `oo`, `inf` and `-oo` equal only themselves, and so does `zoo`
   (`1/0` is accepted for the key `zoo`); SymPy's evaluated forms count as the same value (`2*oo`, `oo + 1` and `exp(oo)` are `oo`); `oo - oo`
   (nan) is never accepted. A `Sum`, `Integral` or `Limit` whose bound is `oo` is still graded by its value, as before (`Sum(1/2**n, (n, 0, oo))`
-  equals `2`). In `numeric` mode a number beyond the range of a float (`1e400`) is compared in SymPy too: it equals itself, not `1`, `1e308` or `oo`.
-  Tests: `tests/test_infinity.py` (the infinity tests fail before; the `Sum`, `Integral` and `Limit` tests pass before and after).
+  equals `2`; a key that diverges, such as `Limit(x**2, x, oo)`, `Sum(n, (n, 1, oo))` or `Integral(x, (x, 0, oo))`, is evaluated first and equals `oo`).
+  An answer with a free variable is accepted only in the same written form (`x + oo` for `oo + x`, not `oo*x + oo` for `oo*(x + 1)`). A matrix
+  is graded by the usual test only. The `reject` and `form` rules apply to `oo` as to any answer. In `numeric` mode a number beyond the
+  range of a float (`1e400`, `2**2000`, `1.8e308`) is compared in SymPy too, by the same tolerance (absolute or in percent), `decplaces` and
+  `sigfigs` rules as other numbers: it equals itself, and `1.79e308` is within 1% of `1.8e308`, but not `1`, `1e308` or `oo`.
+  Tests: `tests/test_infinity.py` (the infinity tests fail before; the `Sum`, `Integral` and `Limit` tests with a value pass before and after).
 - **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
   "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
 

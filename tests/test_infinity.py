@@ -78,6 +78,48 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(status('numeric', '1e400', 'oo'), 'wrong')
         self.assertEqual(status('numeric', 'oo', '1e400'), 'wrong')
 
+    def test_large_numbers_follow_the_tolerance_and_rounding_rules(self):
+        self.assertEqual(status('numeric', '1.79e308', '1.8e308', tolerance='1%'), 'correct')
+        self.assertEqual(status('numeric', '1.5e308', '1.8e308', tolerance='1%'), 'wrong')
+        self.assertEqual(status('numeric', '1.148e602', '2**2000', tolerance='1%'), 'correct')
+        self.assertEqual(status('numeric', '1.2e602', '2**2000', tolerance='1%'), 'wrong')
+        self.assertEqual(status('numeric', '1.01e400', '1e400', tolerance='1%'), 'correct')
+        self.assertEqual(status('numeric', '1.02e400', '1e400', tolerance='1%'), 'wrong')
+        self.assertEqual(status('numeric', '1.000001e400', '1e400', tolerance='1e394'), 'correct')
+        self.assertEqual(status('numeric', '1.1e400', '1e400', tolerance='1e394'), 'wrong')
+        self.assertEqual(status('numeric', '1.15e602', '2**2000', sigfigs='3'), 'correct')
+        self.assertEqual(status('numeric', '1.16e602', '2**2000', sigfigs='3'), 'wrong')
+        self.assertEqual(status('numeric', '1e400', '1e400', decplaces='2'), 'correct')
+        self.assertEqual(status('numeric', '1e400', '-1e400', sigfigs='3'), 'wrong')
+
+    def test_large_numbers_still_reject_other_values(self):
+        for student in ('1', '1e308', 'oo'):
+            for more in ({}, {'tolerance': '1%'}, {'sigfigs': '3'}):
+                with self.subTest(student=student, more=more):
+                    self.assertEqual(status('numeric', student, '1e400', **more), 'wrong')
+
+    def test_a_divergent_unevaluated_key_is_infinity(self):
+        for key, variables in [('Limit(x**2, x, oo)', 'x'), ('Sum(n, (n, 1, oo))', 'n'), ('Integral(x, (x, 0, oo))', 'x')]:
+            for mode in ('equivalent', 'set'):
+                with self.subTest(key=key, mode=mode):
+                    self.assertEqual(status(mode, 'oo', key, vars=variables), 'correct')
+                    self.assertEqual(status(mode, '-oo', key, vars=variables), 'wrong')
+                    self.assertEqual(status(mode, 'zoo', key, vars=variables), 'wrong')
+
+    def test_infinity_in_a_matrix_is_graded_like_any_matrix(self):
+        for text in ('Matrix([1, 2])', 'Matrix([[oo, 1]])'):
+            with self.subTest(text=text):
+                self.assertEqual(status('equivalent', text, text), status('equivalent', 'Matrix([1, 2])', 'Matrix([1, 2])'))
+        self.assertEqual(status('equivalent', 'Matrix([[oo, 1]])', 'Matrix([[oo, 2]])'), 'wrong')
+
+    def test_a_variable_with_infinity_is_accepted_only_in_the_same_form(self):
+        self.assertEqual(status('equivalent', 'x + oo', 'oo + x', vars='x'), 'correct')
+        self.assertEqual(status('equivalent', 'oo*(x + 1)', 'oo*x + oo', vars='x'), 'wrong')
+
+    def test_the_reject_and_form_rules_apply_to_infinity(self):
+        self.assertEqual(status('equivalent', 'oo', 'oo', reject='oo'), 'rejected')
+        self.assertEqual(status('equivalent', 'oo', 'oo', form='factored'), 'correct')
+
 
 if __name__ == '__main__':
     unittest.main()
