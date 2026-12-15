@@ -3,6 +3,7 @@ equivalent and exact modes, forms and the reject rule (moved verbatim from
 math-exercise 0.10.0's _math_check; the request's fields replace the
 _math_* globals that the page set)."""
 import cmath
+from decimal import Decimal
 from math import isfinite
 
 from sympy import Basic, Expr, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
@@ -46,6 +47,9 @@ def _evaluated(e):
         return e
 
 
+_MAX_EXPONENT = 10000
+
+
 def big_num_equal(es, ec, request):
     """numeric mode for values SymPy keeps finite but a float cannot hold (1e400): the same rules as
     num_equal. A tolerance (absolute or in percent) is compared in SymPy; for significant figures, and with no
@@ -53,18 +57,25 @@ def big_num_equal(es, ec, request):
     if not (es.is_real and ec.is_real and es.is_finite and ec.is_finite):
         return None
     try:
-        if request["decplaces"].strip():
-            return bool(es == ec)
-        if not request["sigfigs"].strip() and request["tolerance"].strip():
+        # Bound the work: a power of ten of a billion digits (exp(10**9)) would hang the page.
+        if any(abs(int(str(v).lower().partition("e")[2] or 0)) > _MAX_EXPONENT for v in (es, ec)):
+            return None
+        if not request["sigfigs"].strip() and not request["decplaces"].strip() and request["tolerance"].strip():
+            spec = request["tolerance"].strip()
+            number = spec[:-1].strip() if spec.endswith("%") else spec
+            written = Decimal(number)
+            if not written.is_finite() or abs(written.as_tuple().exponent) > _MAX_EXPONENT or len(written.as_tuple().digits) > 64:
+                return None
             # the values as the decimals they print (15 digits), so 1.01e400 is 1% from 1e400 exactly
             rs, rc = Rational(str(es)), Rational(str(ec))
-            spec = request["tolerance"].strip()
-            tolerance = abs(rc) * Rational(spec[:-1].strip()) / 100 if spec.endswith("%") else Rational(spec)
+            tolerance = abs(rc) * Rational(number) / 100 if spec.endswith("%") else Rational(number)
             return bool(abs(rs - rc) <= tolerance)
         k = int(sym_floor(sym_log(abs(ec), 10))) if ec != 0 else 0
         sv, cv = float(es / S(10)**k), float(ec / S(10)**k)
         if not (isfinite(sv) and isfinite(cv)):
             return None
+        if request["decplaces"].strip():
+            return format(sv, ".15g") == format(cv, ".15g")     # as round_places reads a value: at 15 digits
         return num_equal(sv, cv, request)
     except Exception:
         return None

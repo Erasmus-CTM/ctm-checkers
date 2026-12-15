@@ -120,6 +120,24 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(status('equivalent', 'oo', 'oo', reject='oo'), 'rejected')
         self.assertEqual(status('equivalent', 'oo', 'oo', form='factored'), 'correct')
 
+    def test_huge_exponents_and_tolerances_return_at_once(self):
+        import time
+        for student, correct, more in [('exp(10**9)', '5', {'tolerance': '0.1'}), ('exp(10**8)', '5', {'tolerance': '1%'}),
+                                       ('exp(10**9)', 'exp(10**9)', {'tolerance': '1%'}),
+                                       ('1e400', '1e400', {'tolerance': '1e999999999'}), ('1e400', '1e400', {'tolerance': '1e999999999%'})]:
+            with self.subTest(student=student, more=more):
+                start = time.time()
+                result = status('numeric', student, correct, **more)
+                self.assertLess(time.time() - start, 2)
+                self.assertIn(result, ('wrong', 'correct', 'error'))
+        self.assertEqual(status('numeric', 'exp(10**9)', '5', tolerance='0.1'), 'wrong')
+        self.assertEqual(status('numeric', 'exp(10**8)', '5', tolerance='1%'), 'wrong')
+
+    def test_large_numbers_with_decplaces_compare_at_15_digits(self):
+        self.assertEqual(status('numeric', '3.33333333333333e400', '(10/3)*10**400', decplaces='0'), 'correct')
+        self.assertEqual(status('numeric', '1.14813069527425e602', '2**2000', decplaces='0'), 'correct')
+        self.assertEqual(status('numeric', '1.2e602', '2**2000', decplaces='0'), 'wrong')
+
 
 if __name__ == '__main__':
     unittest.main()
