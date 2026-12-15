@@ -11,7 +11,7 @@ It holds math-exercise's checks, moved verbatim from math-exercise 0.10.0
 changes since then are in [CHANGELOG.md](CHANGELOG.md). The STACK
 engine has a wheel and a page script of its own, so pages with math-exercise
 never carry it. See
-[ctm-assessment `docs/consolidation/`](https://github.com/Erasmus-CTM/ctm-assessment/tree/main/docs/consolidation).
+[ctm-assessment `docs/consolidation/`](https://github.com/Erasmus-CTM/ctm-assessment/tree/77e2cb0d508e3a4bc510e4eb12fa7a9d5160be66/docs/consolidation).
 
 - [docs/api.md](docs/api.md): the page script and `browser.call`, the
   request, the Python API, the checker namespace, build-time use, packaging.

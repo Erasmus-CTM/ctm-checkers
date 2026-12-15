@@ -606,7 +606,7 @@ def stack_inputs(engine, folder, probes, wanted, out=print):
         inputs['stack/supplement'] = golden_stack.supplement_inputs()
     if wanted('stack/probes'):
         if not probes:
-            raise SystemExit('Recording stack/probes needs --stack-probes DIR (ctm-assessment docs/consolidation/stack-sympy-audit-2026-10/probes)')
+            raise SystemExit('Recording stack/probes needs --stack-probes DIR (ctm-assessment docs/consolidation/stack-sympy-audit-2026-10/probes, at commit 77e2cb0)')
         inputs['stack/probes'] = golden_stack.probe_inputs(Path(probes))
     question_tables = [suite for suite in golden_stack.TABLES if suite.startswith(('stack/questions-', 'stack/probe-questions', 'stack/supplement'))]
     if any(wanted(suite) for suite in question_tables):
