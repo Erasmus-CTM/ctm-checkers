@@ -2,7 +2,7 @@
 
 Every verdict of ctm-checkers is pinned by tables recorded from the code it
 replaces, before any code moved (consolidation step 2, design §6 and §13 in
-[ctm-assessment `docs/consolidation/2026-10-step2.md`](https://github.com/Erasmus-CTM/ctm-assessment/blob/main/docs/consolidation/2026-10-step2.md)).
+[ctm-assessment `docs/consolidation/2026-10-step2.md`](https://github.com/Erasmus-CTM/ctm-assessment/blob/77e2cb0d508e3a4bc510e4eb12fa7a9d5160be66/docs/consolidation/2026-10-step2.md)).
 A change that alters a verdict shows up as a diff of `tests/golden/`.
 
 Large static expected tables may be stored as `.jsonl.gz`. Their logical suite
