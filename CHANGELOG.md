@@ -236,7 +236,8 @@ diff (docs/goldens.md).
 - **The question tests and the native variants producer find `{.math-exercise}` blocks as well as `{math-exercise}`** (no grading change).
   math-exercise accepts the dot form, which every Quarto leaves for filters, while newer Quarto reads the older form's name as the language
   `math` and sends the page to Jupyter. `ctm_checkers.math_exercise.authored` (the `question-tests.py` runner) takes ` ```{.math-exercise}`
-  (attributes after the class on the opening line are ignored, as in the filter) and ` ```{math-exercise}`; the producer's source discovery
+  (the class may come with other attributes in any order, as in the filter: `{#q .math-exercise}`, `{.exam .math-exercise key=value}`; fences of
+  more than three backticks, tildes and a space after the fence are found too) and ` ```{math-exercise}`; the producer's source discovery
   takes a code block with the class `math-exercise` or `{math-exercise}`. Tests: `tests/test_authored.py`, `tests/test_variants_producer.py`.
   The built wheels and `ctm-checkers.js` are rebuilt.
 

@@ -262,10 +262,42 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     return run_declarative(tests, grade, fields=fields, variables=local)
 
 
+_FENCE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[ \t]*\{([^}\n]*)\}[ \t]*$')
+
+
+def _is_exercise_opening(attributes):
+    """The filter's rule: the class math-exercise (any spelling of the attributes around it: `{.math-exercise}`,
+    `{#q .math-exercise}`, `{.exam .math-exercise key=value}`) or, on older pages, the bare `{math-exercise}`."""
+    words = attributes.split()
+    return words == ['math-exercise'] or '.math-exercise' in words
+
+
+def _exercise_blocks(text):
+    """The bodies of the exercise blocks of a page: a fence of three or more backticks or tildes, optionally followed by
+    spaces, then the attributes; it closes with a fence of the same character and at least that length."""
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        opening = _FENCE.match(lines[i])
+        i += 1
+        if not opening:
+            continue
+        fence = opening.group(2)
+        body = []
+        while i < len(lines):
+            closing = lines[i].strip()
+            i += 1
+            if closing and closing == fence[0] * len(closing) and len(closing) >= len(fence):
+                if _is_exercise_opening(opening.group(3)):
+                    yield '\n'.join(body) + ('\n' if body else '')
+                break
+            body.append(lines[i - 1])
+
+
 def authored_questions(path):
-    # The block opens with ```{.math-exercise} (any other attributes after the class are ignored, as in the filter) or, on older pages,
+    # The block opens with ```{.math-exercise} (the class may come with other attributes, as in the filter) or, on older pages,
     # ```{math-exercise}.
-    for block in re.findall(r'^```\{(?:\.math-exercise(?:[ \t][^}\n]*)?|math-exercise)\}\n(.*?)^```\s*$', path.read_text(), re.M | re.S):
+    for block in _exercise_blocks(path.read_text()):
         options = {}
         question = []
         lines = block.splitlines()

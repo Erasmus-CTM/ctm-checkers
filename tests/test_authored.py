@@ -83,13 +83,28 @@ def test_a_passing_lesson(tmp_path):
     assert outcome(result) == (0, '2 authored question tests passed; 1 custom questions without tests.\n', '')
 
 
-@pytest.mark.parametrize('opening', ['{.math-exercise}', '{.math-exercise #fence-id key=value}', '{math-exercise}'])
+@pytest.mark.parametrize('opening', ['{.math-exercise}', '{.math-exercise #fence-id key=value}', '{math-exercise}', '{#q .math-exercise}',
+                                     '{.exam .math-exercise}', '{#q .exam .math-exercise key=value}', ' {.math-exercise}'])
 def test_the_dot_form_and_the_older_form_are_the_same_block(tmp_path, opening):
     # ```{.math-exercise} (every Quarto leaves it for the filter) and the older ```{math-exercise} are both authored questions;
     # attributes after the class on the opening line are not options.
     text = LESSON.replace('```{math-exercise}', '```' + opening)
     result = new(tmp_path, str(lesson(tmp_path, text)))
     assert outcome(result) == (0, '2 authored question tests passed; 1 custom questions without tests.\n', '')
+
+
+@pytest.mark.parametrize('fence', ['````', '~~~', '~~~~'])
+def test_longer_and_tilde_fences_are_blocks(tmp_path, fence):
+    text = LESSON.replace('```{math-exercise}', fence + '{.math-exercise}')
+    text = text.replace('\n```\n', '\n' + fence + '\n')
+    result = new(tmp_path, str(lesson(tmp_path, text)))
+    assert outcome(result) == (0, '2 authored question tests passed; 1 custom questions without tests.\n', '')
+
+
+def test_a_fence_of_another_class_is_not_a_block_even_beside_the_exercise_class_name(tmp_path):
+    text = LESSON.replace('```{math-exercise}', '```{.math-exercise-notes}')
+    result = new(tmp_path, str(lesson(tmp_path, text)))
+    assert result.returncode == 0 and result.stdout.startswith('0 authored question tests passed'), outcome(result)
 
 
 def test_a_failing_lesson_in_the_dot_form(tmp_path):
