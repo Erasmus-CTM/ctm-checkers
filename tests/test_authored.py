@@ -83,6 +83,26 @@ def test_a_passing_lesson(tmp_path):
     assert outcome(result) == (0, '2 authored question tests passed; 1 custom questions without tests.\n', '')
 
 
+@pytest.mark.parametrize('opening', ['{.math-exercise}', '{.math-exercise #fence-id key=value}', '{math-exercise}'])
+def test_the_dot_form_and_the_older_form_are_the_same_block(tmp_path, opening):
+    # ```{.math-exercise} (every Quarto leaves it for the filter) and the older ```{math-exercise} are both authored questions;
+    # attributes after the class on the opening line are not options.
+    text = LESSON.replace('```{math-exercise}', '```' + opening)
+    result = new(tmp_path, str(lesson(tmp_path, text)))
+    assert outcome(result) == (0, '2 authored question tests passed; 1 custom questions without tests.\n', '')
+
+
+def test_a_failing_lesson_in_the_dot_form(tmp_path):
+    result = new(tmp_path, str(lesson(tmp_path, FAILING.replace('```{math-exercise}', '```{.math-exercise}'))))
+    assert result.returncode == 1 and 'lesson.qmd: sum: AssertionError' in result.stderr
+
+
+def test_other_classes_are_not_authored_questions(tmp_path):
+    text = LESSON.replace('```{math-exercise}', '```{.python}')
+    result = new(tmp_path, str(lesson(tmp_path, text)))
+    assert result.returncode == 0 and result.stdout.startswith('0 authored question tests passed'), outcome(result)
+
+
 def test_a_failing_lesson(tmp_path):
     result = new(tmp_path, str(lesson(tmp_path, FAILING)))
     assert result.returncode == 1 and result.stdout == ''

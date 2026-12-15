@@ -263,7 +263,9 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
 
 
 def authored_questions(path):
-    for block in re.findall(r'^```\{math-exercise\}\n(.*?)^```\s*$', path.read_text(), re.M | re.S):
+    # The block opens with ```{.math-exercise} (any other attributes after the class are ignored, as in the filter) or, on older pages,
+    # ```{math-exercise}.
+    for block in re.findall(r'^```\{(?:\.math-exercise(?:[ \t][^}\n]*)?|math-exercise)\}\n(.*?)^```\s*$', path.read_text(), re.M | re.S):
         options = {}
         question = []
         lines = block.splitlines()
