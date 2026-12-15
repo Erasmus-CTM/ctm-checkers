@@ -6,6 +6,22 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.14.0 (Unreleased)
+
+### Grading changes
+
+- **GR-INF: infinity in typed answers: `oo`, `inf` and `-oo` are graded as themselves in every mode; one golden row changes (`math_exercise/requests-supplement` `003c31fb9902bd60`, equivalent mode, answer `inf` for the key `oo`: wrong 0.0 before, correct 1.0 now).** The in-page input
+  help lists `oo` and `inf`, but the answer `oo` for the expected `oo` was marked wrong in `equivalent`, `exact`, `numeric` and `set` modes
+  (the difference of two infinities is not a number), and `numeric` mode accepted `1` for an expected `oo` and `oo` for `-oo` (the
+  comparison `inf <= 1e-8 * inf` held). Now, when the usual test (the difference is zero, or a float comparison) cannot decide because an
+  infinity is involved, the two answers are compared as SymPy evaluates them: `oo`, `inf` and `-oo` equal only themselves, and so does `zoo`
+  (`1/0` is accepted for the key `zoo`); SymPy's evaluated forms count as the same value (`2*oo`, `oo + 1` and `exp(oo)` are `oo`); `oo - oo`
+  (nan) is never accepted. A `Sum`, `Integral` or `Limit` whose bound is `oo` is still graded by its value, as before (`Sum(1/2**n, (n, 0, oo))`
+  equals `2`). In `numeric` mode a number beyond the range of a float (`1e400`) is compared in SymPy too: it equals itself, not `1`, `1e308` or `oo`.
+  Tests: `tests/test_infinity.py` (the infinity tests fail before; the `Sum`, `Integral` and `Limit` tests pass before and after).
+- **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
+  "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
+
 ## 0.13.0 (Unreleased)
 
 ### Grading changes

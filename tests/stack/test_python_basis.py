@@ -244,6 +244,11 @@ def test_source_provenance_and_independent_nullspace_mathematics():
     module = Path(ctm_checkers.matrix.__file__)
     module = module.read_bytes() if module.is_file() else __import__("pkgutil").get_data("ctm_checkers", "matrix.py")
     function = module[module.index(b"def assess_basis"):module.index(b"\n\n# STACK library predicates")]
+    # The one line ctm-checkers adds (a leading "the"/"a" of space_name is dropped, so the feedback
+    # does not say "the the plane") is not part of the vendored function.
+    normalization = b"    space_name = _bare_noun(space_name)\n"
+    assert function.count(normalization) == 1
+    function = function.replace(normalization, b"")
     assert hashlib.sha256(function).hexdigest() == "761a028366bfc3de7264d24beef0d6dfd85331977e489c8d8a8260120ab72e53"
 
 
