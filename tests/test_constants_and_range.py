@@ -1,0 +1,162 @@
+"""Small and exact constants, divergent keys and numbers beyond the range of a float in the typed-answer
+checks. AGPL-3.0-or-later."""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SOURCE = os.environ.get("CTM_CHECKERS_WHEEL") or str(ROOT / "src")
+sys.path[:0] = SOURCE.split(os.pathsep)
+from ctm_checkers.math_exercise.checks import check
+
+BASE = dict(reject='', tolerance='', decplaces='', sigfigs='', form='',
+            partial_credit=False, form_credit=0.5, vars='')
+
+
+def status(mode, student, correct, **more):
+    return check({**BASE, 'mode': mode, 'student': student, 'correct': correct, **more})['status']
+
+
+def statuses_within(seconds, cases):
+    """The statuses of checks (mode, student, key, more) run one after the other in a process of its own that is
+    stopped after the given seconds in all: 'timeout' for every case if it does not finish."""
+    requests = [{**BASE, 'mode': mode, 'student': student, 'correct': correct, **more} for mode, student, correct, more in cases]
+    program = ('import json, sys; from ctm_checkers.math_exercise.checks import check; '
+               'print(json.dumps([check(r)["status"] for r in json.load(sys.stdin)]))')
+    try:
+        done = subprocess.run([sys.executable, '-c', program], input=json.dumps(requests), capture_output=True, text=True,
+                              timeout=seconds, env=dict(os.environ, PYTHONPATH=SOURCE))
+    except subprocess.TimeoutExpired:
+        return ['timeout'] * len(cases)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return [done.stderr.strip()[-200:]] * len(cases)
+
+
+class ExactConstantsTests(unittest.TestCase):
+    """An exact key and an exact answer are the same number or they are not: a small difference is a difference."""
+
+    def test_a_small_exact_difference_is_wrong_in_equivalent_and_exact_mode(self):
+        for mode in ('equivalent', 'exact'):
+            for student, key in [('0', '(1/2)**40'), ('(1/2)**41', '(1/2)**40'), ('-(1/2)**40', '(1/2)**40'),
+                                 ('0', '(1/6)**20'), ('1/2**49', 'binomial(50,50)/2**50'),
+                                 ('0', 'exp(-30)'), ('exp(-31)', 'exp(-30)'), ('1 + 10**-40', '1'),
+                                 ('sqrt(2) + 10**-30', 'sqrt(2)')]:
+                with self.subTest(mode=mode, student=student, key=key):
+                    self.assertEqual(status(mode, student, key), 'wrong')
+
+    def test_the_same_small_exact_number_in_other_spellings_is_right(self):
+        for student, key in [('2**-40', '(1/2)**40'), ('1/1099511627776', '(1/2)**40'), ('exp(-15)**2', 'exp(-30)'),
+                             ('sqrt(2)*sqrt(3)', 'sqrt(6)'), ('sqrt(3 + 2*sqrt(2))', '1 + sqrt(2)'),
+                             ('sin(x)**2 + cos(x)**2', '1')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('equivalent', student, key, vars='x'), 'correct')
+
+    def test_a_small_exact_difference_is_wrong_in_set_mode(self):
+        self.assertEqual(status('set', '0, 1', '(1/2)**40, 1'), 'wrong')
+        self.assertEqual(status('set', '(1/2)**40, 1', '1, 2**-40'), 'correct')
+
+    def test_decimal_numbers_keep_their_noise_but_never_an_absolute_amount(self):
+        self.assertEqual(status('equivalent', '0.1 + 0.2', '0.3'), 'correct')
+        self.assertEqual(status('equivalent', '0.33333333333333', '1/3'), 'correct')
+        self.assertEqual(status('equivalent', '1.602*10**(-19)', '1.602e-19'), 'correct')
+        self.assertEqual(status('equivalent', '1.602*10**(-19)', '-1.602*10**(-19)'), 'wrong')
+        self.assertEqual(status('equivalent', '0', '9.11*10**(-31)'), 'wrong')
+        self.assertEqual(status('equivalent', '1.0000001', '1'), 'wrong')
+        self.assertEqual(status('set', '0, 1', '9.11*10**(-31), 1'), 'wrong')
+        self.assertEqual(status('set', '0.30000000000000004, 1', '0.3, 1'), 'correct')
+
+    def test_a_free_symbol_that_cancels_does_not_widen_the_comparison(self):
+        self.assertEqual(status('equivalent', 'x + 2**-40', 'x', vars='x'), 'wrong')
+        self.assertEqual(status('equivalent', 'x + 1e-19', 'x', vars='x'), 'wrong')
+        self.assertEqual(status('equivalent', 'x + 0.5', 'x + 0.5000000000001', vars='x'), 'correct')
+
+
+class NumericDefaultToleranceTests(unittest.TestCase):
+    """Numeric mode with no rule allows a difference of 1e-8 of the key, not an absolute amount."""
+
+    def test_small_keys_are_compared_by_their_own_size(self):
+        for student, key in [('1.602e-19', '-1.602e-19'), ('0', '-1.602e-19'), ('0', '6.626e-34'), ('6.626e-35', '6.626e-34'),
+                             ('0', '3.2e-9'), ('5e-9', '0'), ('1e-12', '0')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('numeric', student, key), 'wrong')
+
+    def test_the_noise_of_a_float_is_still_allowed(self):
+        for student, key in [('3.2e-9', '3.2e-9'), ('3.2000000001e-9', '3.2e-9'), ('1.0000000005', '1'),
+                             ('0.1 + 0.2', '0.3'), ('1000000.005', '1000000'), ('0', '0'), ('6.626e-34', '6.626e-34')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('numeric', student, key), 'correct')
+        for student, key in [('1.00000002', '1'), ('1000000.5', '1000000'), ('3.2000001e-9', '3.2e-9')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('numeric', student, key), 'wrong')
+
+    def test_a_tiny_imaginary_part_is_not_ignored_next_to_a_tiny_value(self):
+        self.assertEqual(status('numeric', '1e-19*I', '0'), 'wrong')
+        self.assertEqual(status('numeric', '1 + 1e-12*I', '1'), 'correct')
+        self.assertEqual(status('numeric', '1 + 1e-6*I', '1'), 'wrong')
+
+
+class DivergentKeysInNumericModeTests(unittest.TestCase):
+    KEYS = [('Limit(x**2, x, oo)', 'x'), ('Sum(n, (n, 1, oo))', 'n'), ('Sum(1/n, (n, 1, oo))', 'n'),
+            ('Integral(x, (x, 0, oo))', 'x'), ('Integral(1/x, (x, 1, oo))', 'x'), ('Integral(exp(x), (x, 0, oo))', 'x')]
+
+    def test_a_divergent_key_is_the_infinity_it_stands_for(self):
+        cases = [('numeric', student, key, {'vars': variables, **more})
+                 for key, variables in self.KEYS
+                 for student, more in [('oo', {}), ('oo', {'tolerance': '5%'}), ('oo', {'sigfigs': '3'}),
+                                       ('-oo', {}), ('19', {}), ('1e400', {}), ('zoo', {}), ('19', {'tolerance': '5%'})]]
+        expected = ['correct' if student == 'oo' else 'wrong' for _, student, _, _ in cases]
+        self.assertEqual(statuses_within(120, cases), expected)
+
+    def test_a_divergent_key_with_a_tolerance_returns_quickly(self):
+        self.assertEqual(statuses_within(60, [('numeric', '19', 'Integral(1/x, (x, 1, oo))', {'vars': 'x', 'tolerance': '5%'})]), ['wrong'])
+        self.assertEqual(statuses_within(60, [('numeric', '19', 'Sum(n, (n, 1, oo))', {'vars': 'n', 'tolerance': '0.5'})]), ['wrong'])
+
+    def test_a_convergent_key_is_still_a_number(self):
+        cases = [('numeric', '0.8862', 'Integral(exp(-x**2), (x, 0, oo))', {'vars': 'x', 'tolerance': '0.001'}),
+                 ('numeric', 'sqrt(pi)/2', 'Integral(exp(-x**2), (x, 0, oo))', {'vars': 'x', 'tolerance': '0'}),
+                 ('numeric', '2', 'Sum(1/2**n, (n, 0, oo))', {'vars': 'n', 'tolerance': '0'}),
+                 ('numeric', '0.5', 'Integral(x, (x, 0, 1))', {'vars': 'x'}),
+                 ('numeric', '0.9', 'Integral(exp(-x**2), (x, 0, oo))', {'vars': 'x', 'tolerance': '0.001'})]
+        self.assertEqual(statuses_within(120, cases), ['correct'] * 4 + ['wrong'])
+
+
+class BeyondTheRangeOfAFloatTests(unittest.TestCase):
+    def test_a_tolerance_below_the_fifteenth_digit_of_a_huge_key_is_kept(self):
+        key, student = '10**400', '10**400 + 10**380'
+        for tolerance in ('0', '1', '1e379'):
+            with self.subTest(tolerance=tolerance):
+                self.assertEqual(status('numeric', student, key, tolerance=tolerance), 'wrong')
+        for tolerance in ('1e380', '1e381', '0.01%'):
+            with self.subTest(tolerance=tolerance):
+                self.assertEqual(status('numeric', student, key, tolerance=tolerance), 'correct')
+        self.assertEqual(status('numeric', '2**1024 + 10**290', '2**1024', tolerance='1'), 'wrong')
+        self.assertEqual(status('numeric', '2**1024 + 10**290', '2**1024', tolerance='1e290'), 'correct')
+
+    def test_tiny_values_are_not_turned_into_zero(self):
+        for student, key, more in [('0', '1e-400', {'tolerance': '1%'}), ('0', '1e-400', {}), ('1e-400', '0', {}),
+                                   ('1e-400', '0', {'tolerance': '1%'}), ('0', '1e-400', {'sigfigs': '3'}),
+                                   ('2e-375', '1/factorial(200)', {'tolerance': '1%'}), ('1.1e-400', '1e-400', {}),
+                                   ('1.1e-400', '1e-400', {'tolerance': '1%'}), ('1e-400', '-1e-400', {})]:
+            with self.subTest(student=student, key=key, more=more):
+                self.assertEqual(status('numeric', student, key, **more), 'wrong')
+        for student, key, more in [('1e-400', '1e-400', {}), ('1.001e-400', '1e-400', {'tolerance': '1%'}),
+                                   ('0', '1e-400', {'tolerance': '1e-300'}), ('1e-400', '0', {'tolerance': '1e-399'}),
+                                   ('1.0004e-400', '1e-400', {'sigfigs': '3'}), ('0', '1e-400', {'decplaces': '2'}),
+                                   ('1e-400', '0', {'decplaces': '2'}), ('1/factorial(200)', '1/factorial(200)', {'tolerance': '1%'})]:
+            with self.subTest(student=student, key=key, more=more):
+                self.assertEqual(status('numeric', student, key, **more), 'correct')
+
+    def test_above_the_exponent_cap_numbers_are_equal_only_to_15_digits(self):
+        self.assertEqual(status('numeric', '1e20000', '1e20000', tolerance='1%'), 'correct')
+        self.assertEqual(status('numeric', '1.0000000000000000001e20000', '1e20000'), 'correct')
+        self.assertEqual(status('numeric', '1.001e20000', '1e20000', tolerance='1%'), 'wrong')
+        self.assertEqual(status('numeric', '1.001e20000', '1e20000', sigfigs='2'), 'wrong')
+
+
+if __name__ == '__main__':
+    unittest.main()

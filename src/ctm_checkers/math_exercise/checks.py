@@ -6,9 +6,9 @@ import cmath
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Basic, Expr, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
-from .numeric import exact_within_tolerance, round_places, sigfigs_round, within_tolerance
+from .numeric import evaluated as _evaluated, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
 
 
@@ -38,22 +38,57 @@ def same_non_finite(a, b):
     return bool(a == b) and not a.has(S.NaN)
 
 
-def _evaluated(e):
-    """The expression with its Sum, Integral and Limit evaluated, so that a divergent key such as
-    Limit(x**2, x, oo) is the infinity it stands for; unchanged when SymPy cannot evaluate it."""
+_NOISE = 1e-10
+_EXACT_DIGITS = 50
+_EXACT_NOISE = 1e-30
+
+
+def same_number(a, b, d, noise=_NOISE):
+    """True if a and b are the same number, d being simplify(a - b).
+
+    When neither contains a decimal number (an exact key and an exact answer), the difference decides: a
+    difference that SymPy proves nonzero, such as 2**-40 or exp(-30), means a different number however small.
+    Only a difference that SymPy can neither reduce to zero nor prove nonzero (an identity it does not know)
+    is read at 50 digits, and counts as zero below 1e-30 of the size of the two values. When a decimal
+    number is involved, its binary noise is allowed: a difference up to noise (1e-10, in a set 1e-8), scaled by the
+    size of the larger of the two values when that is below 1, so 1.602e-19 and -1.602e-19, or 0 and 6.626e-34,
+    differ. (From 1 up the allowance stays noise.)
+    (When a or b has a free symbol that cancels in the difference, the size is that of the decimal
+    numbers written in them, and 1 for an exact comparison.)"""
+    if d == 0:
+        return True
+    if not d.is_number:
+        return False
+    if non_finite(d):
+        return abs(complex(d.evalf())) < noise        # nan and infinities are decided by same_non_finite
+    decimals = a.atoms(Float) | b.atoms(Float)
+    if not decimals and d.is_zero is False:
+        return False
+    digits = 15 if decimals else _EXACT_DIGITS
     try:
-        return e.doit()
-    except Exception:
-        return e
+        if a.is_number and b.is_number:
+            scale = max(abs(complex(a.evalf(digits))), abs(complex(b.evalf(digits))))
+        else:
+            scale = max((abs(float(f)) for f in decimals), default=1.0)
+        return abs(complex(d.evalf(digits))) <= (noise * min(1.0, scale) if decimals else _EXACT_NOISE * scale)
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
 _MAX_EXPONENT = 10000
 
 
-def big_num_equal(es, ec, request):
-    """numeric mode for values SymPy keeps finite but a float cannot hold (1e400): the same rules as
-    num_equal. A tolerance (absolute or in percent) is compared in SymPy; for significant figures, and with no
-    rule, both values are scaled by 10**-k (k the exponent of the key), which keeps the comparison exact. None when the rules cannot be applied."""
+def _tiny(e, z):
+    """True when the nonzero number e became 0 as the float z: it is below the range of a float."""
+    return z == 0 and e != 0
+
+
+def big_num_equal(es, ec, request, local=None):
+    """numeric mode for values SymPy keeps finite but a float cannot hold (1e400, 1e-400): the same rules as
+    num_equal. A tolerance (absolute or in percent) is compared exactly, from the values as written (see
+    exact_within_tolerance); for significant figures, and with no rule, both values are scaled by 10**-k (k the
+    exponent of the larger value), which keeps the comparison exact. None when the rules cannot be applied
+    (an exponent above 10000, a tolerance that is not a number)."""
     if not (es.is_real and ec.is_real and es.is_finite and ec.is_finite):
         return None
     try:
@@ -62,6 +97,9 @@ def big_num_equal(es, ec, request):
             return None
         if not request["sigfigs"].strip() and not request["decplaces"].strip() and request["tolerance"].strip():
             spec = request["tolerance"].strip()
+            decided = exact_within_tolerance(request["student"], request["correct"], spec, local or {}, max_exponent=_MAX_EXPONENT)
+            if decided is not None:
+                return decided
             number = spec[:-1].strip() if spec.endswith("%") else spec
             written = Decimal(number)
             if not written.is_finite() or abs(written.as_tuple().exponent) > _MAX_EXPONENT or len(written.as_tuple().digits) > 64:
@@ -70,7 +108,12 @@ def big_num_equal(es, ec, request):
             rs, rc = Rational(str(es)), Rational(str(ec))
             tolerance = abs(rc) * Rational(number) / 100 if spec.endswith("%") else Rational(number)
             return bool(abs(rs - rc) <= tolerance)
-        k = int(sym_floor(sym_log(abs(ec), 10))) if ec != 0 else 0
+        if request["decplaces"].strip() and max(abs(es), abs(ec)) < Rational(1, 10**300):
+            # below the range of a float, both values are read as the decimals they print (15 digits) and rounded exactly
+            n = int(request["decplaces"])
+            return round_exact(Rational(str(es)), n) == round_exact(Rational(str(ec)), n)
+        reference = ec if ec != 0 else es
+        k = int(sym_floor(sym_log(abs(reference), 10))) if reference != 0 else 0
         sv, cv = float(es / S(10)**k), float(ec / S(10)**k)
         if not (isfinite(sv) and isfinite(cv)):
             return None
@@ -91,7 +134,7 @@ def num_equal(sv, cv, request, exact=None):
     if request["tolerance"].strip():
         decided = exact() if exact else None
         return within_tolerance(sv, cv, request["tolerance"]) if decided is None else decided
-    return abs(sv - cv) <= 1e-8 * max(1.0, abs(cv))
+    return abs(sv - cv) <= 1e-8 * abs(cv)
 
 
 def check(request):
@@ -117,7 +160,7 @@ def check(request):
                 found = None
                 for ci in unmatched:
                     d = simplify(si - ci)
-                    same = d == 0 or (d.is_number and abs(complex(d.evalf())) < 1e-8)
+                    same = same_number(si, ci, d, noise=1e-8)
                     if not same and non_finite(d):
                         same = same_non_finite(si, ci)
                     if same:
@@ -137,23 +180,26 @@ def check(request):
         _mc = parse_expr(request["correct"],  local_dict=_local, transformations=TRANSFORMATIONS)
 
         if mode == "numeric":
-            sv, cv = complex(_ms.evalf()), complex(_mc.evalf())
-            if not (cmath.isfinite(sv) and cmath.isfinite(cv)):
-                # oo, -oo, or a number beyond the range of a float (1e400): compare in SymPy, which
-                # keeps them apart (a float comparison of inf with 1 or 1e308 accepts them).
-                es, ec = _ms.evalf(), _mc.evalf()
-                ok = big_num_equal(es, ec, request)
+            # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
+            # a key that diverges is the infinity it stands for.
+            _ms, _mc = evaluated_if_unbounded(_ms), evaluated_if_unbounded(_mc)
+            es, ec = _ms.evalf(), _mc.evalf()
+            sv, cv = complex(es), complex(ec)
+            if not (cmath.isfinite(sv) and cmath.isfinite(cv)) or _tiny(es, sv) or _tiny(ec, cv):
+                # oo, -oo, a number beyond the range of a float (1e400) or below it (1e-400): compare in SymPy,
+                # which keeps them apart (a float comparison of inf with 1 or 1e308, or of 0 with 1e-400, accepts them).
+                ok = big_num_equal(es, ec, request, _local)
                 if ok is None:
                     ok = bool(es == ec) and not es.has(S.NaN)
                 return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
-            if abs(sv.imag) > 1e-9 or abs(cv.imag) > 1e-9:
+            if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):
                 return {"status": "wrong", "score": 0.0}
             ok = num_equal(sv.real, cv.real, request, exact=lambda: exact_within_tolerance(
                 request["student"], request["correct"], request["tolerance"], _local))
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
         _d  = simplify(_ms - _mc)
-        _eq = (_d == 0) or (_d.is_number and abs(complex(_d.evalf())) < 1e-10)
+        _eq = same_number(_ms, _mc, _d)
         if not _eq and non_finite(_d):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:

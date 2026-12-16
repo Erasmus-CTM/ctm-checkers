@@ -6,6 +6,50 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.15.0 (Unreleased)
+
+### Grading changes
+
+- **SMALL-VALUES: small exact numbers and constants are no longer the same as zero or as each other; one golden row changes
+  (`math_exercise/requests-supplement` `3681105d367c1848`, `numeric` mode, no rule, key `0`, answer `5e-9`: correct 1.0 before, wrong 0.0 now).**
+  Three checks treated any difference below a fixed absolute amount as "the same number", which made a small key accept nearly anything small.
+  - `equivalent` and `exact` mode: when the key and the answer have no decimal numbers in them (exact fractions, powers, `exp`, roots), the
+    difference decides. A difference that SymPy proves nonzero is a different number however small: `(1/2)**40` no longer accepts `0`,
+    `(1/2)**41` or `-(1/2)**40`; `exp(-30)` no longer accepts `0` or `exp(-31)`. Only a difference that SymPy can neither reduce to zero
+    nor prove nonzero (an identity it does not know) is read at 50 digits and counts as zero below 1e-30 of the size of the two values.
+  - When a decimal number is in the key or the answer, its binary noise is still allowed, as before, but as a difference of at most 1e-10
+    (in `set` mode 1e-8) times the size of the larger of the two values when that is below 1: `-1.602*10**(-19)` no longer accepts
+    `1.602*10**(-19)`, and `0` no longer accepts `9.11*10**(-31)`. From size 1 up the allowance is still 1e-10 (1e-8), as before.
+  - `set` mode uses the same rule for each pair of items.
+  - `numeric` mode with no rule: the allowance is 1e-8 times the key, not 1e-8 times the larger of 1 and the key. For a key below 1 this is
+    stricter: `-1.602e-19` no longer accepts `1.602e-19` or `0`, and `6.626e-34` no longer accepts `0` or `6.626e-35`. A key of `0` accepts only
+    `0`. Keys of size 1 and above are graded as before. The imaginary part that `numeric` mode ignores (1e-9) is likewise scaled by the size of the
+    value when that is below 1, so `1e-19*I` is no longer `0`.
+  Tests: `tests/test_constants_and_range.py` (all fail before, except the checks that pin what stays right).
+  Golden diff: one row, as above; the other 9,499 of 9,500 rows reproduce.
+- **`numeric` mode grades a key that diverges as the infinity it stands for.** A `Sum`, `Integral` or `Limit` that reaches infinity is
+  evaluated first, as in the other modes, so `Limit(x**2, x, oo)`, `Sum(n, (n, 1, oo))`, `Sum(1/n, (n, 1, oo))` and `Integral(x, (x, 0, oo))`
+  with the answer `oo` are correct (they were an error or wrong), and any other answer is wrong. A key such as `Integral(1/x, (x, 1, oo))` with
+  `tolerance: 5%` no longer keeps the page busy for minutes: a margin that is infinite, or that holds a `Sum`, `Integral` or `Limit` that SymPy
+  cannot evaluate, is not evaluated to 60 digits, and the values decide in floating point. Convergent keys are graded as before. Tests:
+  `tests/test_constants_and_range.py`. No golden row changes.
+- **`numeric` mode, numbers beyond the range of a float.** (1) An absolute tolerance on a number of more than 15 digits that SymPy keeps
+  finite but a float cannot hold (`1e400`, `10**400`) is compared exactly from the values as written, not from their 15-digit prints:
+  `10**400 + 10**380` is wrong for the key `10**400` at `tolerance: 0` and `tolerance: 1` (and `2**1024 + 10**290` for `2**1024` at
+  `tolerance: 1`), and right at `tolerance: 1e380`. (2) A value below the range of a float (`1e-400`, `1/factorial(200)`) is no longer turned
+  into `0`: `1e-400` against `0` is wrong at `tolerance: 1%`, with significant figures and with no rule, right at an absolute tolerance of `1e-300`
+  and, with `decplaces: 2`, right (both round to 0.00). (3) Unchanged and now written down: a number with an exponent above 10000 is not
+  compared by tolerance, `decplaces` or `sigfigs`; it is right only when it equals the key to the 15 digits SymPy keeps of it (`1.001e20000`
+  is wrong for `1e20000` at 1%). The exponent bound also keeps `exp(10**9)` and a tolerance of `1e999999999` from hanging the page. Tests:
+  `tests/test_constants_and_range.py`. No golden row changes.
+
+### Fixes
+
+- **The question tests of a `.qmd` file find the bare fence ```` ```math-exercise ````** that the filter renders, as well as ```` ```{.math-exercise} ````
+  and the older ```` ```{math-exercise} ````. Before, an exercise written with the bare fence was rendered and graded but its `#| tests:` never ran
+  from `question-tests.py lesson.qmd`. Only the bare word `math-exercise` counts (as for Pandoc, ```` ```math-exercise-notes ```` and
+  ```` ```math-exercise extra ```` are not exercises). Test: `tests/test_authored.py`.
+
 ## 0.14.0 (Unreleased)
 
 ### Grading changes
@@ -30,7 +74,7 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
-- **Audit 2026-12-12 (F04): the power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
+- **The power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
   Python mirror in `student_input.py`) refuses `sin^2(x)`, `sin^-2(x)`, `2sin^2(x)` and `sin^y(x)` (a trigonometric name, a `^`, and then a
   bare group or a call) with the message "You cannot take a power of a trig function by writing sin^. The square of the value of \(\sin(x)\)
   is typed in as sin(x)^2.  The inverse of \(\sin(x)\) is written asin(x) and not \(\sin^{-1}(x)\) .", one message for each name, in every
@@ -48,7 +92,7 @@ diff (docs/goldens.md).
   token for), and an index after the name (`sin[1]^2(x)`) is a case of both readers. ctm-stack compares the Python reader with PHP over the
   sweep of answers in every mode (`tests/native/test_php_parity_inputs.py`).
 
-- **Audit 2026-12-12 (F08): wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
+- **Wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
   question variables, feedback variables and answers now say only what the native code does (`engine.py`, `student_input.py`,
   `tools/stack_native/check_validation.py`, `tools/stack_native/validation.php`, `tests/stack/test_forbidden_variables.py`,
   `tests/stack/test_nested_collections.py`, `docs/api.md`, `docs/goldens.md`, `README.md` and this file). No behaviour changes.
@@ -62,7 +106,7 @@ diff (docs/goldens.md).
   `tests/stack/test_equiv_admission.py` with `tests/stack/data/php-equiv-admission.json.gz` (the verdicts of STACK's PHP class) and
   `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
   are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
-  lists the line that this admission accepts and STACK refuses (an operator word without an operand); the trigonometric power, which this admission accepted when the entry was written, is refused on a line since the F04 entry above (the golden file was written again: eight rows).
+  lists the line that this admission accepts and STACK refuses (an operator word without an operand); the trigonometric power, which this admission accepted when the entry was written, is refused on a line since the entry on the power of a trigonometric function above (the golden file was written again: eight rows).
   Second review: a call of a function of Maxima's string library in an expression (`x+ascii(65)=0`, `x=ascii(92)`) is refused with the same
   reason (a text in an expression is a comment that is not on a line of its own); the mutation script counts its equivalent mutants apart
   from the killed ones (48 mutants, 46 killed, 2 equivalent).
@@ -295,15 +339,15 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
-- **GR-1 (30 Oct audit, critical):** in `numeric` mode a tolerance is now
+- **Numeric tolerance decided exactly:** in `numeric` mode a tolerance is now
   inclusive on both sides of the key, decided exactly: the answer and the key
   are parsed again with decimal literals as rationals (1.1 is 11/10) and
   compared with the tolerance as written, absolute or a percentage of the
   key; an irrational difference is compared at 60 digits. In binary floating
   point `1.1 - 1` is `0.10000000000000009`, so `1.1` was wrong and `0.9`
   correct for key 1 and tolerance 0.1. A first version read values at 15
-  significant digits, which loosened keys of more than 15 digits; the internal
-  audit of 20 Nov found it, the exact comparison replaces it. Literals of more
+  significant digits, which loosened keys of more than 15 digits; the exact
+  comparison replaces it. Literals of more
   than 64 digits or exponents, and values that are not finite real numbers,
   keep the floating-point comparison. `compute_key` follows the same rule.
   Test: `tests/test_tolerance_boundary.py`. Golden diff: no row changes;
@@ -311,15 +355,15 @@ diff (docs/goldens.md).
 
 ### Security
 
-- **A-01 / M3:** learner answers are admitted by token, never evaluated (see
-  "Admission" in docs/api.md). Before, only `__` was refused, so an answer
+- **Learner answers are admitted by token, never evaluated:** see
+  "Admission" in docs/api.md. Before, only `__` was refused, so an answer
   box could run `eval`, `getattr`, string literals and attribute access in
   the grading interpreter, also in exam builds. Verdicts are unchanged: all
   619 distinct learner strings of the golden tables and the umbrella's parity
   answers are admitted, and the 9,500 golden rows reproduce. The text checked
   is the stripped text that parse_expr evaluates, and text that does not
-  tokenize is refused: the internal audit of 20 Nov ran Python through a first
-  version with one leading control character (`\x0b`). Not addressed:
+  tokenize is refused: a first version let Python through with one leading
+  control character (`\x0b`). Not addressed:
   answers whose evaluation is slow (`9^9^9^9`); the page's Stop ends such a
   check. Test: `tests/test_learner_admission.py`.
 
@@ -1516,7 +1560,7 @@ existing row changes; math-exercise's tables do not change (H2).
 ## 0.3.0 (21 October 2026)
 
 STACK: a student answer may no longer name a question variable or a
-feedback variable (S-01, the stack-sympy audit's critical finding; step-2
+feedback variable (S-01, from the stack-sympy review; step-2
 design §9, order 1). A MINOR release, as every release that changes a
 verdict while `0.x`; stack-sympy pins it. math-exercise's tables do not
 change (H2).

@@ -1,4 +1,4 @@
-"""A-01 (M3 of the 26 Oct 2026 review): a learner's answer cannot run Python.
+"""A learner's answer cannot run Python.
 
 math-exercise parses answers with SymPy's parse_expr, which evaluates the
 text as Python. Before, admit() rejected only "__". AGPL-3.0-or-later.
@@ -36,9 +36,9 @@ class LearnerAdmissionTests(unittest.TestCase):
                     admit_text(text, 'x y')
 
     def test_text_that_only_tokenizes_once_stripped_is_refused(self):
-        # Audit of 20 Nov 2026, finding 1: parse_expr evaluates s.strip(); a
-        # leading or trailing control character made the raw text fail to
-        # tokenize, and the admission let it through.
+        # parse_expr evaluates s.strip(); a leading or trailing control
+        # character made the raw text fail to tokenize, and the admission
+        # let it through.
         payload = "eval('setattr(eval(chr(95)), 1, 1)')"
         for text in ["\x0b" + payload, "\x1c" + payload, payload + "\x1f", "\x0c\x0b" + payload,
                      payload + ", (", "(" + payload]:

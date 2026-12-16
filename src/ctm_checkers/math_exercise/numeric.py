@@ -34,17 +34,42 @@ def parse_tolerance(spec, ref):
     return float(spec)
 
 
-# GR-1: |student - key| <= tolerance is decided exactly. The answer and the key
+# |student - key| <= tolerance is decided exactly. The answer and the key
 # are parsed again with decimal literals as rationals (1.1 is 11/10, as
 # written), and the tolerance as written (an absolute value or a percentage
 # of the key). A rational difference is compared exactly, any other (pi,
 # sqrt(2)) at 60 significant digits. In binary floating point 1.1 - 1 is
 # 0.10000000000000009, so 1.1 was wrong and 0.9 correct for key 1 and
-# tolerance 0.1; reading values at 15 digits instead (the first fix) loosened
-# keys of more than 15 digits (audit of 20 Nov, finding 3). When the exact
-# comparison cannot be made (an infinite or complex value, a tolerance that
-# is not a number) the floating-point comparison of the values decides.
-def exact_within_tolerance(student, correct, spec, local):
+# tolerance 0.1. Reading the values at 15 digits instead would loosen keys
+# of more than 15 digits. When the exact comparison cannot be made (an
+# infinite or complex value, a tolerance that is not a number) the
+# floating-point comparison of the values decides. max_exponent bounds the
+# exponent of every literal and of the tolerance: 64 by default, so that a
+# literal such as 1e999999999 is never built as an integer; the comparison
+# of numbers beyond the range of a float passes a larger bound.
+
+def evaluated(e):
+    """The expression with its Sum, Integral and Limit evaluated, so that a divergent key such as
+    Limit(x**2, x, oo) is the infinity it stands for; unchanged when SymPy cannot evaluate it."""
+    try:
+        return e.doit()
+    except Exception:
+        return e
+
+
+def evaluated_if_unbounded(e):
+    """evaluated(e) for a Sum, Integral or Limit that reaches infinity (its numerical value would be
+    an error or an arbitrary number when it diverges), else e itself: a definite integral is left to
+    the numerical evaluation, which does not integrate symbolically."""
+    import sympy as sp
+    if not (isinstance(e, sp.Basic) and e.has(sp.Sum, sp.Integral, sp.Limit)):
+        return e
+    if not (e.has(sp.Limit) or e.has(sp.oo) or e.has(-sp.oo)):
+        return e
+    return evaluated(e)
+
+
+def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
     """True or False, or None when the exact comparison does not apply."""
     import sympy as sp
     from sympy.parsing.sympy_parser import rationalize
@@ -57,7 +82,7 @@ def exact_within_tolerance(student, correct, spec, local):
         # A tolerance is author data, but bound it: Rational("1e999999999")
         # would build a billion-digit integer.
         written = Decimal(number)
-        if not written.is_finite() or abs(written.as_tuple().exponent) > 64 or len(written.as_tuple().digits) > 64:
+        if not written.is_finite() or abs(written.as_tuple().exponent) > max_exponent or len(written.as_tuple().digits) > 64:
             return None
         tolerance = sp.Rational(number)
         # The same bound on the literals of the answer and the key: as
@@ -65,11 +90,11 @@ def exact_within_tolerance(student, correct, spec, local):
         import re
         for literal in re.findall(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", student + " " + correct):
             mantissa, _, exponent = literal.lower().partition("e")
-            if len(mantissa) > 64 or (exponent and abs(int(exponent)) > 64):
+            if len(mantissa) > 64 or (exponent and abs(int(exponent)) > max_exponent):
                 return None
         transformations = TRANSFORMATIONS + (rationalize,)
-        s = parse_expr(student, local_dict=dict(local), transformations=transformations)
-        c = parse_expr(correct, local_dict=dict(local), transformations=transformations)
+        s = evaluated_if_unbounded(parse_expr(student, local_dict=dict(local), transformations=transformations))
+        c = evaluated_if_unbounded(parse_expr(correct, local_dict=dict(local), transformations=transformations))
         if percent:
             tolerance = sp.Abs(c) * tolerance / 100
         if tolerance.is_negative or not (s.is_number and c.is_number):
@@ -77,6 +102,10 @@ def exact_within_tolerance(student, correct, spec, local):
         margin = sp.Abs(s - c) - tolerance
         if margin.is_Rational:
             return bool(margin <= 0)
+        # An infinite margin, or a Sum, Integral or Limit that SymPy could not evaluate, is not
+        # evaluated to 60 digits: that can take unboundedly long. The values decide in floating point.
+        if margin.has(sp.oo, -sp.oo, sp.zoo, sp.nan, sp.Sum, sp.Integral, sp.Limit):
+            return None
         value = margin.evalf(60)
         if not (value.is_real and value.is_finite):
             return None

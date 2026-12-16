@@ -269,7 +269,7 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | `_math_response_json` with spaces | 0 | 3 |
 | matrix dimensions not checked | 0 | 1 |
 | equivalence tolerance 1e-6 instead of 1e-10 | 0 | 1 |
-| default numeric tolerance `1e-8 * abs(key)` instead of `1e-8 * max(1, abs(key))` | 0 | 1 |
+| default numeric tolerance `1e-8 * max(1, abs(key))` instead of `1e-8 * abs(key)` | 0 | 1 |
 | numeric mode: imaginary parts not rejected | 0 | 2 |
 | `inf` no longer `oo` | 0 | 2 |
 | `[` and `{` no longer protect commas in set answers | 0 | 3 |
