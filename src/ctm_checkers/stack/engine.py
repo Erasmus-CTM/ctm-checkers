@@ -749,7 +749,11 @@ def grade(question: dict, answers: Mapping[str, str], seed: int = 1, *, variant:
         if not result['valid']:
             for detail in input_results.values():
                 detail.pop('assessment', None)
-            return {'status': 'invalid', 'score': 0.0, 'inputs': input_results, 'prts': {}, 'feedback': result['feedback']}
+            text = result['feedback']
+            item = message('stack_answer_feedback', text, text=text)
+            checker = dict(score=0.0, feedback=html.escape(text), notes=[], note='', path=[],
+                           messages=[item], feedbackParts=[{'message': item}])
+            return {'status': 'invalid', 'score': 0.0, 'inputs': input_results, 'prts': {'checker': checker}, 'feedback': text}
         for name, assessment in result.get('assessment', {}).items():
             input_results[name]['assessment'] = assessment
         text = result['feedback']

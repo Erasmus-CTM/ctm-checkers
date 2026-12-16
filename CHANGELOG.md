@@ -26,6 +26,15 @@ diff (docs/goldens.md).
 - **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
   "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
 
+### Fixes
+
+- **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
+  graded with SymPy, a check written for the whole card that returns `{"valid": False, "feedback": "..."}` gave the student only "Check
+  the input and try again.", because the card shows the feedback of response trees and of inputs but ignores the top-level `feedback`
+  of the result. The engine now also fills the `checker` response tree with the message (escaped), which the card shows in the
+  `[[feedback:checker]]` place of the question, or in the result box when the question has no such place. No input is marked invalid.
+  Tests: `tests/stack/test_python_checker.py` (the card-level tests fail before; the test of the response-tree check passes before and after).
+
 ## 0.13.0 (Unreleased)
 
 ### Grading changes
