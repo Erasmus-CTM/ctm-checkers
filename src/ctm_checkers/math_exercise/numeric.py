@@ -57,16 +57,47 @@ def evaluated(e):
         return e
 
 
+def _decays_fast(e):
+    """True when e is a single definite integral to infinity whose integrand is already far below 1/x
+    at a large point: such an integral converges, and the numerical evaluation reads it, so the
+    (possibly very slow) symbolic integration is not started."""
+    import sympy as sp
+    if not isinstance(e, sp.Integral) or len(e.limits) != 1 or len(e.limits[0]) != 3:
+        return False
+    x, a, b = e.limits[0]
+    if b == sp.oo and a.is_finite:
+        sign = 1
+    elif a == -sp.oo and b.is_finite:
+        sign = -1
+    else:
+        return False
+    try:
+        for point in (10 ** 3, 10 ** 6):
+            value = abs(complex(sp.N(e.function.subs(x, sign * point), 20)))
+            if not value * point ** 1.5 < 1e-3:
+                return False
+    except Exception:
+        return False
+    return True
+
+
 def evaluated_if_unbounded(e):
     """evaluated(e) for a Sum, Integral or Limit that reaches infinity (its numerical value would be
     an error or an arbitrary number when it diverges), else e itself: a definite integral is left to
-    the numerical evaluation, which does not integrate symbolically."""
+    the numerical evaluation, which does not integrate symbolically. A convergent integral that
+    SymPy cannot solve in closed form stays as written, for the numerical evaluation to read; so
+    does one whose integrand falls off so fast that it converges."""
     import sympy as sp
     if not (isinstance(e, sp.Basic) and e.has(sp.Sum, sp.Integral, sp.Limit)):
         return e
     if not (e.has(sp.Limit) or e.has(sp.oo) or e.has(-sp.oo)):
         return e
-    return evaluated(e)
+    if _decays_fast(e):
+        return e
+    result = evaluated(e)
+    if isinstance(result, sp.Basic) and result.has(sp.Sum, sp.Integral, sp.Limit):
+        return e
+    return result
 
 
 def exact_within_tolerance(student, correct, spec, local, max_exponent=64):

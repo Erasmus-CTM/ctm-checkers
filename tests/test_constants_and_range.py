@@ -75,6 +75,34 @@ class ExactConstantsTests(unittest.TestCase):
         self.assertEqual(status('equivalent', 'x + 1e-19', 'x', vars='x'), 'wrong')
         self.assertEqual(status('equivalent', 'x + 0.5', 'x + 0.5000000000001', vars='x'), 'correct')
 
+    def test_a_sum_of_decimal_numbers_that_comes_to_zero_is_zero(self):
+        for key in ('0.1 + 0.2 - 0.3', '2*0.3 - 3*0.2', '1.1*3 - 3.3', '0.7*3 - 2.1', '4.2 - 4.1 - 0.1'):
+            for mode in ('equivalent', 'set', 'numeric'):
+                with self.subTest(key=key, mode=mode):
+                    self.assertEqual(status(mode, '0', key), 'correct')
+                    self.assertEqual(status(mode, key, '0'), 'correct')
+            with self.subTest(key=key, small='1e-9'):
+                self.assertEqual(status('equivalent', '1e-9', key), 'wrong')
+                self.assertEqual(status('numeric', '0.001', key), 'wrong')
+
+    def test_exact_numbers_that_are_zero_without_being_simplified_are_zero_in_numeric_mode(self):
+        for key in ('cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2', 'sqrt(2) + sqrt(3) - sqrt(5 + 2*sqrt(6))'):
+            with self.subTest(key=key):
+                self.assertEqual(status('numeric', '0', key), 'correct')
+                self.assertEqual(status('numeric', key, '0'), 'correct')
+                self.assertEqual(status('numeric', '0', key, tolerance='0.01'), 'correct')
+                self.assertEqual(status('numeric', '0.00001', key), 'wrong')
+        self.assertEqual(status('numeric', '0', 'exp(-1000)'), 'wrong')
+
+    def test_large_decimal_values_are_compared_in_proportion_to_themselves(self):
+        self.assertEqual(status('equivalent', '6.022e23', '6.022*10**23'), 'correct')
+        self.assertEqual(status('equivalent', '6.022*10**23', '6.022e23'), 'correct')
+        self.assertEqual(status('equivalent', '6.0221e23', '6.022e23'), 'wrong')
+
+    def test_a_decimal_coefficient_that_is_only_noise_is_noise(self):
+        self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.3*x', vars='x'), 'correct')
+        self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.31*x', vars='x'), 'wrong')
+
 
 class NumericDefaultToleranceTests(unittest.TestCase):
     """Numeric mode with no rule allows a difference of 1e-8 of the key, not an absolute amount."""
@@ -124,6 +152,16 @@ class DivergentKeysInNumericModeTests(unittest.TestCase):
                  ('numeric', '0.9', 'Integral(exp(-x**2), (x, 0, oo))', {'vars': 'x', 'tolerance': '0.001'})]
         self.assertEqual(statuses_within(120, cases), ['correct'] * 4 + ['wrong'])
 
+    def test_a_convergent_key_that_has_no_closed_form_is_still_a_number(self):
+        keys = [('Integral(x/(exp(x) - 1), (x, 0, oo))', 'pi**2/6'), ('Integral(x**3/(exp(x) - 1), (x, 0, oo))', 'pi**4/15'),
+                ('Integral(x**2/(exp(x) + 1), (x, 0, oo))', '3*zeta(3)/2'),
+                ('Integral(exp(-x)*sin(x)**10, (x, 0, oo))', '0.17575498530653')]
+        cases = []
+        for key, value in keys:
+            cases += [('numeric', value, key, {'vars': 'x'}), ('numeric', value, key, {'vars': 'x', 'tolerance': '0.001'}),
+                      ('numeric', value + ' + 0.1', key, {'vars': 'x'}), ('numeric', 'oo', key, {'vars': 'x'})]
+        self.assertEqual(statuses_within(60, cases), ['correct', 'correct', 'wrong', 'wrong'] * len(keys))
+
 
 class BeyondTheRangeOfAFloatTests(unittest.TestCase):
     def test_a_tolerance_below_the_fifteenth_digit_of_a_huge_key_is_kept(self):
@@ -136,6 +174,10 @@ class BeyondTheRangeOfAFloatTests(unittest.TestCase):
                 self.assertEqual(status('numeric', student, key, tolerance=tolerance), 'correct')
         self.assertEqual(status('numeric', '2**1024 + 10**290', '2**1024', tolerance='1'), 'wrong')
         self.assertEqual(status('numeric', '2**1024 + 10**290', '2**1024', tolerance='1e290'), 'correct')
+
+    def test_values_below_the_smallest_normal_float_are_compared_in_full(self):
+        self.assertEqual(status('numeric', '1.001e-322', '1e-322'), 'wrong')
+        self.assertEqual(status('numeric', '1e-322', '1e-322'), 'correct')
 
     def test_tiny_values_are_not_turned_into_zero(self):
         for student, key, more in [('0', '1e-400', {'tolerance': '1%'}), ('0', '1e-400', {}), ('1e-400', '0', {}),

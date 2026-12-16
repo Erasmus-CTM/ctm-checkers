@@ -49,7 +49,7 @@ MUTATIONS = {
                              'return "{" + ", ".join(_js_string(str(key)) + ": "', 1, (RECORDED,)),
     'matrix-dimensions': ('math_exercise/custom.py', 'if len(matrix_raw) != rows * cols:', 'if False:', 1, (RECORDED,)),
     'equivalence-tolerance': ('math_exercise/checks.py', '_NOISE = 1e-10', '_NOISE = 1e-6', 1, (RECORDED,)),
-    'default-tolerance': ('math_exercise/checks.py', '<= 1e-8 * abs(cv)', '<= 1e-8 * max(1.0, abs(cv))', 1, (RECORDED,)),
+    'default-tolerance': ('math_exercise/checks.py', 'max(1e-8 * abs(cv), 1e-15', 'max(1e-8 * max(1.0, abs(cv)), 1e-15', 1, (RECORDED,)),
     'imaginary-part': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
                        'if False:', 1, (RECORDED,)),
     'inf-local': ('math_exercise/parsing.py', '_local.setdefault("inf", oo)', 'pass', 1, (RECORDED,)),

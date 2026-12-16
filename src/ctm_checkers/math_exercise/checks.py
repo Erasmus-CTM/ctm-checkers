@@ -3,10 +3,11 @@ equivalent and exact modes, forms and the reject rule (moved verbatim from
 math-exercise 0.10.0's _math_check; the request's fields replace the
 _math_* globals that the page set)."""
 import cmath
+import sys
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
@@ -43,7 +44,37 @@ _EXACT_DIGITS = 50
 _EXACT_NOISE = 1e-30
 
 
-def same_number(a, b, d, noise=_NOISE):
+_FLOAT_RESOLUTION = 1e-14
+
+
+def written_scale(*texts):
+    """The size of the largest decimal number written in the texts, when they add or subtract numbers
+    (0.1 + 0.2 - 0.3, 4.2 - 4.1 - 0.1), and 0.0 otherwise. Such a sum has rounding noise of the size of its
+    terms, however small its value: that is the amount a value of 0 may carry. A product or a power
+    (9.11*10**(-31)) has noise only in proportion to its value, so it counts for nothing here."""
+    import re
+    largest = 0.0
+    for text in texts:
+        body = re.sub(r"(?<=[\d.])[eE][+-]?\d+", "", text)
+        body = re.sub(r"\*\*\s*\(?\s*[+-]?\s*\d+\)?", "", body)
+        if not re.search(r"[\w).]\s*[+-]", body):
+            continue
+        for mantissa, exponent in re.findall(r"(?<![\w.])(\d+\.\d*|\.\d+)(?:[eE]([+-]?\d+))?", text):
+            try:
+                largest = max(largest, abs(float(mantissa + "e" + (exponent or "0"))))
+            except (OverflowError, ValueError):
+                pass
+    return largest
+
+
+def allowance(noise, scale):
+    """The difference that counts as rounding noise between decimal numbers of the given size: noise
+    (1e-10) of the size when that is below 1, and never below the resolution of a float at that size, so a
+    large value (6.022e23) is compared in proportion to itself."""
+    return max(noise * min(1.0, scale), _FLOAT_RESOLUTION * scale)
+
+
+def same_number(a, b, d, noise=_NOISE, written=0.0):
     """True if a and b are the same number, d being simplify(a - b).
 
     When neither contains a decimal number (an exact key and an exact answer), the difference decides: a
@@ -51,17 +82,27 @@ def same_number(a, b, d, noise=_NOISE):
     Only a difference that SymPy can neither reduce to zero nor prove nonzero (an identity it does not know)
     is read at 50 digits, and counts as zero below 1e-30 of the size of the two values. When a decimal
     number is involved, its binary noise is allowed: a difference up to noise (1e-10, in a set 1e-8), scaled by the
-    size of the larger of the two values when that is below 1, so 1.602e-19 and -1.602e-19, or 0 and 6.626e-34,
-    differ. (From 1 up the allowance stays noise.)
+    size of the larger of the two values (and of the decimal numbers that are added or subtracted in what was
+    written, see written_scale) when that is below 1, so 1.602e-19 and -1.602e-19, or 0 and 6.626e-34,
+    differ, but 0.1 + 0.2 - 0.3 and 0 do not. From 1 up the allowance is noise, or the resolution of a float
+    at that size if that is more (6.022e23 and 6.022*10**23 are the same number).
     (When a or b has a free symbol that cancels in the difference, the size is that of the decimal
     numbers written in them, and 1 for an exact comparison.)"""
     if d == 0:
         return True
+    decimals = a.atoms(Float) | b.atoms(Float)
     if not d.is_number:
-        return False
+        if not decimals:
+            return False
+        # a decimal coefficient left over by a symbol that cancels (5.55e-17*x for 0.1*x + 0.2*x - 0.3*x)
+        try:
+            limit = allowance(noise, max(max((abs(float(f)) for f in decimals), default=1.0), written))
+            noise_terms = {f: 0 for f in d.atoms(Float) if abs(f) <= limit}
+            return bool(noise_terms) and simplify(d.xreplace(noise_terms)) == 0
+        except (OverflowError, TypeError, ValueError):
+            return False
     if non_finite(d):
         return abs(complex(d.evalf())) < noise        # nan and infinities are decided by same_non_finite
-    decimals = a.atoms(Float) | b.atoms(Float)
     if not decimals and d.is_zero is False:
         return False
     digits = 15 if decimals else _EXACT_DIGITS
@@ -70,7 +111,10 @@ def same_number(a, b, d, noise=_NOISE):
             scale = max(abs(complex(a.evalf(digits))), abs(complex(b.evalf(digits))))
         else:
             scale = max((abs(float(f)) for f in decimals), default=1.0)
-        return abs(complex(d.evalf(digits))) <= (noise * min(1.0, scale) if decimals else _EXACT_NOISE * scale)
+        if decimals:
+            return abs(complex(d.evalf(digits))) <= allowance(noise, max(scale, written))
+        # (a sum of terms of size 1 that is 0, as cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2, has no size of its own)
+        return abs(complex(d.evalf(digits))) <= _EXACT_NOISE * max(scale, 1.0)
     except (OverflowError, TypeError, ValueError):
         return False
 
@@ -79,8 +123,8 @@ _MAX_EXPONENT = 10000
 
 
 def _tiny(e, z):
-    """True when the nonzero number e became 0 as the float z: it is below the range of a float."""
-    return z == 0 and e != 0
+    """True when the nonzero number e became 0, or a subnormal float (which keeps fewer than 15 digits), as the float z: it is below the range of a float."""
+    return e != 0 and abs(z) < sys.float_info.min
 
 
 def big_num_equal(es, ec, request, local=None):
@@ -134,7 +178,8 @@ def num_equal(sv, cv, request, exact=None):
     if request["tolerance"].strip():
         decided = exact() if exact else None
         return within_tolerance(sv, cv, request["tolerance"]) if decided is None else decided
-    return abs(sv - cv) <= 1e-8 * abs(cv)
+    # a sum of decimal numbers that comes to 0 (0.1 + 0.2 - 0.3) carries noise of the size of its terms
+    return abs(sv - cv) <= max(1e-8 * abs(cv), 1e-15 * written_scale(request["student"], request["correct"]))
 
 
 def check(request):
@@ -160,7 +205,7 @@ def check(request):
                 found = None
                 for ci in unmatched:
                     d = simplify(si - ci)
-                    same = same_number(si, ci, d, noise=1e-8)
+                    same = same_number(si, ci, d, noise=1e-8, written=written_scale(request["student"], request["correct"]))
                     if not same and non_finite(d):
                         same = same_non_finite(si, ci)
                     if same:
@@ -196,10 +241,15 @@ def check(request):
                 return {"status": "wrong", "score": 0.0}
             ok = num_equal(sv.real, cv.real, request, exact=lambda: exact_within_tolerance(
                 request["student"], request["correct"], request["tolerance"], _local))
+            # An exact key and an exact answer that are the same number are right under any rule, though a float reads
+            # their difference as noise: cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2 is 0, not 1e-17.
+            if not ok and not (_ms.atoms(Float) or _mc.atoms(Float) or _ms.has(Integral, Sum, Limit) or _mc.has(Integral, Sum, Limit)) \
+                    and es.is_finite and ec.is_finite:
+                ok = same_number(_ms, _mc, simplify(_ms - _mc))
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
         _d  = simplify(_ms - _mc)
-        _eq = same_number(_ms, _mc, _d)
+        _eq = same_number(_ms, _mc, _d, written=written_scale(request["student"], request["correct"]))
         if not _eq and non_finite(_d):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:

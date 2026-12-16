@@ -19,11 +19,21 @@ diff (docs/goldens.md).
     nor prove nonzero (an identity it does not know) is read at 50 digits and counts as zero below 1e-30 of the size of the two values.
   - When a decimal number is in the key or the answer, its binary noise is still allowed, as before, but as a difference of at most 1e-10
     (in `set` mode 1e-8) times the size of the larger of the two values when that is below 1: `-1.602*10**(-19)` no longer accepts
-    `1.602*10**(-19)`, and `0` no longer accepts `9.11*10**(-31)`. From size 1 up the allowance is still 1e-10 (1e-8), as before.
+    `1.602*10**(-19)`, and `0` no longer accepts `9.11*10**(-31)`. From size 1 up the allowance is still 1e-10 (1e-8), and never less than
+    1e-14 of the value, so `6.022e23` and `6.022*10**23` are the same number (before, the allowance was below the resolution of a float).
+  - A sum of decimal numbers that comes to zero is zero: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1` accept `0`
+    and are accepted by it in `equivalent`, `set` and `numeric` mode. The allowance is then scaled by the largest decimal number written in
+    such a sum, not by its value (`5.5e-17`). A product or a power (`9.11*10**(-31)`) gets no such allowance. Likewise a decimal coefficient
+    that is only rounding noise next to a symbol that cancels: `0.1*x+0.2*x` is `0.3*x`.
+  - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
+    as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not.
+  - A number below the smallest normal float (`1e-322`) is compared in full, as the other tiny numbers are: `1.001e-322` is no longer
+    accepted for `1e-322` with no rule.
   - `set` mode uses the same rule for each pair of items.
   - `numeric` mode with no rule: the allowance is 1e-8 times the key, not 1e-8 times the larger of 1 and the key. For a key below 1 this is
     stricter: `-1.602e-19` no longer accepts `1.602e-19` or `0`, and `6.626e-34` no longer accepts `0` or `6.626e-35`. A key of `0` accepts only
-    `0`. Keys of size 1 and above are graded as before. The imaginary part that `numeric` mode ignores (1e-9) is likewise scaled by the size of the
+    `0`, except that a sum of decimal numbers coming to zero (above) carries its noise, up to 1e-15 of the largest decimal written. Keys of size
+    1 and above are graded as before. The imaginary part that `numeric` mode ignores (1e-9) is likewise scaled by the size of the
     value when that is below 1, so `1e-19*I` is no longer `0`.
   Tests: `tests/test_constants_and_range.py` (all fail before, except the checks that pin what stays right).
   Golden diff: one row, as above; the other 9,499 of 9,500 rows reproduce.
@@ -31,7 +41,9 @@ diff (docs/goldens.md).
   evaluated first, as in the other modes, so `Limit(x**2, x, oo)`, `Sum(n, (n, 1, oo))`, `Sum(1/n, (n, 1, oo))` and `Integral(x, (x, 0, oo))`
   with the answer `oo` are correct (they were an error or wrong), and any other answer is wrong. A key such as `Integral(1/x, (x, 1, oo))` with
   `tolerance: 5%` no longer keeps the page busy for minutes: a margin that is infinite, or that holds a `Sum`, `Integral` or `Limit` that SymPy
-  cannot evaluate, is not evaluated to 60 digits, and the values decide in floating point. Convergent keys are graded as before. Tests:
+  cannot evaluate, is not evaluated to 60 digits, and the values decide in floating point. Convergent keys are graded as before, also those
+  that SymPy cannot integrate in closed form (`Integral(x/(exp(x)-1), (x, 0, oo))` is `pi**2/6`; they are read numerically), and an integral
+  whose integrand falls off faster than `1/x**1.5` is not integrated symbolically first (`Integral(exp(-x)*sin(x)**10, (x, 0, oo))` took 37 s). Tests:
   `tests/test_constants_and_range.py`. No golden row changes.
 - **`numeric` mode, numbers beyond the range of a float.** (1) An absolute tolerance on a number of more than 15 digits that SymPy keeps
   finite but a float cannot hold (`1e400`, `10**400`) is compared exactly from the values as written, not from their 15-digit prints:
@@ -523,7 +535,7 @@ takes its false branch (S-11; step-2 design §9, order 7). A MINOR release
     too large" (before, a traceback).
 
   Tests: `tests/stack/test_undecided.py` (SameType, the notes of the three
-  tests, what is undecided, the numbers, the errors of the author, the audit's
+  tests, what is undecided, the numbers, the errors of the author, the earlier probe set's
   `crash.xml` and `numabs-branch.xml` probes through `grade`, the refusal
   of a number too large) and `tests/stack/test_assessment.py` (FacForm's
   domain); mutations (docs/goldens.md): `Undecided` not caught (13 rows),
@@ -636,7 +648,7 @@ takes its false branch (S-11; step-2 design §9, order 7). A MINOR release
     too large" (before, a traceback).
 
   Tests: `tests/stack/test_undecided.py` (SameType, the notes of the three
-  tests, what is undecided, the numbers, the errors of the author, the audit's
+  tests, what is undecided, the numbers, the errors of the author, the earlier probe set's
   `crash.xml` and `numabs-branch.xml` probes through `grade`, the refusal
   of a number too large) and `tests/stack/test_assessment.py` (FacForm's
   domain); mutations (docs/goldens.md): `Undecided` not caught (13 rows),
@@ -727,7 +739,7 @@ change (H2).
   the teacher answer". An absent or false `checkanswertype` checks nothing,
   as before. The answer test SameType does not change. Tests:
   `tests/stack/test_checkanswertype.py` (13 answers in 8 types of teacher's
-  answer with the native verdicts and messages, the audit's `eqtype.xml`,
+  answer with the native verdicts and messages, the earlier probe set's `eqtype.xml`,
   the option off, the question tests of the probe); mutations
   (docs/goldens.md): the check removed (43 rows), five rules of the table
   (14, 1, 1, 12 and 15 rows), the list message (19), the entries of a list
@@ -740,7 +752,7 @@ change (H2).
     pair and on the message of 102; the two others are lists whose entries
     have another type than the teacher's (`[1,2]` for `[1,[2,3]]`, and
     `[1,[2,3]]` for `[1,2]`), where STACK adds the entries underlined in red
-    and a display of the answer to the message. `eqtype.xml` (the audit's
+    and a display of the answer to the message. `eqtype.xml` (the earlier probe set's
     probe), 6 answers: `2*x+1`, `x` and `[1,2]` are invalid with "Your
     answer should be an equation, but is not." and no score; `y=2*x+1`
     scores 1; `x=1 or x=2` is valid and scores 0 (answer note
@@ -757,7 +769,7 @@ change (H2).
     | `stack/questions-project.jsonl` | 20 | 0 | 0 |
     | `stack/supplement.jsonl` | 0 | 143 | 0 |
 
-    - `probe-questions` (2): the answers `2*x+1` (the audit's) and `π` of
+    - `probe-questions` (2): the answers `2*x+1` (the earlier probe set's) and `π` of
       `eqtype.xml` (graded 0.0, now invalid: "Your answer should be an
       equation, but is not.").
     - `questions-project` (20): answers of the generated answer sets only.
@@ -818,7 +830,7 @@ change (H2).
   the teacher answer". An absent or false `checkanswertype` checks nothing,
   as before. The answer test SameType does not change. Tests:
   `tests/stack/test_checkanswertype.py` (13 answers in 8 types of teacher's
-  answer with the native verdicts and messages, the audit's `eqtype.xml`,
+  answer with the native verdicts and messages, the earlier probe set's `eqtype.xml`,
   the option off, the question tests of the probe); mutations
   (docs/goldens.md): the check removed (43 rows), five rules of the table
   (14, 1, 1, 12 and 15 rows), the list message (19), the entries of a list
@@ -831,7 +843,7 @@ change (H2).
     pair and on the message of 102; the two others are lists whose entries
     have another type than the teacher's (`[1,2]` for `[1,[2,3]]`, and
     `[1,[2,3]]` for `[1,2]`), where STACK adds the entries underlined in red
-    and a display of the answer to the message. `eqtype.xml` (the audit's
+    and a display of the answer to the message. `eqtype.xml` (the earlier probe set's
     probe), 6 answers: `2*x+1`, `x` and `[1,2]` are invalid with "Your
     answer should be an equation, but is not." and no score; `y=2*x+1`
     scores 1; `x=1 or x=2` is valid and scores 0 (answer note
@@ -848,7 +860,7 @@ change (H2).
     | `stack/questions-project.jsonl` | 20 | 0 | 0 |
     | `stack/supplement.jsonl` | 0 | 143 | 0 |
 
-    - `probe-questions` (2): the answers `2*x+1` (the audit's) and `π` of
+    - `probe-questions` (2): the answers `2*x+1` (the earlier probe set's) and `π` of
       `eqtype.xml` (graded 0.0, now invalid: "Your answer should be an
       equation, but is not.").
     - `questions-project` (20): answers of the generated answer sets only.
@@ -907,7 +919,7 @@ math-exercise's tables do not change (H2).
   kind of answer for each test, the numbers unchanged, the teacher's
   answer, the options before the answer, the three response trees of
   `examples/stack/supplement/numerical-applicability.xml` with the scores
-  and notes below, the audit's `numabs-branch.xml` and its question
+  and notes below, the earlier probe set's `numabs-branch.xml` and its question
   tests); mutations (docs/goldens.md): the check removed (37 rows), the
   teacher's answer not named (2), `cas_valid` true (27), the three notes
   (12, 3, 10), NumDecPlaces invalid for what is not a decimal literal
@@ -1017,7 +1029,7 @@ math-exercise's tables do not change (H2).
   kind of answer for each test, the numbers unchanged, the teacher's
   answer, the options before the answer, the three response trees of
   `examples/stack/supplement/numerical-applicability.xml` with the scores
-  and notes below, the audit's `numabs-branch.xml` and its question
+  and notes below, the earlier probe set's `numabs-branch.xml` and its question
   tests); mutations (docs/goldens.md): the check removed (37 rows), the
   teacher's answer not named (2), `cas_valid` true (27), the three notes
   (12, 3, 10), NumDecPlaces invalid for what is not a decimal literal
@@ -1139,7 +1151,7 @@ change (H2).
   including an empty one, stops the build. Tests: `tests/stack/test_importer.py`
   (`QuestionOptionTests`: the defaults, every option with another value and
   its message, the two values above, all unsupported options named in one
-  message, the audit's `examples/stack/probes/options.xml`); mutations
+  message, the earlier probe set's `examples/stack/probes/options.xml`); mutations
   (docs/goldens.md): the check not called (1 row), `complexno` (1) and
   `decimals` (1) not in the table, `none` (1,205) and `(` not accepted;
   six more that only the tests catch (the other four options, an empty
@@ -1381,7 +1393,7 @@ not change (H2).
 
 - **S-02: `E` and `I`.** Before, the engine read `I` as the imaginary unit
   and `E` as Euler's number (`expressions.py` `_NAMES`), so for
-  P = I²R the answer `-R` scored 1 (the audit's
+  P = I²R the answer `-R` scored 1 (the earlier probe set's
   `examples/stack/probes/physics-I.xml`), and `E` equalled `exp(1)`. STACK
   binds only `e: exp(1)`, `pi`, `Pi`, `PI` (`%pi`) and `i: %i`
   (`stackmaxima.mac:45-50`); `E` and `I` are a student's or an author's
@@ -1401,7 +1413,7 @@ not change (H2).
   values written with `E` 22, with `I` 40).
   - **Native STACK** (`tools/stack_native/dual.py`, STACK `10d3233`, Maxima
     5.46): 44 answer tests with `E`, `I`, `e`, `i`, `%e`, `%i`, `pi`, `Pi`,
-    `PI` (the physics probe, the audit's `E` rows, the supplement's
+    `PI` (the physics probe, the earlier probe set's `E` rows, the supplement's
     answers, complex numbers): the same verdict in all 42 AlgEquiv,
     SameType, EqualComAss and FacForm tests; the two numerical tests of a
     variable (`E`, `I` in NumAbsolute/NumRelative) are invalid here and
@@ -1560,7 +1572,7 @@ existing row changes; math-exercise's tables do not change (H2).
 ## 0.3.0 (21 October 2026)
 
 STACK: a student answer may no longer name a question variable or a
-feedback variable (S-01, from the stack-sympy review; step-2
+feedback variable (step-2
 design §9, order 1). A MINOR release, as every release that changes a
 verdict while `0.x`; stack-sympy pins it. math-exercise's tables do not
 change (H2).
@@ -1580,7 +1592,7 @@ change (H2).
   names on the author's side (`_qtest_answer`): no `stack.tests` row
   changes. Feedback variables are forbidden too: this engine's answer tests
   evaluate the student's expression where they are defined.
-  Tests: `tests/stack/test_forbidden_variables.py` (the audit's leak cases,
+  Tests: `tests/stack/test_forbidden_variables.py` (the earlier probe set's leak cases,
   their question tests, feedback variables, names inside expressions,
   names that only look alike, every golden answer row); five mutations
   (`tests/test_mutations.py`, docs/goldens.md).
@@ -1733,7 +1745,7 @@ as before, the STACK tables recorded from stack-sympy's own code included.
   browser tests of the report's pages (`test_report_ui.py`, run by
   `native-stack.yml` after the report);
   `tools/stack_native/`: its native STACK comparison, compliance report,
-  corpus replay and fixture import, and the stack-sympy audit's `dual.py`;
+  corpus replay and fixture import, and the earlier probe set's `dual.py`;
   `reports/stack-compliance/`: the report's Quarto project;
   `.github/workflows/native-stack.yml`: its CI (reusable: stack-sympy's site
   calls it at its pin and publishes the report). The report's browser parity
@@ -1773,7 +1785,7 @@ as before, the STACK tables recorded from stack-sympy's own code included.
   every example question (import, the cards of stack-sympy's site, variants
   at the site's seeds and, for CTM's own and the course's questions, at 1 to
   3, question tests and generated answers), and the probes of the
-  stack-sympy audit with their native verdicts. The legacy
+  earlier answer-test probes with their native verdicts. The legacy
   adapter (`golden.py verify --stack-legacy`, CI on Python 3.9 to 3.13 and in
   Pyodide 0.27.2 and 0.28.3) reproduces every row. The inputs: STACK's
   example questions in `examples/stack/` (their one home from now on,
