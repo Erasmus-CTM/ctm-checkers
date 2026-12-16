@@ -120,7 +120,8 @@ jobs:
   review-page:
     # The JavaScript of the variant review page (bulk actions, agent marks) is covered by no Python test.
     name: Review page in Chromium
-    runs-on: ubuntu-latest
+    # Playwright 1.52 supports Ubuntu 24.04, not the newer ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
