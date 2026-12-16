@@ -29,7 +29,7 @@ MUTATIONS = {
     'round-half-even': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (EXPORTED, RECORDED)),
     'tolerance-strict': ('math_exercise/checks.py', 'return abs(sv - cv) <= parse_tolerance(', 'return abs(sv - cv) < parse_tolerance(', 1,
                          (EXPORTED, RECORDED)),
-    # The review of C1.
+    # Rules that no row reached before.
     'sigfigs-off-by-one': ('math_exercise/numeric.py', 'd = n - int(floor(log10(abs(x)))) - 1', 'd = n - int(floor(log10(abs(x))))', 1, (RECORDED,)),
     'round-17-digits': ('math_exercise/numeric.py', "format(float(x), '.15g')", "format(float(x), '.17g')", 1, (RECORDED,)),
     'show-score-ignored': ('core/result.py', 'show_score = bool(result.get("show_score", True))', 'show_score = True', 1, (RECORDED,)),
@@ -56,7 +56,7 @@ MUTATIONS = {
     'split-brackets': ('math_exercise/parsing.py', 'if ch in "([{": depth += 1', 'if ch in "(": depth += 1', 1, (RECORDED,)),
     'graph-duplicate-edges': ('graph.py', 'key = (source, target) if directed else tuple(sorted((source, target)))', 'key = (source, target)', 1,
                               (RECORDED,)),
-    # Round 2 of that review.
+    # Three more rules that no row reached.
     'imaginary-threshold': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
                             'if abs(sv.imag) > 1e-3 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-3 * min(1.0, abs(cv)):', 1, (RECORDED,)),
     'graph-boolean-ids': ('graph.py', 'if type(node_id) is not int or node_id in known:', 'if not isinstance(node_id, int) or node_id in known:', 1,
@@ -86,7 +86,7 @@ MUTATIONS = {
     'stack-forbid-float': ('stack/engine.py', 'if inp["forbidfloat"] and any(', 'if False and any(', 1, (STACK,)),
     'stack-max-chars': ('stack/expressions.py', 'MAX_CHARS = 1200', 'MAX_CHARS = 1400', 1, (STACK,)),
     'stack-card-json-escape': ('stack/cli.py', '.replace("<", "\\\\u003c")', '', 1, (STACK,)),
-    # The input rules that only stack/supplement's input-rules.xml reaches (the review of C3).
+    # The input rules that only stack/supplement's input-rules.xml reaches (added later).
     'stack-forbidwords-case': ('stack/engine.py', 'if any(n.value.lower() in {w.lower() for w in inp["forbidwords"]}',
                                'if any(n.value in set(inp["forbidwords"])', 1, (STACK,)),
     'stack-lowest-terms-negatives': ('stack/engine.py', '\n                                                              or num < 0 and den < 0):',

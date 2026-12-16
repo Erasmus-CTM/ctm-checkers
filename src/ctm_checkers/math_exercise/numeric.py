@@ -121,14 +121,20 @@ def built(expression):
     return expression.func(*[built(a) for a in expression.args])
 
 
+# calls whose value is an integer that grows with the argument (n! has about n*log2(n) bits)
 _GROWING = ('factorial', 'factorial2', 'binomial', 'fibonacci', 'lucas', 'catalan', 'bell', 'harmonic', 'primorial',
             'subfactorial', 'RisingFactorial', 'FallingFactorial', 'gamma', 'polygamma', 'uppergamma', 'lowergamma')
+# calls that take long for a large argument, however small their value
+_SLOW = ('zeta', 'bernoulli', 'euler', 'tribonacci', 'partition', 'npartitions', 'prime', 'primepi', 'totient', 'divisor_count',
+         'divisor_sigma', 'mobius', 'genocchi', 'andre', 'stirling', 'legendre', 'chebyshevt', 'chebyshevu', 'hermite', 'laguerre')
+DECIMAL_FREE_BITS = 10 ** 7        # an integer or fraction as big as this is built in about a second
+DECIMAL_BITS = 10 ** 5
 
 
-def held_back(local):
+def held_back(local, bits=DECIMAL_BITS):
     """The names of the parse with the calls that would build a number of very many digits (binomial(1e6, 5e5), pow(1.000001,
-    1000000), rf(1.5, 1e6), gamma(1e7), exp(1e6*log(1.000001)), root(1.000001, 1e-6)) changed to stay unevaluated when they would;
-    too_big_power then reads them at a fixed number of digits."""
+    1000000), rf(1.5, 1e6), gamma(1e7), exp(1e6*log(1.000001)), root(1.000001, 1e-6)), or would take very long (zeta(1e6),
+    tribonacci(1e5)), changed to stay unevaluated when they would; too_big_power then reads them at a fixed number of digits."""
     import sympy as sp
     names = dict(local)
 
@@ -137,22 +143,39 @@ def held_back(local):
             unevaluated = call(*args, evaluate=False, **more)
         except TypeError:
             return call(*args, **more)
-        return unevaluated if too_big_power(unevaluated) else call(*args, **more)
+        return unevaluated if too_big_power(unevaluated, bits) else call(*args, **more)
 
-    for name in _GROWING + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root'):
+    for name in _GROWING + _SLOW + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root'):
         if name in names:
             continue
-        call = {'rf': sp.RisingFactorial, 'ff': sp.FallingFactorial, 'pow': sp.Pow}.get(name) or getattr(sp, name)
+        call = {'rf': sp.RisingFactorial, 'ff': sp.FallingFactorial, 'pow': sp.Pow}.get(name) or getattr(sp, name, None)
+        if call is None:
+            continue
         names[name] = (lambda *args, _call=call, **more: held(_call, *args, **more))
     return names
 
 
-def too_big_power(expression, bits=10 ** 5):
+def too_big_power(expression, bits=DECIMAL_BITS):
     """True if the expression has a power, or a call, that would be a number of more than about `bits` bits when built exactly
-    (1.000001**1000000 as a fraction, 2**(10**9), exp(1e6*log(1.000001)), a power of a power: the sizes multiply): such an
-    expression is read at a fixed number of digits instead. A power with a symbol in it is never built as a number."""
+    (1.000001**1000000 as a fraction, 2**(10**9), exp(1e6*log(1.000001)) or E**(k*log(r) + 1), a power of a power: the sizes
+    multiply; factorial(10**6)), or a call that takes long for its argument (zeta(1e6)): such an expression is read at a fixed
+    number of digits instead. A power with a symbol in it is never built as a number."""
+    import math
     import sympy as sp
     worst = [0]
+
+    def log_size(arg):
+        """The bits that exp(arg) would build: those of r**k for each k*log(r) in the sum arg."""
+        total = 0
+        for term in sp.Add.make_args(arg):
+            factors = sp.Mul.make_args(term)
+            logs = [f for f in factors if isinstance(f, sp.log)]
+            if logs:
+                rest = sp.Mul(*[f for f in factors if f not in logs])
+                total += size(logs[0].args[0]) * float(abs(rest.evalf(5)))
+            else:
+                size(term)
+        return total
 
     def size(e):
         if e.free_symbols:
@@ -169,17 +192,22 @@ def too_big_power(expression, bits=10 ** 5):
         try:
             if e.is_Rational:
                 return abs(e.p).bit_length() + e.q.bit_length()
-            if isinstance(e, sp.Pow):
+            if isinstance(e, sp.Pow) and e.args[0] == sp.E:
+                node = log_size(e.args[1])
+            elif isinstance(e, sp.Pow):
                 base, exponent = e.args
                 width, count = size(base), abs(exponent.evalf(5))
                 size(exponent)
                 node = float('inf') if not count.is_finite else max(width, 64 if not base.is_Rational else 0) * float(count) \
                     if base not in (0, 1, -1) else 0
-            elif isinstance(e, sp.exp) and e.args[0].is_Mul and any(isinstance(f, sp.log) for f in e.args[0].args):
-                logs = [f for f in e.args[0].args if isinstance(f, sp.log)]
-                rest = sp.Mul(*[f for f in e.args[0].args if f not in logs])
-                node = size(logs[0].args[0]) * float(abs(rest.evalf(5))) if len(logs) == 1 else 0
+            elif isinstance(e, sp.exp):
+                node = log_size(e.args[0])
             elif type(e).__name__ in _GROWING:
+                n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
+                node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)
+                for a in e.args:
+                    size(a)
+            elif type(e).__name__ in _SLOW:
                 node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
                 for a in e.args:
                     size(a)

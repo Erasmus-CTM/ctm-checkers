@@ -400,6 +400,33 @@ class ExactDecidingTests(unittest.TestCase):
         self.assertEqual(status('equivalent', 'x**1600/2', '0.5*x**1600', **VARS), 'correct')
         self.assertEqual(status('equivalent', '(x + 1/2)**2000', '(x + 0.5)**2000', **VARS), 'correct')
 
+    def test_a_large_exact_zero_added_by_the_answer_does_not_start_a_slow_simplify(self):
+        cases = [(mode, answer, key, {}) for mode in ('equivalent', 'numeric') for key in ('0.0', '7.0')
+                 for answer in ('10**30*(log(2) + log(3) - log(6)) + 7', '0.5 + 10**30*(log(2) + log(3) - log(6))')]
+        done = statuses_within(110, cases)
+        self.assertNotIn('timeout', done)
+        self.assertEqual(done, ['wrong', 'wrong', 'correct', 'wrong'] * 2)
+
+    def test_big_integers_and_fractions_are_compared_by_value(self):
+        same = [('2**100000', '4**50000'), ('2**100000', '2*2**99999'), ('10**100000', '100**50000'), ('3**70000', '9**35000'),
+                ('factorial(20000)', '20000*factorial(19999)'), ('(3/2)**30000', '3**30000/2**30000')]
+        cases = [(mode, a, k, {}) for mode in ('equivalent', 'set') for k, a in same]
+        cases += [('equivalent', '10**(10**5) + 1', '10**(10**5)', {}), ('equivalent', '2**100000 + 1', '4**50000', {})]
+        done = statuses_within(110, cases)
+        self.assertEqual(done, ['correct'] * (2 * len(same)) + ['wrong', 'wrong'])
+        # exact mode: a number of more than 4300 digits is compared as built, as a short one is by its text (4**2 and 2**4 are both 16)
+        cases = [('exact', '3**50000', '3**50000', {}), ('exact', 'factorial(20000)', 'factorial(20000)', {}),
+                 ('exact', '4**50000', '2**100000', {})]
+        self.assertEqual(statuses_within(100, cases), ['correct', 'correct', 'correct'])
+
+    def test_more_calls_that_would_freeze_are_held_back(self):
+        answers = ['zeta(1e6)', 'E**(1e6*log(1.000001))', 'exp(1e6*log(1.000001) + 1)', 'tribonacci(1e5)', 'bernoulli(1e6)',
+                   'euler(1e6)', 'partition(1e9)', 'exp(log(1.000001)*1e6)']
+        cases = [('equivalent', a, '7', {}) for a in answers]
+        done = statuses_within(110, cases)
+        self.assertNotIn('timeout', done)
+        self.assertTrue(all(d in ('wrong', 'error') for d in done), done)
+
     def test_sets_and_matrices_are_graded_as_they_were(self):
         self.assertEqual(status('equivalent', '{1, 2}', '{1, 3}'), 'wrong')
         self.assertEqual(status('equivalent', 'Matrix([[1.0]])', 'Matrix([[2.0]])'), 'wrong')

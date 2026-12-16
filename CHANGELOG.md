@@ -36,10 +36,18 @@ diff (docs/goldens.md).
     within 1e-10 of the key (`0.3333333333` for `1/3`, `0.0010000000001` for `1/1000`) and not beyond it (`0.1428571429` for `1/7`).
   - These exact values are bounded: a decimal number of more than 64 digits or with an exponent above 10000, or a digit separator in a
     number (`1_000`, refused at admission), is not read exactly, and then only the same expression is the same number; nothing is compared
-    in floating point. A power or call that would build a number of more than about 100,000 bits (`1.000001**1000000`, `2.0**1e20`,
-    `pow(1.000001, 10**6)`, `(1.000001**1000)**1000`, `exp(1e6*log(1.000001))`, `binomial(1e6, 5e5)`, `gamma(1e7)`) is not built, in
-    every mode, also when the plain parse would build it (`(1+1/10**6)**(10**6)` for the key `E` with a tolerance is read by its value); the
-    two values are compared at 30 digits instead. A power with a symbol in it is never built as a number.
+    in floating point. Powers and calls that would build a very large number are not built, in every mode, also
+    when the plain parse would build them (`(1+1/10**6)**(10**6)` for the key `E` with a tolerance is read by its value):
+    - With a decimal number in the key or the answer, the bound is about 100,000 bits (`1.000001**1000000`, `2.0**1e20`,
+      `pow(1.000001, 10**6)`, `(1.000001**1000)**1000`, `exp(1e6*log(1.000001))`, `E**(1e6*log(1.000001) + 1)`, `binomial(1e6, 5e5)`,
+      `gamma(1e7)`); the two values are then compared at 30 digits, with the noise allowance above.
+    - With none (integers and fractions), the bound is about 10 million bits: `2**100000` and `4**50000`, `3**70000` and `9**35000`,
+      `factorial(20000)` and `20000*factorial(19999)`, `(3/2)**30000` and `3**30000/2**30000` are the same number. Above it only the same
+      expression is the same number (`10**(10**5)+1` is not `10**(10**5)`), and nothing else is compared.
+    - A call that takes long for a large argument even though its value is small (`zeta(1e6)`, `tribonacci(1e5)`, `bernoulli(1e6)`,
+      `partition(1e9)`) is held back too, when an argument is above 10000. A power with a symbol in it is never built as a number.
+    - The zero fallback (an exact zero that a 30-digit read leaves with no digit, as `sin(1)**2+cos(1)**2-1.0`) runs only for such a
+      read; a difference that the 30 digits resolved is not simplified, so `10**30*(log(2)+log(3)-log(6)) + 7` is simply wrong for `0.0`.
   - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
     as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not. A percent tolerance on a key that holds an integral, sum or limit that SymPy cannot solve is decided in floating point at once, not by a 60-digit read.
   - A key that SymPy cannot evaluate (an integral or sum it cannot decide) gives the error "the key could not be evaluated", not "Cannot convert expression to float".
@@ -77,6 +85,13 @@ diff (docs/goldens.md).
   and the older ```` ```{math-exercise} ````. Before, an exercise written with the bare fence was rendered and graded but its `#| tests:` never ran
   from `question-tests.py lesson.qmd`. Only the bare word `math-exercise` counts (as for Pandoc, ```` ```math-exercise-notes ```` and
   ```` ```math-exercise extra ```` are not exercises). Test: `tests/test_authored.py`.
+
+- **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
+  graded with SymPy, a check written for the whole card that returns `{"valid": False, "feedback": "..."}` gave the student only "Check
+  the input and try again.", because the card shows the feedback of response trees and of inputs but ignores the top-level `feedback`
+  of the result. The engine now also fills the `checker` response tree with the message (escaped), which the card shows in the
+  `[[feedback:checker]]` place of the question, or in the result box when the question has no such place. No input is marked invalid.
+  Tests: `tests/stack/test_python_checker.py` (the card-level tests fail before; the test of the response-tree check passes before and after).
 
 ## 0.14.0 (Unreleased)
 

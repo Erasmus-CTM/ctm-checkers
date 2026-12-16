@@ -9,7 +9,7 @@ from math import isfinite
 
 from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
-from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
+from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
 
 
@@ -101,13 +101,29 @@ def same_number(a, b, d, noise=_NOISE):
         return False
 
 
+def _decimal_text(text):
+    import re
+    return bool(re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", text))
+
+
+def same_form(a, b):
+    """True if a and b are written the same (their text is equal; for an integer too long for Python's text conversion, the
+    expressions are equal as built)."""
+    try:
+        return str(a) == str(b)
+    except ValueError:
+        return bool(a == b)
+
+
 def parse_checked(text, local):
     """The parse of an answer or key: as usual, except that a text with a power that would build a number of very many digits
     ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits."""
     from .parsing import EXACT_TRANSFORMATIONS
     try:
-        held = parse_expr(text, local_dict=held_back(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False)
-        if too_big_power(held):
+        # (an integer or a fraction is built up to about 10**7 bits, a number with a decimal in it up to 10**5)
+        bits = DECIMAL_BITS if _decimal_text(text) else DECIMAL_FREE_BITS
+        held = parse_expr(text, local_dict=held_back(local, bits), transformations=EXACT_TRANSFORMATIONS, evaluate=False)
+        if too_big_power(held, bits):
             held = exact_value(held)
             if held is not None:
                 return held
@@ -154,7 +170,7 @@ def agree(student, correct, a, b, local, noise=_NOISE):
         a - b                       # a list, a tuple or a set: the TypeError that tells the author it is not a number
         return False                # a matrix: graded as before, wrong
     if not has_decimals(student, correct, a, b):
-        if too_big_power(a) or too_big_power(b):
+        if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
             return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
         return same_number(a, b, simplify(a - b), noise)
     pair = _exact_pair(student, correct, local)
@@ -205,10 +221,10 @@ def agree(student, correct, a, b, local, noise=_NOISE):
         if abs(value) <= _allowed(noise, max(scale, written)):
             return True
         # An exact 0 that SymPy does not reduce by itself (sin(1)**2 + cos(1)**2 - 1.0, log(2.5) + log(4) - log(10)) reads at 30
-        # digits as the cancellation noise of its terms: it is 0 when it is that small and simplify says so. (Not for terms
-        # of more than 1e50, where simplify takes seconds.)
+        # digits as no digit at all (a zero of no precision): then simplify and the 50-digit read decide. (Not for terms of more
+        # than 1e50, where simplify takes seconds.)
         terms = max((abs(t.evalf(15)) for t in Add.make_args(dr)), default=S.Zero)
-        if not (terms <= 10 ** 50 and abs(value) <= terms * Rational(1, 10 ** 20)):
+        if not (getattr(value, "_prec", 100) < 10 and terms <= 10 ** 50):      # (a value that the 30 digits resolved is the difference: no simplify)
             return False
         # (same_number: a difference that SymPy cannot prove zero or nonzero is read at 50 digits, as for exact answers)
         return same_number(ar, br, simplify(dr), noise)
@@ -362,7 +378,7 @@ def check(request):
             # An exact key and an exact answer that are the same number are right under any rule, though a float reads
             # their difference as noise: cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2 is 0, not 1e-17.
             if not ok and not (_ms.has(Integral, Sum, Limit) or _mc.has(Integral, Sum, Limit)) and es.is_finite and ec.is_finite:
-                if too_big_power(_ms) or too_big_power(_mc):
+                if too_big_power(_ms, DECIMAL_FREE_BITS) or too_big_power(_mc, DECIMAL_FREE_BITS):
                     ok = bool(_ms == _mc)
                 elif not has_decimals(request["student"], request["correct"], _ms, _mc):
                     ok = same_number(_ms, _mc, simplify(_ms - _mc))
@@ -377,7 +393,7 @@ def check(request):
         if not _eq:
             return {"status": "wrong", "score": 0.0}
         if mode == "exact":
-            if str(_ms) != str(_mc):
+            if not same_form(_ms, _mc):
                 return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
             # SymPy auto-reduces Rationals on parse, so an un-reduced
             # numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
