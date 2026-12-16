@@ -262,8 +262,19 @@ def render_previews(project, trusted, wrapper, payload, response):
         return {"studentPreviews": result["studentPreviews"], "files": files}
 
 
-def check(envelope):
+def approval_level(config):
+    """The approval level of the trusted configuration: required (default) or agent."""
+    level = config.get("approval", "required") if isinstance(config, dict) else None
+    if level not in ("required", "agent"):
+        raise VariantError("trusted producer configuration: approval must be required or agent")
+    return level
+
+
+def check(envelope, *, approval="required"):
     """Run strict CI approval checks after the successful records artifact.
+
+    ``approval`` is the level of the trusted configuration, never of the pull
+    request: ``required`` counts a person's approvals only, ``agent`` also an agent's.
 
     Keeping this separate lets zero-approved questions produce review evidence
     while the required check still fails; no authored code is executed here.
@@ -280,7 +291,7 @@ def check(envelope):
             raise VariantError(question["label"] + ": strict variants check needs review: " + details)
         target = records[0].get("data", {}).get("options", {}).get("variants", 25) if records else 25
         if isinstance(target, str) and target.isdecimal():target = int(target)
-        selected = history.publication(value["decisions"], records, approval="required", render_mode="publish", target=target)
+        selected = history.publication(value["decisions"], records, approval=approval, render_mode="publish", target=target)
         warnings += [question["label"] + ": " + warning for warning in selected["warnings"]]
     return warnings
 
@@ -354,7 +365,9 @@ def main(argv=None):
             if any(value.get(key) != item for key, item in context.items()):
                 raise VariantError("required check artifact context differs from current run/head")
             try:
-                warnings = check(value)
+                config_path = inside(trusted, args.config)
+                level = approval_level(json.loads(config_path.read_text(encoding="utf-8"))) if config_path.is_file() else "required"
+                warnings = check(value, approval=level)
             except Exception:
                 write_step_summary(value, state="Approval check failed; review changed, gone or unapproved variants")
                 summary_written = True
@@ -364,7 +377,9 @@ def main(argv=None):
             print(json.dumps({"passed": True, "warnings": warnings}))
             return 0
         config = json.loads(inside(trusted, args.config).read_text(encoding="utf-8"))
-        if type(config) is not dict or set(config) != {"version", "sourceGlobs", "wrapper", "previewBase"} or config["version"] != 1:
+        approval_level(config)
+        if (type(config) is not dict or not {"version", "sourceGlobs", "wrapper", "previewBase"} <= set(config)
+                or set(config) - {"version", "sourceGlobs", "wrapper", "previewBase", "approval"} or config["version"] != 1):
             raise VariantError("invalid trusted producer configuration")
         wrapper = inside(trusted, config["wrapper"])
         module = runpy.run_path(str(wrapper), run_name="ctm_trusted_native_producer")

@@ -16,7 +16,9 @@ touched.
 ## The three levels
 
 The level is the `approval` setting of the project (`ctm-assessment: variants:
-approval:`), read by `history.publication()`.
+approval:`), read by `history.publication()`. Until the matching change of
+ctm-libs (which reads and checks that setting, ctm-libs #86) is released, a
+project cannot select `agent`.
 
 | Level | Which decisions let a variant publish |
 | --- | --- |
@@ -43,18 +45,24 @@ agent: Claude Opus 5.5 via Claude Code   # the model or tool that decided
 reason: Numbers of the same size as the other variants; the root is simple.
 ```
 
-A reason is required for an agent, for approvals and rejections alike. A record
-is an agent decision when it has `by: agent` and an `agent` name. Every other
-record is a person's decision, which includes all records written before agents
-existed: their content hashes and their files are unchanged, and they still
-count at every level. (Records written by the review bot keep the GitHub login
-of the person in `by`; that is still a person.)
+A reason is required for an agent, for approvals and rejections alike. The
+`agent` key is what marks an agent decision (it must come with `by: agent` and a
+reason). Every other record is a person's decision, which includes all records
+written before agents existed: their content hashes and their files are
+unchanged, and they still count at every level. (Records written by the review
+bot keep the GitHub login of the person in `by`, whatever the login is.)
 
 If a person's and an agent's decisions disagree for the same variant, the
 person's wins. An agent cannot replace a person's decision on the same variant,
 and cannot overturn a person's rejection. A person can replace an agent's
-decision at any time, in the review page or with the review bot; the new
+decision at any time, in the review page, by ticking the variant in the pull
+request checklist (a variant an agent decided has its own tick there, and is
+left out of the checklist's bulk tick) or with `/variants reject`; the new
 decision is the person's, and the agent's earlier one stays in the history.
+
+The pull request's strict check follows the level of the trusted configuration,
+not of the pull request: `.github/ctm-variants.json` may hold `"approval":
+"agent"` (the default is `required`).
 
 ## What an agent should judge
 
@@ -76,11 +84,19 @@ Rejection reasons feed the authoring hint on the review page (a suggested
 
 ## The commands an agent runs
 
-The agent never edits an approval file. The review tool does the writing, with
-the same lease and checks as the review page. The commands are options of
-`ctm-variants.py`, which takes the review request (a JSON file that names the
-manifest and carries the current records); the wrappers of math-exercise and
-ctm-stack offer the same two steps for their own questions.
+An agent records decisions only with `--agent`. It never edits an approval file,
+never runs a decide or decide-many request, never applies a download of the
+review page and never ticks the pull request checklist: all of those record a
+*person's* decision. `ctm-variants.py` refuses a plain decide request when
+`CLAUDECODE` or `AI_AGENT` is set in the environment.
+
+The commands are options of `ctm-variants.py`. Its input, `request.json`, is the
+review request: `version`, `projectRoot`, `manifest`, `label`, the current
+`records` and, so that the agent can see the template, `source` and
+`sourceFile`. It comes from the component's own review or resolve output (the
+wrappers of math-exercise and ctm-stack, whose own agent commands are coming in
+their own changes), never written by hand, because the test results inside it
+decide what may be approved.
 
 ```
 # 1. Export the proposals, with everything the review page shows.
@@ -95,19 +111,25 @@ ctm-variants.py request.json --agent "Claude Opus 5.5 via Claude Code" --decisio
 ```
 
 The export holds, for each proposal: the variable values, the model answer, the
-student view, the worked solution, the feedback and translations, the test
-results, the earlier decision (who made it and why), what changed since the last
-approval, and whether an agent may still decide it (`canDecide`) and approve it
-(`canApprove`). It also carries the list of what to judge. Check
+student view, the worked solution, the feedback and translations, the context
+text, the authored tests and the test results, the approved snapshot (`math`, the
+generated question text, and `grading`, the grading rules; for STACK the inputs
+and response trees, with the question text and feedback of the variant), the
+earlier decision (who made it and why), what changed since the last approval,
+and whether an agent may still decide it (`canDecide`) and approve it
+(`canApprove`). It also carries the authored template (`source`) when the
+request has it, and the list of what to judge. Check
 `ctm-variants.py --help` for the same steps.
 
 The `baseHash` in the decisions file is the lease: if anything is recorded in
 the meantime, by a person or by another agent, the write is refused and nothing
-is saved; export again. A file with one bad decision (no reason, a stale hash,
+is saved; export again and decide again. A file with one bad decision (no reason, a stale hash,
 a variant a person has decided) records nothing and names every problem.
 
-The review page's bulk action "Approve again: changed, answers unchanged" stays
-a person's action. In agent mode it is recorded as the agent's:
+The review page's bulk actions "Approve all passing variants" and "Approve again:
+changed, answers unchanged" are a person's, and leave out the variants an agent
+decided: a person approves those one by one, after looking at them. In agent
+mode the second action is recorded as the agent's:
 
 ```
 ctm-variants.py request.json --agent "Claude Opus 5.5 via Claude Code" --approve-again [--reason "..."]
@@ -116,7 +138,9 @@ ctm-variants.py request.json --agent "Claude Opus 5.5 via Claude Code" --approve
 ## The review page
 
 A person opens the same review page as before. Agent decisions are marked
-"Decided by agent", with the agent's name, the date and the reason, and a
-checkbox shows only the variants an agent decided. A person overrides an agent
+"Decided by agent", with the agent's name, the date and the reason, also when
+the variant has changed since. At `required` they are listed among the variants
+that need a decision, because a person still has to decide them. A checkbox shows
+only the variants an agent decided. A person overrides an agent
 by approving or rejecting the variant in the page; that decision is the
 person's and wins.

@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ctm_variants import history
-from ctm_variants.model import VariantError, classify, digest, is_agent
+from ctm_variants.model import VariantError, classify, decided_by, digest, is_agent
 from ctm_variants.rejection_hint import rejection_hint
 
 
@@ -174,7 +174,7 @@ def agent_note(entry, state, text):
                 text(status), text(lead), text(entry["agent"]), text(when), text(entry["reason"]))
 
 
-def document(response, *, connected_endpoint=None, student_previews=None, teacher_displays=None, github_context=None, workflow_context=None, language="en"):
+def document(response, *, approval="required", connected_endpoint=None, student_previews=None, teacher_displays=None, github_context=None, workflow_context=None, language="en"):
     """Overview with disconnected export or an explicit local connected endpoint.
 
     Component-resolved Markdown is shown as text. Full filter-rendered cards and
@@ -276,7 +276,8 @@ def document(response, *, connected_endpoint=None, student_previews=None, teache
         decider = "agent" if entry and is_agent(entry) and state in ("current", "moved") else ""
         items.append({"id": item["id"], "hash": item["hash"], "state": state, "status": status,
                       "passed": passed, "answersUnchanged": unchanged_answers, "number": number,
-                      "previousStatus": entry["status"] if entry else None, "decidedBy": decider or None})
+                      "previousStatus": entry["status"] if entry else None, "decidedBy": decider or None,
+                      "previousBy": decided_by(entry) if entry else None})
         options = item.get("data", {}).get("options", {})
         preview = '<details><summary>Student view and solution — {}</summary><p>Resolved Markdown text preview; this file does not run the exercise.</p><h3>Student view</h3><pre>{}</pre><h3>Worked solution</h3><pre>{}</pre><h3>Variables</h3><pre>{}</pre><h3>Test details</h3><pre>{}</pre>{}</details>'.format(
             text(number), text(options.get("question", "No student preview supplied by the component.")),
@@ -293,8 +294,8 @@ def document(response, *, connected_endpoint=None, student_previews=None, teache
                             title=text(title), url=text(student["url"]))
         teacher = answers(item["snapshot"], teacher_displays.get(item["id"], item.get("teacherDisplay", {})))
         rows.append('<tr id="{anchor}" data-index="{i}" data-needs="{needs}" data-by="{by}"><th scope="row">{number}</th><td>{state}; {status}{decider}<span class="pending"></span></td><td><code>{note}</code>{preview}</td><td>{teacher}</td><td>{verdict}</td><td><button type="button" data-index="{i}" data-status="approved" {disabled}>Approve {number}</button> <button type="button" data-index="{i}" data-status="rejected">Reject {number}</button><label>Reason for {number}<input data-reason="{i}"></label></td></tr>'.format(
-            anchor=card_id(item["id"]), i=index, needs=str(status == "undecided").lower(), number=text(number), state=text(state), status=text(status),
-            by=decider or "person", decider=agent_note(entry, state, text) if entry else "",
+            anchor=card_id(item["id"]), i=index, needs=str(status == "undecided" or (approval == "required" and bool(decider))).lower(), number=text(number), state=text(state), status=text(status),
+            by=decided_by(entry) if entry else "person", decider=agent_note(entry, state, text) if entry else "",
             note=text(item["note"]), preview=preview, teacher=teacher, verdict=verdict, disabled="" if passed else "disabled"))
     for missing in classified["entries"]:
         entry = missing["entry"]
@@ -307,7 +308,7 @@ def document(response, *, connected_endpoint=None, student_previews=None, teache
         number = "Variant " + str(entry["n"])
         items.append(dict(id=entry["id"], hash=entry["hash"], state="gone", status="approved", passed=False,
                           answersUnchanged=False, number=number, previousStatus="approved", absent=True,
-                          decidedBy="agent" if is_agent(entry) else None))
+                          decidedBy="agent" if is_agent(entry) else None, previousBy=decided_by(entry)))
         snapshot_view = '<details><summary>Retained approved snapshot — {}</summary><pre>{}</pre></details>'.format(
             text(number), text(json.dumps(entry["snapshot"], ensure_ascii=False, indent=2)))
         teacher = '<dl>' + ''.join('<dt>{}</dt><dd><code>{}</code></dd>'.format(text(key), text(answer))
@@ -326,7 +327,7 @@ def document(response, *, connected_endpoint=None, student_previews=None, teache
     if agent_decided:
         counts["decided by an agent (a person can override)"] = agent_decided
     agent_filter = ('\n<label><input type="checkbox" id="agents">Show only variants decided by an agent</label>'
-                    if agent_decided else "")
+                    if any(item.get("previousBy") == "agent" for item in items) else "")
     hint = rejection_hint(value["decisions"])
     hint_html = ""
     if hint:
@@ -381,11 +382,17 @@ document.querySelectorAll('input[data-reason]').forEach(input=>input.addEventLis
 document.getElementById('problems').addEventListener('change',()=>refresh());
 {const agents=document.getElementById('agents');if(agents)agents.addEventListener('change',()=>refresh());}
 document.getElementById('bulk').addEventListener('click',()=>{
- const selected=base.items.flatMap((item,index)=>item.passed&&item.previousStatus!=='rejected'&&pending.get(index)?.status!=='rejected'?[[index,'approved']]:[]);
+ const selected=base.items.flatMap((item,index)=>item.passed&&item.previousStatus!=='rejected'&&item.previousBy!=='agent'&&pending.get(index)?.status!=='rejected'?[[index,'approved']]:[]);
+ const agentLeft=base.items.filter(item=>item.passed&&item.previousBy==='agent'&&item.previousStatus==='approved').length;
  const excluded=base.items.filter(item=>!item.passed).map(item=>item.number);
- stage(selected,selected.length+' passing variant(s) staged. Not approved because tests did not pass: '+(excluded.join(', ')||'none')+'. Nothing saved. Existing rejections are preserved.');
+ stage(selected,selected.length+' passing variant(s) staged. Not approved because tests did not pass: '+(excluded.join(', ')||'none')+'. Nothing saved. Existing rejections are preserved.'+(agentLeft?' '+agentLeft+' variant(s) decided earlier by an agent were left out: approve them one by one when you have looked at them.':''));
 });
-document.getElementById('again').addEventListener('click',()=>stage(base.items.flatMap((item,index)=>item.state==='changed'&&item.previousStatus!=='rejected'&&item.answersUnchanged&&item.passed&&pending.get(index)?.status!=='rejected'?[[index,'approved']]:[])));
+document.getElementById('again').addEventListener('click',()=>{
+ const eligible=item=>item.state==='changed'&&item.previousStatus!=='rejected'&&item.answersUnchanged&&item.passed;
+ const left=base.items.filter(item=>eligible(item)&&item.previousBy==='agent').length;
+ stage(base.items.flatMap((item,index)=>eligible(item)&&item.previousBy!=='agent'&&pending.get(index)?.status!=='rejected'?[[index,'approved']]:[]),
+  left?left+' changed variant(s) approved earlier by an agent were left for individual review.':undefined);
+});
 document.getElementById('undo').addEventListener('click',()=>{if(undo.length){pending=undo.pop();refresh('Last staged action undone. '+pending.size+' staged decision(s); nothing saved.');}});
 document.getElementById('download').addEventListener('click',()=>{
  const root=document.getElementById('root'),path=document.getElementById('path');

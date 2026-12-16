@@ -16,12 +16,13 @@ class VariantError(ValueError):
 def is_agent(entry):
     """True for a decision that an agent recorded.
 
-    An agent decision carries ``by: agent`` together with an ``agent`` name and
-    a ``reason``. Every other record is a person's decision, which includes all
-    records written before agents existed: they have no ``agent`` key, whatever
-    free text their ``by`` field holds (a name, a GitHub login, or nothing).
+    The ``agent`` key is the marker; ``validate_entries`` requires it to come with
+    ``by: agent``, a nonempty name and a ``reason``. Every other record is a
+    person's decision, which includes all records written before agents existed
+    (they have no ``agent`` key, whatever free text their ``by`` field holds: a
+    name, a GitHub login, even "agent", or nothing).
     """
-    return isinstance(entry, dict) and entry.get("by") == "agent" and "agent" in entry
+    return isinstance(entry, dict) and "agent" in entry
 
 
 def decided_by(entry):
@@ -247,9 +248,9 @@ def decide(entries, candidates, locator, status, *, by="", date="", reason="", a
         if not agent.strip() or not reason.strip():
             raise VariantError("an agent decision needs the agent's name and a reason")
         by = "agent"
-    elif by == "agent":
-        raise VariantError("by: agent needs the agent's name")
     item = by_id[locator]
+    if agent and status == "approved" and not (isinstance(item.get("tests"), dict) and item["tests"].get("passed") is True):
+        raise VariantError("an agent cannot approve a variant whose tests did not pass: " + locator)
     stack = item['snapshot']['grading'].get('component') == 'ctm-stack'
     if stack:
         rows = classify(entries, candidates)['entries']

@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "authoring"))
 from ctm_variants import agent, history
+from ctm_variants import checklist, producer
 from ctm_variants.bot import plan, token
 from ctm_variants.model import VariantError, candidate, classify, content_hash, digest, is_agent, snapshot, validate_entries
 from ctm_variants.review import apply_decisions, document, request
@@ -116,8 +117,13 @@ class Decisions(unittest.TestCase):
                     history.decision(self.base, self.items, "a", status, agent=AGENT, reason=reason)
         with self.assertRaisesRegex(VariantError, "name and a reason"):
             history.decision(self.base, self.items, "a", "approved", agent=" ", reason="ok")
-        with self.assertRaisesRegex(VariantError, "needs the agent's name"):
-            history.decision(self.base, self.items, "a", "approved", by="agent", reason="ok")
+        # A person whose login is "agent" is still a person.
+        login = history.decision(self.base, self.items, "a", "approved", by="agent")["decisions"][0]
+        self.assertEqual((login["by"], is_agent(login)), ("agent", False))
+        failing = [record("a", "2", passed=False)]
+        with self.assertRaisesRegex(VariantError, "tests did not pass"):
+            history.decision(proposed(*failing), failing, "a", "approved", agent=AGENT, reason="ok")
+        self.assertEqual(history.decision(proposed(*failing), failing, "a", "rejected", agent=AGENT, reason="fails")["decisions"][0]["status"], "rejected")
         with self.assertRaisesRegex(VariantError, "another by value"):
             history.decision(self.base, self.items, "a", "approved", by="ac", agent=AGENT, reason="ok")
 
@@ -260,6 +266,84 @@ class ReviewBot(unittest.TestCase):
         self.assertEqual(plan('/variants reject id:"a" "a = b"', **dict(self.args, decisions=person_rejected))["decisions"], [])
 
 
+class Checklist(unittest.TestCase):
+    """The pull request checklist gives a person a tick for what an agent decided."""
+
+    def setUp(self):
+        self.items = [record("a", "2"), record("b", "3"), record("c", "4")]
+        value = proposed(*self.items)
+        value = by_agent(value, self.items, "a", reason="fits")
+        value = by_agent(value, self.items, "b", "rejected", reason="a = b")
+        self.value = person(value, self.items, "c")
+        self.cards = {item["id"]: "https://preview.test/" + item["id"] for item in self.items}
+        self.args = dict(label="q", records=self.items, decisions=self.value["decisions"], cards=self.cards)
+
+    def test_agent_decisions_have_a_tick_and_a_person_decision_does_not(self):
+        body = checklist.render(**self.args)["body"]
+        self.assertEqual(body.count("- [ ] "), 2, body)
+        self.assertIn("2 need a decision · 1 recorded", body)
+        self.assertIn("decided by an agent", body)
+        self.assertIn("approved by agent Claude Opus", body)
+        self.assertIn("rejected by agent Claude Opus", body)
+        self.assertNotIn(token("q", "c", self.items[2]["hash"], 3), body)
+        self.assertIn(token("q", "a", self.items[0]["hash"], 1), body)
+
+    def test_the_bulk_row_leaves_agent_decisions_out(self):
+        body = checklist.render(**self.args)["body"]
+        self.assertNotIn("Approve all passing", body)
+        new = record("d", "9")
+        again = checklist.render(**dict(self.args, records=self.items + [new], cards=dict(self.cards, d="https://preview.test/d")))["body"]
+        row = next(line for line in again.splitlines() if "Approve all passing" in line)
+        from ctm_variants.bot import _decode
+        identity = _decode(re.search(r"ctm-variant:([A-Za-z0-9_-]+)", row)[1])
+        self.assertEqual([i["id"] for i in identity["all"]], ["d"])
+
+    def test_a_tick_confirms_an_agent_approval_or_overrides_an_agent_rejection(self):
+        body = checklist.render(**self.args)["body"].replace("- [ ] ", "- [x] ")
+        args = dict(label="q", records=self.items, decisions=self.value["decisions"], retained=self.value["proposals"], sender="teacher",
+                    permission="write", comment_author="bot", bot_login="bot", head_repository_id=1, base_repository_id=1)
+        selected = plan(body, **args)["decisions"]
+        self.assertEqual({s["id"]: s["status"] for s in selected}, {"a": "approved", "b": "approved"})
+        after = apply_decisions(self.value, self.items, selected)
+        self.assertEqual([is_agent(e) for e in after["decisions"]], [False, False, False])
+        self.assertEqual(history.publication(after["decisions"], self.items, approval="required", target=1)["ids"], ["a", "b", "c"])
+
+    def test_the_guard_refuses_a_plain_decide_request_in_an_agent_session(self):
+        payload = {"version": 1, "action": "decide-many"}
+        for name in ("CLAUDECODE", "AI_AGENT"):
+            with self.assertRaisesRegex(VariantError, "--agent"):
+                agent.refuse_person_request(payload, {name: "1"})
+        agent.refuse_person_request(payload, {})
+        agent.refuse_person_request({"version": 1, "action": "resolve"}, {"CLAUDECODE": "1"})
+
+    def test_ticks_survive_a_refresh(self):
+        first = checklist.render(**self.args)["body"].replace("- [ ] ", "- [x] ", 1)
+        second = checklist.render(**dict(self.args, previous_body=first, comment_author="bot", bot_login="bot"))
+        self.assertEqual([i["id"] for i in second["preserved"]], ["a"])
+
+
+class StrictCheck(unittest.TestCase):
+    def test_the_check_follows_the_level_of_the_trusted_configuration(self):
+        items = [record("a", "2")]
+        value = by_agent(proposed(*items), items, "a")
+        report = {"questions": [{"label": "q", "manifest": value, "records": items}]}
+        with self.assertRaisesRegex(VariantError, "only an agent"):
+            producer.check(report)
+        with self.assertRaisesRegex(VariantError, "needs at least one"):
+            producer.check(report, approval="required")
+        self.assertEqual(producer.check(report, approval="agent")[0].split(": ", 1)[0], "q")
+        person_value = person(proposed(*items), items, "a")
+        self.assertEqual(producer.check({"questions": [{"label": "q", "manifest": person_value, "records": items}]}),
+                         ["q: 1 current approved variants; target 25"])
+
+    def test_the_configured_level_is_required_or_agent_and_defaults_to_required(self):
+        self.assertEqual(producer.approval_level({}), "required")
+        self.assertEqual(producer.approval_level({"approval": "agent"}), "agent")
+        for bad in ("optional", "", None, 3):
+            with self.assertRaises(VariantError):
+                producer.approval_level({"approval": bad})
+
+
 class Page(unittest.TestCase):
     def setUp(self):
         self.items = [record("a", "2"), record("b", "3", passed=False), record("c", "4")]
@@ -281,6 +365,23 @@ class Page(unittest.TestCase):
         self.assertEqual(page.count('data-by="person"'), 2)
         self.assertEqual(page.count('class="agent-decision"'), 1)
         self.assertNotIn("fits & <nice>", page)
+
+    def test_items_say_who_decided_earlier_for_every_state_and_the_default_view_follows_the_level(self):
+        page = document(self.response())
+        data = json.loads(re.search(r"const base=(\{.*?\});\nlet pending", page, re.S)[1])
+        self.assertEqual([(i["id"], i["previousBy"], i["decidedBy"]) for i in data["items"]],
+                         [("a", "agent", "agent"), ("b", None, None), ("c", "person", None)])
+        self.assertIn("item.previousBy!=='agent'", page)
+        self.assertEqual(re.findall(r'data-needs="(\w+)" data-by="(\w+)"', page), [("true", "agent"), ("true", "person"), ("false", "person")])
+        level = document(dict(self.response()), approval="agent")
+        self.assertEqual(re.findall(r'data-needs="(\w+)" data-by="(\w+)"', level)[0], ("false", "agent"))
+
+    def test_stale_agent_decisions_are_marked_by_agent_and_get_the_filter(self):
+        changed = [record("a", "9")] + self.items[1:]
+        page = document({"manifest": history.append_proposals(self.value, [{"record": changed[0], "tape": []}]), "baseHash": "lease", "records": changed})
+        self.assertEqual(page.count('data-by="agent"'), 1)
+        self.assertIn('id="agents"', page)
+        self.assertIn('"previousBy": "agent"', page)
 
     def test_a_page_without_agent_decisions_is_not_changed(self):
         page = document(self.response(person(proposed(*self.items), self.items, "a")))
@@ -570,6 +671,55 @@ class CommandLine(unittest.TestCase):
         entry = next(e for e in self.manifest()["decisions"] if e["id"] == "a")
         self.assertEqual((entry["n"], entry["by"], entry["agent"], entry["reason"]), (2, "agent", AGENT, "only the wording changed"))
         self.run_cli("--agent", AGENT, "--approve-again", expect=1)
+
+    def test_the_export_carries_the_template_the_grading_and_the_text_of_the_variant(self):
+        self.payload.update(source="#| question: Compute\n", sourceFile="page.qmd")
+        self.request.write_text(json.dumps(self.payload), encoding="utf-8")
+        exported = json.loads(self.run_cli("--agent-export", "-").stdout)
+        self.assertEqual(exported["template"], {"sourceFile": "page.qmd", "source": "#| question: Compute\n"})
+        first = exported["proposals"][0]
+        self.assertEqual((first["math"], first["grading"]), (self.items[0]["snapshot"]["math"], {"mode": "equivalent"}))
+        self.assertIn("contextText", first)
+        self.assertIn("never tick the pull request checklist", exported["howToDecide"])
+        self.assertIn("Record decisions only this way", exported["howToDecide"])
+
+    def test_a_stack_record_exports_its_question_and_feedback_text(self):
+        stack = candidate("seed=1", snapshot(["3"], {"ans": "3"}, {"component": "ctm-stack", "prts": [{"name": "prt1", "nodes": []}]}, {"a": "3"}),
+                          data={"backend": "maxima", "plan": {"seed": 1, "question_html": "<p>Expand</p>", "generalfeedback_html": "<p>Worked</p>",
+                                                              "specificfeedback_html": "<p>Fb</p>", "questionnote_html": "n"}}, tests={"passed": True})
+        exported = agent.export_proposals({"manifest": proposed(stack), "baseHash": None, "records": [stack]})["proposals"][0]
+        self.assertEqual(exported["stack"]["questionHtml"], "<p>Expand</p>")
+        self.assertEqual(exported["stack"]["generalFeedbackHtml"], "<p>Worked</p>")
+        self.assertEqual(exported["grading"]["prts"], [{"name": "prt1", "nodes": []}])
+
+    def test_an_agent_key_inside_the_decisions_file_is_refused(self):
+        (self.folder / "decisions.json").write_text(json.dumps({"version": 1, "baseHash": self.token, "agent": "me", "decisions": [
+            {"id": "a", "hash": self.items[0]["hash"], "status": "approved", "reason": "ok"}]}), encoding="utf-8")
+        failed = self.run_cli("--agent", AGENT, "--decisions", self.folder / "decisions.json", expect=1)
+        self.assertIn("name the agent with --agent", failed.stderr)
+
+    def test_a_stale_lease_says_to_export_again(self):
+        stale = history.load(self.path, "q")[0]
+        history.write(self.path, person(stale, self.items, "a"), base_hash=self.token)
+        (self.folder / "decisions.json").write_text(json.dumps({"version": 1, "baseHash": self.token, "decisions": [
+            {"id": "c", "hash": self.items[2]["hash"], "status": "approved", "reason": "ok"}]}), encoding="utf-8")
+        failed = self.run_cli("--agent", AGENT, "--decisions", self.folder / "decisions.json", expect=1)
+        self.assertIn("export again", failed.stderr)
+
+    def test_a_plain_decide_request_is_refused_in_an_agent_session_but_not_otherwise(self):
+        self.payload.update(action="decide-many", baseHash=self.token,
+                            decisions=[{"id": "a", "hash": self.items[0]["hash"], "status": "approved"}])
+        self.request.write_text(json.dumps(self.payload), encoding="utf-8")
+        for name in ("CLAUDECODE", "AI_AGENT"):
+            env = dict(os.environ, PYTHONPATH=str(self.folder), **{name: "1"})
+            refused = subprocess.run([sys.executable, CLI, str(self.request)], text=True, capture_output=True, env=env, timeout=30)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("--agent", refused.stderr)
+        self.assertEqual([e["id"] for e in self.manifest()["decisions"]], ["d"])
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "AI_AGENT")}
+        done = subprocess.run([sys.executable, CLI, str(self.request)], text=True, capture_output=True, env=env, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("a", [e["id"] for e in self.manifest()["decisions"]])
 
     def test_argument_errors_are_clear(self):
         for arguments in (("--decisions", "x.json"), ("--agent", AGENT), ("--agent-export", "p.json", "--approve-again"),

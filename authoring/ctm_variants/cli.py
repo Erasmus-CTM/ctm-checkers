@@ -1,11 +1,19 @@
 """File/request adapter for the native manifest engine."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 
 AGENT_HELP = """
-review by an agent (no api key; the agent is the one running these commands):
+review by an agent (no api key; the agent is the one running these commands).
+an agent records decisions only with --agent. never run a decide or decide-many request, apply a
+review page download or tick the pull request checklist: those record a person's decision, and
+this command refuses a plain decide request when CLAUDECODE or AI_AGENT is set.
+request.json is the review request: version 1, projectRoot, manifest, label, the current records
+and, to give the agent the template, source and sourceFile. it comes from the component's own
+review or resolve output (the question-variants.py wrapper of math-exercise or ctm-stack), never
+written by hand, because the tests inside it decide what may be approved.
   1. export the proposals as JSON, with everything the review page shows:
        ctm-variants.py request.json --agent-export proposals.json
   2. judge every proposal (see "judge" in the export) and write decisions.json:
@@ -58,13 +66,16 @@ def main(argv=None):
     try:
         from ctm_variants.review import request, document
         payload = json.load(sys.stdin) if args.stdin else _read(args.request)
+        if not (args.agent_export or args.decisions or args.approve_again):
+            from ctm_variants import agent as guard
+            guard.refuse_person_request(payload, os.environ)
         if args.agent_export or args.decisions or args.approve_again:
             from ctm_variants import agent as agent_path
             if payload.get("action", "resolve") != "resolve":
                 raise ValueError("the agent path starts from a resolve request")
             if args.agent_export:
                 result = request(payload)
-                content = agent_path.dump(agent_path.export_proposals(result))
+                content = agent_path.dump(agent_path.export_proposals(result, template=agent_path.template_from(payload)))
                 if str(args.agent_export) == "-":
                     sys.stdout.write(content)
                 else:

@@ -39,7 +39,7 @@ diff (docs/goldens.md).
   approval files are never edited by hand; `--agent NAME --approve-again` is the bulk action "Approve again: changed, answers unchanged",
   recorded as the agent's. The review page marks agent decisions with the agent's name, date and reason, and can show only those, so a
   person can override them. The approval levels are checked in one place (`ctm_variants.history.APPROVAL_LEVELS`). The wrappers of math-exercise
-  and ctm-stack and the settings schema of ctm-libs follow in their own changes. No grading changes and no golden row changes. See
+  and ctm-stack and the settings schema of ctm-libs follow in their own changes. The pull request checklist gives a person a tick for a variant that an agent decided, and the bulk actions of the checklist and the review page leave those out; the strict check of pull requests follows the optional `"approval"` (`required` or `agent`) of `.github/ctm-variants.json`. In an agent session (`CLAUDECODE` or `AI_AGENT` set), `ctm-variants.py` refuses a plain decide request. No grading changes and no golden row changes. See
   `docs/agent-approval.md`. Tests: `tests/test_variants_agent_approval.py` (including a manifest written by the previous version,
   `tests/old_records_manifest.json`).
 

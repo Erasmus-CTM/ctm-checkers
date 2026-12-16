@@ -31,7 +31,6 @@ JUDGE = (
 )
 
 _LIMITS = {"reason": 2000, "agent": 200}
-_OPTION_TEXT = ("question", "solution", "note", "context-text")
 
 
 def _text(value, name, limit):
@@ -71,12 +70,37 @@ def _feedback(options):
     return result
 
 
-def export_proposals(response, *, teacher_displays=None):
+def template_from(payload):
+    """The authored template of a review request, when the request carries it.
+
+    The wrappers' requests hold the source text of the exercise (``source``) and
+    its file; an agent compares each variant with it. Nothing here reads a file.
+    """
+    source = payload.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return None
+    return {"sourceFile": payload.get("sourceFile") or payload.get("file"), "source": source[:200000]}
+
+
+def _plan_text(data):
+    """Question text and feedback that a STACK record keeps in its frozen plan."""
+    plan = data.get("plan") if isinstance(data, dict) else None
+    if not isinstance(plan, dict):
+        return {}
+    names = {"question_html": "questionHtml", "generalfeedback_html": "generalFeedbackHtml",
+             "specificfeedback_html": "specificFeedbackHtml", "questionnote_html": "questionNoteHtml"}
+    return {names[key]: plan[key] for key in names if isinstance(plan.get(key), str) and plan[key]}
+
+
+def export_proposals(response, *, teacher_displays=None, template=None):
     """Everything the human review page shows for each proposal, as JSON data.
 
     ``response`` is what ``review.request`` returned. Each proposal carries its
     values, model answer, worked solution, feedback, test results, its earlier
     decision (who made it, and why) and whether an agent may still decide it.
+    ``math`` and ``grading`` are the approved snapshot: the generated question
+    text and the grading rules (for STACK, the inputs and the response trees).
+    ``template`` is the authored source of the exercise, from ``template_from``.
     """
     teacher_displays = {} if teacher_displays is None else teacher_displays
     value = response["manifest"]
@@ -112,6 +136,11 @@ def export_proposals(response, *, teacher_displays=None):
             "studentView": options.get("question", ""),
             "workedSolution": options.get("solution", ""),
             "feedback": _feedback(options),
+            "contextText": options.get("context-text", ""),
+            "authoredTests": options.get("tests", []),
+            "math": item["snapshot"]["math"],
+            "grading": item["snapshot"]["grading"],
+            **({"stack": _plan_text(item.get("data"))} if _plan_text(item.get("data")) else {}),
             "tests": tests if tests is not None else {},
             "testsPassed": passed is True,
             "canApprove": passed is True,
@@ -138,9 +167,12 @@ def export_proposals(response, *, teacher_displays=None):
     return {
         "version": 1, "kind": EXPORT_KIND, "question": value["question"], "baseHash": response["baseHash"],
         "judge": list(JUDGE),
+        "template": template,
         "howToDecide": ("Write {\"version\": 1, \"baseHash\": <baseHash from this file>, \"decisions\": [{\"id\", \"hash\", "
                         "\"status\": \"approved\" or \"rejected\", \"reason\"}]} and record it with "
-                        "--agent NAME --decisions FILE. Never edit the approval files."),
+                        "--agent NAME --decisions FILE. Record decisions only this way: never edit the approval files, "
+                        "never run a decide or decide-many request, never apply a review page download and never tick the "
+                        "pull request checklist, because those record a person's decision."),
         "counts": {name: sum(item["state"] == name for item in proposals) for name in ("new", "changed", "current", "moved")}
                   | {"gone": len(gone), "needDecision": sum(item["needsDecision"] for item in proposals)},
         "rejectionHint": rejection_hint(value["decisions"]),
@@ -152,7 +184,9 @@ def _document(document):
     if isinstance(document, list):
         document = {"version": 1, "decisions": document}
     if (not isinstance(document, dict) or document.get("version") != 1
-            or set(document) - {"version", "kind", "baseHash", "agent", "decisions"}):
+            or set(document) - {"version", "kind", "baseHash", "decisions"}):
+        if isinstance(document, dict) and "agent" in document:
+            raise VariantError("name the agent with --agent, not in the decisions file")
         raise VariantError("decisions file must be {\"version\": 1, \"baseHash\": ..., \"decisions\": [...]}")
     if document.get("kind", DECISIONS_KIND) != DECISIONS_KIND:
         raise VariantError("decisions file has the wrong kind")
@@ -246,7 +280,7 @@ def approve_again_selections(response, agent, *, reason=None, date=None):
     return response["baseHash"], selections
 
 
-def summary(before, after, selections, agent):
+def summary(after, selections, agent):
     """Short account of what was recorded, for the agent's own log."""
     decided = {item["id"] for item in selections}
     undecided = [row["candidate"]["id"] for row in classify(after["manifest"]["decisions"], after["records"])["entries"]
@@ -271,8 +305,29 @@ def record(payload, document, agent, *, approve_again=False, reason=None, date=N
         base, selections = approve_again_selections(response, agent, reason=reason, date=date)
     else:
         base, selections = decision_selections(response, document, agent, date=date)
-    after = request({**payload, "action": "decide-many", "baseHash": base, "decisions": selections})
-    return summary(response, after, selections, agent_name(agent))
+    try:
+        after = request({**payload, "action": "decide-many", "baseHash": base, "decisions": selections})
+    except VariantError as error:
+        if "manifest changed" in str(error) or "manifest is locked" in str(error):
+            raise VariantError("{}; export again and decide again, nothing was recorded".format(error)) from error
+        raise
+    return summary(after, selections, agent_name(agent))
+
+
+AGENT_ENVIRONMENT = ("CLAUDECODE", "AI_AGENT")
+
+
+def refuse_person_request(payload, environ):
+    """Stop an agent from recording a person's decision by a plain decide request.
+
+    A decide or decide-many request without --agent records a person's decision.
+    Agents announce themselves in the environment (Claude Code sets CLAUDECODE,
+    others AI_AGENT); a person who runs this inside such a shell can unset it.
+    """
+    if payload.get("action", "resolve") in ("decide", "decide-many") and any(environ.get(name) for name in AGENT_ENVIRONMENT):
+        raise VariantError("this is an agent session ({}): a decide request would record a person's decision. "
+                           "Use --agent NAME with --decisions (see --help); only a person records their own decisions"
+                           .format(", ".join(name for name in AGENT_ENVIRONMENT if environ.get(name))))
 
 
 def dump(value):
