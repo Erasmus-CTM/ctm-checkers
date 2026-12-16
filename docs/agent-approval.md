@@ -93,10 +93,12 @@ review page and never ticks the pull request checklist: all of those record a
 The commands are options of `ctm-variants.py`. Its input, `request.json`, is the
 review request: `version`, `projectRoot`, `manifest`, `label`, the current
 `records` and, so that the agent can see the template, `source` and
-`sourceFile`. It comes from the component's own review or resolve output (the
-wrappers of math-exercise and ctm-stack, whose own agent commands are coming in
-their own changes), never written by hand, because the test results inside it
-decide what may be approved.
+`sourceFile` (for STACK also `options.file` and `options.question`, so that the
+export carries the question variables with the random ranges). Until the
+wrappers have their own agent commands (coming in their own changes), an agent
+assembles it from the wrapper's `review` output: that envelope plus the
+records copied unchanged, because the test results inside the records decide
+what may be approved.
 
 ```
 # 1. Export the proposals, with everything the review page shows.
@@ -128,8 +130,13 @@ a variant a person has decided) records nothing and names every problem.
 
 The review page's bulk actions "Approve all passing variants" and "Approve again:
 changed, answers unchanged" are a person's, and leave out the variants an agent
-decided: a person approves those one by one, after looking at them. In agent
-mode the second action is recorded as the agent's:
+decided, now or earlier: a person approves those one by one, after looking at
+them. The pull request checklist's bulk tick does the same. For an agent there is
+`--approve-again`, a blind bulk re-approval for use after a pin or package change:
+it takes the changed variants whose earlier decision was an approval (a person's
+stale approval too, which is then recorded as the agent's) when the model answers
+are unchanged and the tests pass, without reading the changed text, and it touches
+no current decision:
 
 ```
 ctm-variants.py request.json --agent "Claude Opus 5.5 via Claude Code" --approve-again [--reason "..."]

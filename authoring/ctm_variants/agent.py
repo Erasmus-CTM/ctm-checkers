@@ -79,7 +79,37 @@ def template_from(payload):
     source = payload.get("source")
     if not isinstance(source, str) or not source.strip():
         return None
-    return {"sourceFile": payload.get("sourceFile") or payload.get("file"), "source": source[:200000]}
+    result = {"sourceFile": payload.get("sourceFile") or payload.get("file"), "source": source[:200000]}
+    variables = _xml_variables(payload)
+    if variables is not None:
+        result["questionvariables"] = variables
+    return result
+
+
+def _xml_variables(payload):
+    """The question variables (the random ranges) of a STACK question's XML, when the request names it.
+
+    A STACK block holds only a few options; the ranges that decide what a variant
+    looks like are in the XML. The file is read from inside the project, at most 2 MB.
+    """
+    options = payload.get("options")
+    if not isinstance(options, dict) or not isinstance(options.get("file"), str) or not options["file"].endswith(".xml"):
+        return None
+    try:
+        import posixpath
+        import xml.etree.ElementTree as ET
+        from ctm_variants.review import _path
+        here = posixpath.dirname(payload.get("sourceFile") or payload.get("file") or "")
+        path = _path(payload["projectRoot"], posixpath.normpath(posixpath.join(here, options["file"])))
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return None
+        for question in ET.parse(str(path)).getroot().iter("question"):
+            name = question.findtext("name/text")
+            if question.get("type") == "stack" and (options.get("question") in (None, name)):
+                return (question.findtext("questionvariables/text") or "")[:50000]
+    except Exception:
+        return None
+    return None
 
 
 def _plan_text(data):
@@ -258,9 +288,12 @@ def decision_selections(response, document, agent, *, date=None):
 
 
 def approve_again_selections(response, agent, *, reason=None, date=None):
-    """The bulk action "approve again: changed, answers unchanged", run in agent mode.
+    """A blind bulk re-approval as the agent, for use after a pin or package change.
 
-    The same variants as the button on the review page, recorded as the agent's.
+    It takes every changed variant whose earlier decision was an approval (a person's
+    stale one too, which is then recorded as the agent's) when the model answers are
+    unchanged and the tests pass. It does not read the changed text and it touches no
+    current decision. It is not the review page's button, which leaves out what an agent decided.
     """
     agent = agent_name(agent)
     reason = _text(reason or "Approved again by the bulk action: the question changed, the model answers are unchanged "
@@ -326,8 +359,10 @@ def refuse_person_request(payload, environ):
     """
     if payload.get("action", "resolve") in ("decide", "decide-many") and any(environ.get(name) for name in AGENT_ENVIRONMENT):
         raise VariantError("this is an agent session ({}): a decide request would record a person's decision. "
-                           "Use --agent NAME with --decisions (see --help); only a person records their own decisions"
-                           .format(", ".join(name for name in AGENT_ENVIRONMENT if environ.get(name))))
+                           "Use --agent NAME with --decisions (see --help). A person who wants to record their own decision "
+                           "runs this command in their own terminal, outside the agent session, or without {}"
+                           .format(", ".join(name for name in AGENT_ENVIRONMENT if environ.get(name)),
+                                   " and ".join(AGENT_ENVIRONMENT)))
 
 
 def dump(value):

@@ -63,8 +63,9 @@ def _pending(label, records, decisions):
             continue
         number = row["entry"]["n"] if row else None
         # A current decision of an agent still needs a person: a tick approves it, a reject command rejects it.
+        earlier = bool(row and row["state"] == "changed" and is_agent(row["entry"]))
         pending.append({"record": record, "n": number, "state": "agent" if agent else "changed" if row else "new",
-                        "agent": row["entry"] if agent else None,
+                        "agent": row["entry"] if agent or earlier else None, "stale": earlier,
                         "before": row["entry"]["snapshot"] if row and not agent else None,
                         "display": "Variant " + str(number) if number is not None else "New " + str(index + 1),
                         "identity": {"label": label, "id": record["id"], "hash": record["hash"], "n": number}})
@@ -158,8 +159,12 @@ def render(*, label, records, decisions, cards, previous_body=None, comment_auth
         record = item["record"]
         tests = record.get("tests")
         verdict = "tests pass" if type(tests) is dict and tests.get("passed") is True else "tests fail" if type(tests) is dict and tests.get("passed") is False else "tests unverified"
-        facts = [item["display"] + " · " + ("decided by an agent" if item["agent"] else item["state"]), _inline(record.get("note", ""))]
-        if item["agent"]:
+        facts = [item["display"] + " · " + ("decided by an agent" if item["agent"] and not item["stale"] else item["state"]), _inline(record.get("note", ""))]
+        if item["agent"] and item["stale"]:
+            facts.append("approved earlier by agent {} (stale, the variant has changed since)".format(_inline(item["agent"]["agent"]))
+                         if item["agent"]["status"] == "approved" else
+                         "rejected earlier by agent {} (stale)".format(_inline(item["agent"]["agent"])))
+        elif item["agent"]:
             entry = item["agent"]
             facts.append("{} by agent {}: {} (tick to approve as a person, or reject it)".format(
                 entry["status"], _inline(entry["agent"]), _inline(entry["reason"])))

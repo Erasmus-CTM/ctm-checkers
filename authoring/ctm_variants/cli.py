@@ -11,9 +11,10 @@ an agent records decisions only with --agent. never run a decide or decide-many 
 review page download or tick the pull request checklist: those record a person's decision, and
 this command refuses a plain decide request when CLAUDECODE or AI_AGENT is set.
 request.json is the review request: version 1, projectRoot, manifest, label, the current records
-and, to give the agent the template, source and sourceFile. it comes from the component's own
-review or resolve output (the question-variants.py wrapper of math-exercise or ctm-stack), never
-written by hand, because the tests inside it decide what may be approved.
+and, to give the agent the template, source and sourceFile (for STACK also options.file and
+options.question, to read the question variables). take it from the review output of the
+wrapper (question-variants.py review of math-exercise or ctm-stack): copy its records unchanged
+into the envelope, because the test results inside the records decide what may be approved.
   1. export the proposals as JSON, with everything the review page shows:
        ctm-variants.py request.json --agent-export proposals.json
   2. judge every proposal (see "judge" in the export) and write decisions.json:
@@ -24,8 +25,10 @@ written by hand, because the tests inside it decide what may be approved.
      every decision, approvals too. Only proposals with canDecide true can be decided.
   3. record the decisions (they are stored as made by an agent, with its name):
        ctm-variants.py request.json --agent "Claude Opus 5.5 via Claude Code" --decisions decisions.json
-  also: --agent NAME --approve-again   approve the changed variants whose model answers are
-        unchanged and whose tests pass (the bulk button of the review page), as the agent's.
+  also: --agent NAME --approve-again   a blind bulk re-approval as the agent, for use after a pin or
+        package change: it takes the changed variants whose earlier decision was an approval (a
+        person's stale approval too, recorded as the agent's) when their model answers are unchanged
+        and their tests pass. it does not read the changed text and touches no current decision.
 never edit the approval files by hand. a person's decision on the same variant always wins,
 and the review page marks the agent's decisions so that a person can override them.
 """

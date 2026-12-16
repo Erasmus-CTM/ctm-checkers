@@ -67,6 +67,16 @@ def test_agent_level_publishes_an_agents_approval_that_required_does_not_count(t
     assert request(dict(p,approval='required',renderMode='review'))['records'][0]['status']=='approved'
 
 
+def test_the_agent_template_of_a_stack_card_has_the_question_variables_of_its_xml(tmp_path):
+    from ctm_variants.agent import template_from
+    p=payload(tmp_path)
+    template=template_from(p)
+    assert template['sourceFile']=='page.qmd' and '#| file: question.xml' in template['source']
+    assert 'rand' in template['questionvariables']
+    assert 'questionvariables' not in template_from(dict(p,options=dict(p['options'],file='../outside.xml')))
+    assert 'questionvariables' not in template_from(dict(p,options=dict(p['options'],question='No such question')))
+
+
 def test_legacy_seed_and_unavailable_backend_are_explicit_errors(tmp_path):
     p=payload(tmp_path)
     p['source']+='\n#| seed: 17';p['options'],p['question']=parse_source(p['source'])

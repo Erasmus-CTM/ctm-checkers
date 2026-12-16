@@ -308,6 +308,30 @@ class Checklist(unittest.TestCase):
         self.assertEqual([is_agent(e) for e in after["decisions"]], [False, False, False])
         self.assertEqual(history.publication(after["decisions"], self.items, approval="required", target=1)["ids"], ["a", "b", "c"])
 
+    def test_a_changed_variant_that_only_an_agent_approved_is_marked_and_kept_out_of_the_bulk_tick(self):
+        new = candidate("a", snapshot(["2 reworded"], {"answer": "2"}, {"mode": "equivalent"}, {"a": "2"}), note="n",
+                        data=self.items[0]["data"], tests={"passed": True})
+        value = history.append_proposals(self.value, [{"record": new, "tape": []}])
+        records = [new, *self.items[1:]]
+        args = dict(label="q", records=records, decisions=value["decisions"], cards={**self.cards, "a": "https://preview.test/a"})
+        body = checklist.render(**args)["body"]
+        line = next(row for row in body.splitlines() if "Variant 1" in row)
+        self.assertIn("approved earlier by agent Claude Opus", line)
+        self.assertIn("stale", line)
+        self.assertNotIn("decided by an agent · ", line)
+        self.assertNotIn("Approve all passing", body)
+        # Only the bulk tick: it records nothing for the stale agent approval. The row's own tick approves it as a person.
+        plan_args = dict(label="q", records=records, decisions=value["decisions"], retained=value["proposals"], sender="teacher",
+                         permission="write", comment_author="bot", bot_login="bot", head_repository_id=1, base_repository_id=1)
+        self.assertEqual(plan(body.replace("- [ ] ", "- [x] ").replace("- [x] Variant 1", "- [ ] Variant 1"), **plan_args)["decisions"][0]["id"], "b")
+        ticked = plan(body.replace("- [ ] Variant 1", "- [x] Variant 1"), **plan_args)["decisions"]
+        self.assertIn("a", [d["id"] for d in ticked])
+        extra = record("d", "9")
+        with_bulk = checklist.render(**dict(args, records=records + [extra], cards={**args["cards"], "d": "https://preview.test/d"}))["body"]
+        bulk_row = next(row for row in with_bulk.splitlines() if "Approve all passing" in row)
+        selected = plan(bulk_row.replace("- [ ] ", "- [x] "), **dict(plan_args, records=records + [extra]))["decisions"]
+        self.assertEqual([d["id"] for d in selected], ["d"])
+
     def test_the_guard_refuses_a_plain_decide_request_in_an_agent_session(self):
         payload = {"version": 1, "action": "decide-many"}
         for name in ("CLAUDECODE", "AI_AGENT"):
@@ -335,6 +359,48 @@ class StrictCheck(unittest.TestCase):
         person_value = person(proposed(*items), items, "a")
         self.assertEqual(producer.check({"questions": [{"label": "q", "manifest": person_value, "records": items}]}),
                          ["q: 1 current approved variants; target 25"])
+
+    def run_check(self, config, manifest):
+        """producer.main in --check mode with GitHub and git stubbed, against a trusted configuration."""
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("project", "trusted", "out"):
+                (root / name).mkdir()
+            items = [record("a", "2")]
+            (root / "out" / "variants-records.json").write_text(json.dumps(
+                {"questions": [{"label": "q", "manifest": manifest(items), "records": items}]}), encoding="utf-8")
+            if config is not None:
+                (root / "trusted" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+            (root / "event.json").write_text("{}", encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(root / "event.json"), "GITHUB_STEP_SUMMARY": str(root / "summary.md")}
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, env), mock.patch.object(producer, "__file__", str(root / "trusted" / "producer.py")), \
+                    mock.patch.object(producer, "GitHubTransport", lambda token: None), \
+                    mock.patch.object(producer, "verify_context", lambda *args, **kwargs: {}), \
+                    mock.patch.object(producer.subprocess, "check_output", lambda *args, **kwargs: "a" * 40), \
+                    redirect_stdout(out), redirect_stderr(err):
+                code = producer.main(["--project", str(root / "project"), "--trusted", str(root / "trusted"),
+                                      "--output", str(root / "out"), "--config", "config.json", "--check"])
+            return code, out.getvalue(), err.getvalue()
+
+    def test_main_check_reads_the_approval_level_of_the_trusted_configuration_only(self):
+        agent_only = lambda items: by_agent(proposed(*items), items, "a")
+        code, out, err = self.run_check(None, agent_only)
+        self.assertEqual(code, 1, err)
+        self.assertIn("only an agent", err)
+        self.assertEqual(self.run_check({"version": 1}, agent_only)[0], 1)
+        code, out, err = self.run_check({"version": 1, "approval": "agent"}, agent_only)
+        self.assertEqual(code, 0, err)
+        self.assertIn("approved by an agent only", out)
+        for bad in ({"approval": "optional"}, {"approval": None}):
+            code, out, err = self.run_check(bad, agent_only)
+            self.assertEqual((code, "approval must be required or agent" in err), (1, True), bad)
+        code, out, err = self.run_check([], agent_only)
+        self.assertEqual(code, 1)
+        self.assertIn("approval must be required or agent", err)
 
     def test_the_configured_level_is_required_or_agent_and_defaults_to_required(self):
         self.assertEqual(producer.approval_level({}), "required")
