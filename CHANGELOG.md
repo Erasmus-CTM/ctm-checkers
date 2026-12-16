@@ -26,6 +26,23 @@ diff (docs/goldens.md).
 - **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
   "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
 
+### Features
+
+- **Agent approval of generated variants: a new level `approval: agent`.** Besides `required` (only decisions made by a person count, still
+  the default) and `optional`, the level `agent` publishes a variant that a person or an agent approved. Every decision now records who made
+  it: an agent's decision carries `by: agent`, the agent's name (`agent`) and a reason, which is required for approvals and rejections alike;
+  all earlier decisions are a person's, keep their content hashes and their files, and are not rewritten. A person's decision on a variant
+  always wins over an agent's: an agent cannot replace it, and a person's decision replaces an agent's. A changed question makes an agent
+  decision stale, as it does a person's. The review tool has an agent path with no API key: `ctm-variants.py request.json --agent-export
+  proposals.json` writes the proposals as JSON (values, model answer, worked solution, feedback, test results, earlier decisions), and
+  `--agent NAME --decisions decisions.json` records one decision with a reason per variant through the same leased writer, so the
+  approval files are never edited by hand; `--agent NAME --approve-again` is the bulk action "Approve again: changed, answers unchanged",
+  recorded as the agent's. The review page marks agent decisions with the agent's name, date and reason, and can show only those, so a
+  person can override them. The approval levels are checked in one place (`ctm_variants.history.APPROVAL_LEVELS`). The wrappers of math-exercise
+  and ctm-stack and the settings schema of ctm-libs follow in their own changes. No grading changes and no golden row changes. See
+  `docs/agent-approval.md`. Tests: `tests/test_variants_agent_approval.py` (including a manifest written by the previous version,
+  `tests/old_records_manifest.json`).
+
 ### Fixes
 
 - **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
