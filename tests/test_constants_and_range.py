@@ -427,6 +427,15 @@ class ExactDecidingTests(unittest.TestCase):
         self.assertNotIn('timeout', done)
         self.assertTrue(all(d in ('wrong', 'error') for d in done), done)
 
+    def test_calls_that_cost_more_than_their_size_are_held_back(self):
+        answers = ['harmonic(300000)', 'bell(20000)', 'subfactorial(300000)', 'catalan(300000)', 'polygamma(0, 300000)',
+                   'rf(3, 400000)', 'uppergamma(300000, 1)', 'binomial(300000, 150000)', 'exp(1e6*(log(1.000001) + 1))',
+                   'E**(1e6*(log(1.000001) + 1))']
+        done = statuses_within(110, [('equivalent', a, '7', {}) for a in answers])
+        self.assertNotIn('timeout', done)
+        self.assertTrue(all(d == 'wrong' for d in done), done)
+        self.assertEqual(statuses_within(60, [('equivalent', 'factorial(20000)', '20000*factorial(19999)', {})]), ['correct'])
+
     def test_sets_and_matrices_are_graded_as_they_were(self):
         self.assertEqual(status('equivalent', '{1, 2}', '{1, 3}'), 'wrong')
         self.assertEqual(status('equivalent', 'Matrix([[1.0]])', 'Matrix([[2.0]])'), 'wrong')

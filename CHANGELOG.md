@@ -81,6 +81,11 @@ diff (docs/goldens.md).
 
 ### Fixes
 
+- **Calls that cost far more than their size are held back at an argument above 10000, no golden row changes.** Only `factorial`, `factorial2`,
+  `gamma`, `fibonacci` and `lucas` are sized by the number of bits of their value (so `factorial(20000)` and `20000*factorial(19999)` are
+  still the same number); `harmonic`, `bell`, `subfactorial`, `catalan`, `polygamma`, `rf`, `ff`, `uppergamma`, `lowergamma` and `binomial`
+  are not built for such an argument (`binomial(300000, 150000)` took 7 to 18 seconds), and the exponent of `exp` or `E**` is expanded before
+  it is sized (`exp(1e6*(log(1.000001) + 1))`). Tests: `tests/test_constants_and_range.py`.
 - **The question tests of a `.qmd` file find the bare fence ```` ```math-exercise ````** that the filter renders, as well as ```` ```{.math-exercise} ````
   and the older ```` ```{math-exercise} ````. Before, an exercise written with the bare fence was rendered and graded but its `#| tests:` never ran
   from `question-tests.py lesson.qmd`. Only the bare word `math-exercise` counts (as for Pandoc, ```` ```math-exercise-notes ```` and
