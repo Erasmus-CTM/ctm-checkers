@@ -1,5 +1,6 @@
 """Shared H1 checker results, backend wire contract and library predicates."""
 from copy import deepcopy
+import html
 import json
 from pathlib import Path
 import pytest
@@ -327,29 +328,58 @@ def test_maxima_library_continuation_uses_same_entry_and_named_assessment():
     assert not response['ok'] and response['errorDetail']['kind'] == 'author'
 
 
-def test_card_checker_invalid_message_reaches_the_input_ctm_stack_shows():
-    # ctm-stack's showGrade shows only per-input feedback, so the card-level message
-    # must sit on an input, as the PythonChecker path puts it.
+def _card_question(text, place=True):
+    q = question(source(repr({'valid': False, 'feedback': text})))
+    q['prts'] = []
+    q['questiontext'] = q['questiontext'].replace('[[feedback:prt1]]', '[[feedback:checker]]' if place else '')
+    return q
+
+
+def _assert_checker_message(result, text):
+    # ctm-stack's showGrade shows the feedback of a response tree in its [[feedback:checker]] place
+    # (or in the result box); the top-level feedback is not shown.
+    assert result['status'] == 'invalid' and result['score'] == 0.0 and result['feedback'] == text
+    checker = result['prts']['checker']
+    assert checker['score'] == 0.0 and checker['feedback'] == html.escape(text)
+    item = checker['messages'][0]
+    assert item['args']['text'] == text and checker['feedbackParts'] == [{'message': item}]
+    for detail in result['inputs'].values():
+        assert detail['valid'] is True and detail['feedback'] == ''
+
+
+def test_card_checker_invalid_message_fills_the_checker_place():
     text = 'Enter a symmetric matrix.'
-    q = question(source(repr({'valid': False, 'feedback': text})))
-    q['prts'] = []; q['questiontext'] = q['questiontext'].replace('[[feedback:prt1]]', '[[feedback:checker]]')
+    q = _card_question(text)
     result = grade(q, {'ans': '3'})
-    assert result['status'] == 'invalid' and result['feedback'] == text
-    assert result['inputs']['ans']['valid'] is False
-    assert result['inputs']['ans']['feedback'] == text
-    assert 'assessment' not in result['inputs']['ans']
+    _assert_checker_message(result, text)
+    assert 'class="stack-feedback" data-name="checker"' in instantiate(q)['question_html']
 
 
-def test_card_checker_invalid_message_with_several_inputs_goes_to_the_first_input():
+def test_card_checker_invalid_message_is_escaped_and_works_without_the_place():
+    text = '<img src=x onerror=alert(1)>'
+    result = grade(_card_question(text, place=False), {'ans': '3'})
+    _assert_checker_message(result, text)
+    assert '<img' not in result['prts']['checker']['feedback']
+
+
+def test_card_checker_invalid_message_with_several_inputs_marks_no_input():
     text = 'The answers do not fit together.'
-    q = question(source(repr({'valid': False, 'feedback': text})))
-    q['prts'] = []; q['questiontext'] = q['questiontext'].replace('[[feedback:prt1]]', '[[feedback:checker]]')
+    q = _card_question(text)
     second = deepcopy(q['inputs'][0]); second['name'] = 'ans2'
     q['inputs'].append(second)
     result = grade(q, {'ans': '3', 'ans2': '4'})
-    assert result['status'] == 'invalid'
-    assert result['inputs']['ans']['feedback'] == text
-    assert 'feedback' not in result['inputs']['ans2'] or result['inputs']['ans2']['feedback'] != text
+    _assert_checker_message(result, text)
+    assert set(result['inputs']) == {'ans', 'ans2'}
+    assert result['inputs']['ans2'] == validate(q, {'ans': '3', 'ans2': '4'}, variant=instantiate(q))['inputs']['ans2']
+    assert result['inputs']['ans2']['valid'] is True and result['inputs']['ans2']['feedback'] == ''
+
+
+def test_card_checker_invalid_message_through_the_page_entry():
+    text = 'Enter a symmetric matrix.'
+    q = _card_question(text)
+    response = page_grade({'question': q, 'variant': instantiate(q), 'answers': {'ans': '3'}})
+    assert response['ok'] is True
+    _assert_checker_message(response['result'], text)
 
 
 def test_python_checker_node_invalid_message_stays_on_its_input():

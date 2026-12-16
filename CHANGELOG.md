@@ -30,10 +30,10 @@ diff (docs/goldens.md).
 
 - **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
   graded with SymPy, a check written for the whole card that returns `{"valid": False, "feedback": "..."}` gave the student only "Check
-  the input and try again.", because the card shows feedback only next to an input and the engine put the message at the top of the
-  result. The engine now also puts the message on the input, as it already did for a Python check inside a response tree. When the
-  card has several inputs, the message goes to the first input of the question. Tests: `tests/stack/test_python_checker.py` (the
-  card-level tests fail before; the test of the response-tree check passes before and after).
+  the input and try again.", because the card shows the feedback of response trees and of inputs but ignores the top-level `feedback`
+  of the result. The engine now also fills the `checker` response tree with the message (escaped), which the card shows in the
+  `[[feedback:checker]]` place of the question, or in the result box when the question has no such place. No input is marked invalid.
+  Tests: `tests/stack/test_python_checker.py` (the card-level tests fail before; the test of the response-tree check passes before and after).
 
 ## 0.13.0 (Unreleased)
 
