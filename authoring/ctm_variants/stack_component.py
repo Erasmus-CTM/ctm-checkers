@@ -210,7 +210,7 @@ def _request(payload, *, backend=None):
     if action in ('generate','decide','decide-many') and ('baseHash' not in payload or payload['baseHash']!=token):
         raise VariantError('manifest lease changed; reload before saving')
     approval,mode=payload.get('approval','required'),payload.get('renderMode','publish')
-    if approval not in ('required','optional') or mode not in ('publish','preview','review'):raise VariantError('invalid approval/render mode')
+    if approval not in history.APPROVAL_LEVELS or mode not in ('publish','preview','review'):raise VariantError('invalid approval/render mode')
     if action=='resolve-more' and mode!='review':raise VariantError('resolve-more requires explicit review mode')
     records=[];seen=set();deadline=time.monotonic()+120
     generated_proofs=set()

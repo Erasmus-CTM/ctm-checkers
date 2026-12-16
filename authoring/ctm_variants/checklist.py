@@ -11,7 +11,7 @@ import unicodedata
 from urllib.parse import urlsplit
 
 from ctm_variants.bot import TOKEN, CHECKED, _decode, token, bulk_token
-from ctm_variants.model import VariantError, canonical, classify
+from ctm_variants.model import VariantError, canonical, classify, is_agent
 from ctm_variants.rejection_hint import rejection_hint
 
 QUESTION = re.compile(r"<!-- ctm-question:([A-Za-z0-9_-]+) -->")
@@ -57,12 +57,16 @@ def _pending(label, records, decisions):
     pending, recorded = [], []
     for index, record in enumerate(records):
         row = prior.get(record["id"])
-        if row and row["state"] in ("current", "moved"):
+        agent = bool(row and row["state"] in ("current", "moved") and is_agent(row["entry"]))
+        if row and row["state"] in ("current", "moved") and not agent:
             recorded.append({"id": record["id"], "entry": row["entry"]})
             continue
         number = row["entry"]["n"] if row else None
-        pending.append({"record": record, "n": number, "state": "changed" if row else "new",
-                        "before": row["entry"]["snapshot"] if row else None,
+        # A current decision of an agent still needs a person: a tick approves it, a reject command rejects it.
+        earlier = bool(row and row["state"] == "changed" and is_agent(row["entry"]))
+        pending.append({"record": record, "n": number, "state": "agent" if agent else "changed" if row else "new",
+                        "agent": row["entry"] if agent or earlier else None, "stale": earlier,
+                        "before": row["entry"]["snapshot"] if row and not agent else None,
                         "display": "Variant " + str(number) if number is not None else "New " + str(index + 1),
                         "identity": {"label": label, "id": record["id"], "hash": record["hash"], "n": number}})
     return pending, recorded
@@ -128,7 +132,8 @@ def render(*, label, records, decisions, cards, previous_body=None, comment_auth
     """Return one sticky body and reconciliation report, without posting it.
 
     cards maps each pending id to the producer's actual preview-card URL.
-    Recorded current decisions are summarized; they have no actionable checkbox.
+    Recorded current decisions of a person are summarized; they have no actionable checkbox.
+    A current decision of an agent is shown with a checkbox: a person confirms or overrides it.
     """
     pending, recorded = _pending(label, records, decisions)
     carried = {"preserved": [], "notCarried": []} if previous_body is None else reconcile(
@@ -146,12 +151,23 @@ def render(*, label, records, decisions, cards, previous_body=None, comment_auth
     if pending:
         # Always uncheck the fresh bulk row. Prior bulk consent is represented by
         # preserved individual checks, never extended to newly generated rows.
-        lines += ["", "- [ ] Approve all passing variants of this question " + bulk_token(label, [item["record"] for item in pending], decisions)]
+        # The bulk row leaves out what an agent decided: a person looks at those one by one.
+        bulk = [item["record"] for item in pending if item["agent"] is None]
+        if bulk:
+            lines += ["", "- [ ] Approve all passing variants of this question " + bulk_token(label, bulk, decisions)]
     for item in pending:
         record = item["record"]
         tests = record.get("tests")
         verdict = "tests pass" if type(tests) is dict and tests.get("passed") is True else "tests fail" if type(tests) is dict and tests.get("passed") is False else "tests unverified"
-        facts = [item["display"] + " · " + item["state"], _inline(record.get("note", ""))]
+        facts = [item["display"] + " · " + ("decided by an agent" if item["agent"] and not item["stale"] else item["state"]), _inline(record.get("note", ""))]
+        if item["agent"] and item["stale"]:
+            facts.append("approved earlier by agent {} (stale, the variant has changed since)".format(_inline(item["agent"]["agent"]))
+                         if item["agent"]["status"] == "approved" else
+                         "rejected earlier by agent {} (stale)".format(_inline(item["agent"]["agent"])))
+        elif item["agent"]:
+            entry = item["agent"]
+            facts.append("{} by agent {}: {} (tick to approve as a person, or reject it)".format(
+                entry["status"], _inline(entry["agent"]), _inline(entry["reason"])))
         variables = record["snapshot"]["variables"]
         before = item["before"]
         if variables or (before and before["variables"]):

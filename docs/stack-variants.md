@@ -27,6 +27,8 @@ publication gate and review protocol. Every retained seed is replayed through
 the real engine before use. Seed evaluation has a subprocess deadline; source,
 XML and checker freshness is checked before writes. Required approval remains
 the publishing default; read-only review can expose pending proposals.
+The level `agent` also accepts an agent's approval, recorded with its name and
+reason; see [agent-approval.md](agent-approval.md).
 
 STACK classification matches unambiguous content before seed locators. Stable
 numbers follow content when seeds exchange values. Decision reconciliation
