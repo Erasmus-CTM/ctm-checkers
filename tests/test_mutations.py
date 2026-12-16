@@ -1,9 +1,9 @@
 """The golden tables catch changes of the checks: each mutation below is
 applied to a copy of src/ctm_checkers, and the tables must no longer be
-reproduced. The two numeric mutations of the step-2 U1 review must fail on
+reproduced. The two numeric mutations of the step-2 U1 rules must fail on
 the tables captured from math-exercise's examples alone; every mutation must
-fail on the suites recorded here (the review of C1 found six rules that no
-row reached, its second round three more; rows were added for them). The
+fail on the suites recorded here (rows were added for nine rules that no
+row reached before). The
 STACK mutations must fail on the STACK tables (they stop at the first row
 that differs). docs/goldens.md lists how many rows each mutation changes."""
 import os
@@ -25,11 +25,11 @@ STACK = r'^stack/'
 
 # name: (module, text, replacement, occurrences, the tables that must fail on their own)
 MUTATIONS = {
-    # The step-2 U1 review.
+    # The step-2 U1 rules.
     'round-half-even': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (EXPORTED, RECORDED)),
     'tolerance-strict': ('math_exercise/checks.py', 'return abs(sv - cv) <= parse_tolerance(', 'return abs(sv - cv) < parse_tolerance(', 1,
                          (EXPORTED, RECORDED)),
-    # The review of C1.
+    # Rules that no row reached before.
     'sigfigs-off-by-one': ('math_exercise/numeric.py', 'd = n - int(floor(log10(abs(x)))) - 1', 'd = n - int(floor(log10(abs(x))))', 1, (RECORDED,)),
     'round-17-digits': ('math_exercise/numeric.py', "format(float(x), '.15g')", "format(float(x), '.17g')", 1, (RECORDED,)),
     'show-score-ignored': ('core/result.py', 'show_score = bool(result.get("show_score", True))', 'show_score = True', 1, (RECORDED,)),
@@ -48,16 +48,17 @@ MUTATIONS = {
     'response-json-spaces': ('math_exercise/custom.py', 'return "{" + ",".join(_js_string(str(key)) + ":"',
                              'return "{" + ", ".join(_js_string(str(key)) + ": "', 1, (RECORDED,)),
     'matrix-dimensions': ('math_exercise/custom.py', 'if len(matrix_raw) != rows * cols:', 'if False:', 1, (RECORDED,)),
-    'equivalence-tolerance': ('math_exercise/checks.py', 'abs(complex(_d.evalf())) < 1e-10', 'abs(complex(_d.evalf())) < 1e-6', 1, (RECORDED,)),
-    'default-tolerance': ('math_exercise/checks.py', '1e-8 * max(1.0, abs(cv))', '1e-8 * abs(cv)', 1, (RECORDED,)),
-    'imaginary-part': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 or abs(cv.imag) > 1e-9:', 'if False:', 1, (RECORDED,)),
+    'equivalence-tolerance': ('math_exercise/checks.py', '_NOISE = 1e-10', '_NOISE = 1e-6', 1, (RECORDED,)),
+    'default-tolerance': ('math_exercise/checks.py', 'max(1e-8 * abs(cv), 1e-15', 'max(1e-8 * max(1.0, abs(cv)), 1e-15', 1, (RECORDED,)),
+    'imaginary-part': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
+                       'if False:', 1, (RECORDED,)),
     'inf-local': ('math_exercise/parsing.py', '_local.setdefault("inf", oo)', 'pass', 1, (RECORDED,)),
     'split-brackets': ('math_exercise/parsing.py', 'if ch in "([{": depth += 1', 'if ch in "(": depth += 1', 1, (RECORDED,)),
     'graph-duplicate-edges': ('graph.py', 'key = (source, target) if directed else tuple(sorted((source, target)))', 'key = (source, target)', 1,
                               (RECORDED,)),
-    # Round 2 of that review.
-    'imaginary-threshold': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 or abs(cv.imag) > 1e-9:',
-                            'if abs(sv.imag) > 1e-3 or abs(cv.imag) > 1e-3:', 1, (RECORDED,)),
+    # Three more rules that no row reached.
+    'imaginary-threshold': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
+                            'if abs(sv.imag) > 1e-3 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-3 * min(1.0, abs(cv)):', 1, (RECORDED,)),
     'graph-boolean-ids': ('graph.py', 'if type(node_id) is not int or node_id in known:', 'if not isinstance(node_id, int) or node_id in known:', 1,
                           (RECORDED,)),
     'js-number-small-exponent': ('math_exercise/custom.py', 'if -6 < n <= 0:', 'if -7 < n <= 0:', 1, (RECORDED,)),
@@ -85,7 +86,7 @@ MUTATIONS = {
     'stack-forbid-float': ('stack/engine.py', 'if inp["forbidfloat"] and any(', 'if False and any(', 1, (STACK,)),
     'stack-max-chars': ('stack/expressions.py', 'MAX_CHARS = 1200', 'MAX_CHARS = 1400', 1, (STACK,)),
     'stack-card-json-escape': ('stack/cli.py', '.replace("<", "\\\\u003c")', '', 1, (STACK,)),
-    # The input rules that only stack/supplement's input-rules.xml reaches (the review of C3).
+    # The input rules that only stack/supplement's input-rules.xml reaches (added later).
     'stack-forbidwords-case': ('stack/engine.py', 'if any(n.value.lower() in {w.lower() for w in inp["forbidwords"]}',
                                'if any(n.value in set(inp["forbidwords"])', 1, (STACK,)),
     'stack-lowest-terms-negatives': ('stack/engine.py', '\n                                                              or num < 0 and den < 0):',
@@ -117,7 +118,7 @@ MUTATIONS = {
                                   '        raise InvalidAnswer(messages[0])\n    return tree', 1, (STACK,)),
     'stack-s01-message': ('stack/student_input.py', 'FORBIDDEN_VARIABLE = "Forbidden variable or constant: {name}."',
                           'FORBIDDEN_VARIABLE = "Forbidden variable: {name}."', 1, (STACK,)),
-    # The review of S-01 (0.4.0): every response tree's feedback variables, the
+    # Follow-up of S-01 (0.4.0): every response tree's feedback variables, the
     # assignments' separators (one grammar: expressions.assignment_statements),
     # and the build's check of the teacher's answers (stack/supplement's
     # forbidden-variables-prts.xml and teacher-answer-clash.xml).

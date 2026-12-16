@@ -27,7 +27,7 @@ unchanged. No logs or runtime evidence archives are stored in these files.
 
 | Table | Rows | What |
 |---|---|---|
-| `requests-math-exercise.jsonl` | 672 | Every grading call that math-exercise.js makes for the exercises with answer keys on math-exercise's example site: the keys, perturbations of each key (for a custom checker also every key wrong at once), the October 2026 audit's challenge answers, boundary probes of numeric cells (the half-way values next to the key's rounding, answers exactly at, just inside and just outside the tolerance) and every generated variant's fixtures. |
+| `requests-math-exercise.jsonl` | 672 | Every grading call that math-exercise.js makes for the exercises with answer keys on math-exercise's example site: the keys, perturbations of each key (for a custom checker also every key wrong at once), an earlier set of challenge answers, boundary probes of numeric cells (the half-way values next to the key's rounding, answers exactly at, just inside and just outside the tolerance) and every generated variant's fixtures. |
 | `custom-probes-math-exercise.jsonl` | 932 | Exercises that decide without answer keys (custom checkers, dynamic matrices) or take their response from a diagram: teacher answers, a fixed probe set per field, the challenge answers, the responses that their authored tests give the checker as the page would send them, and their variants' fixtures. |
 | `authored-math-exercise.jsonl` | 33 | Every `#\| tests:` question: its outcome, the result of every `check()` call (other number types than Python's with their type) and the response passed to each, as the page would send it. |
 | `sources-math-exercise.jsonl` | 61 | Checker and test sources, stored once by SHA-256. |
@@ -68,13 +68,13 @@ run them (`stack.import`, `stack.instantiate`, `stack.card`, `stack.tests`,
 | `compliance.jsonl` | 2303 | Every answer-test row of STACK's own fixtures (`tests/stack/native_compliance/fixtures.json`, STACK `10d3233`) through the compliance report's Python runner; `native` holds STACK's expected score and answer note. |
 | `regressions.jsonl` | 170 | stack-sympy's port regression cases (`tests/stack/port_regressions/fixtures.json`). |
 | `reference.jsonl` | 65 | The cases stack-sympy compares with native STACK in Maxima (`tests/stack/reference_cases.json`). |
-| `questions-project.jsonl` | 1180 | stack-sympy's own example questions (`examples/stack/*.xml`): each file's import; the cards of stack-sympy's site; for every seed the site uses and seeds 1 to 3 (stack-sympy's default card) the variant and the question tests; and answer sets: the teacher's answers, the question tests' inputs and, for the site's first seed and seed 1, for each input its sign, offsets, double, factored, expanded and decimal forms, every question variable's name (S-01) and strings the input rules must handle (empty, `x+`, `sin(`, `2 x`, `x²`, `π`, `3,5`, `__import__('os')`, 1300 characters); also the answers of the audit's leak.py. |
+| `questions-project.jsonl` | 1180 | stack-sympy's own example questions (`examples/stack/*.xml`): each file's import; the cards of stack-sympy's site; for every seed the site uses and seeds 1 to 3 (stack-sympy's default card) the variant and the question tests; and answer sets: the teacher's answers, the question tests' inputs and, for the site's first seed and seed 1, for each input its sign, offsets, double, factored, expanded and decimal forms, every question variable's name and strings the input rules must handle (empty, `x+`, `sin(`, `2 x`, `x²`, `π`, `3,5`, `__import__('os')`, 1300 characters); also the answers of an earlier probe script. |
 | `questions-library.jsonl` | 1049 | The same for the STACK sample questions (`examples/stack/corpus`, `corrected`, `upstream/algmap-6-1.xml`), with the seeds of the corpus replay (the first three deployed seeds, else 17, 29, 47). |
 | `questions-helm.jsonl` | 179 | **NonCommercial test data** (CC BY-NC 4.0, below): the same for the two HELM questions (`examples/stack/upstream`). |
 | `questions-course.jsonl` | 232 | **Course material** (CC BY-SA 4.0; the checker file and the answers AGPL-3.0-or-later, below): the same as `questions-project` for the three questions derived from the course ingmat3a_ntnu (`examples/stack/course-*.xml`), among them S-01's test case `course-b-rank-pivots.xml` (since 0.3.0 `r` and `P` are invalid as answers: they name question variables). |
-| `probes.jsonl` | 207 | The stack-sympy audit's answer-test probes with STACK's and Maxima's native verdicts (`native`), and its performance probes. |
-| `probe-questions.jsonl` | 261 | The audit's question probes (`examples/stack/probes/`) with its answers. From 0.7.0 (S-07) `options.xml` does not build: its import row holds the error, and its variants, question tests and answers (28 rows) are gone. |
-| `supplement.jsonl` | 541 | Rules that only the mutation tests reached (below): NumAbsolute's strict bound with STACK's 1e-9 guard and NumRelative's inclusive one, for exact and irrational numbers; AlgEquiv's numeric rejection screen (1e-4 margin); response-tree scores beyond [0, 1] (`examples/stack/supplement/score-modes.xml`); the input rules of `examples/stack/supplement/input-rules.xml` (forbidden words in any case, the numerical input's type, lowest terms with two negative numbers, and/or precedence in the validation's LaTeX, the 64-entry matrix limit), with the answer sets of the example questions and the answers in `golden_stack.PROBE_ANSWERS`; S-01's question `examples/stack/supplement/forbidden-variables.xml` (0.3.0): only its six answers that name question and feedback variables, alone, inside an expression, with implied multiplication, twice, and two names at once (`golden_stack.ANSWERS_ONLY`); and from 0.4.0 (the review of S-01) `forbidden-variables-prts.xml`'s answers that name the feedback variables of its second response tree, separated by a newline (`ANSWERS_ONLY` too), and `teacher-answer-clash.xml`, whose teacher's answer uses a feedback variable's name: its build stops (its import and three variants); and from 0.5.0 (S-02) `constants.xml`, whose teacher's answers hold Euler's number and the imaginary unit next to the variables `E` and `I`, with the answer sets of the example questions and answers that write them in each way (`e`, `%e`, `exp(1)`, `E`; `i`, `%i`, `sqrt(-1)`, `I`); and from 0.6.0 (S-13) `input-text.xml`, an answer for each of STACK's rules for the text of an answer (names of three letters or more, case, `In`, Unicode characters, decimal commas, spaces, `0^0`, the inverse trigonometric functions) with STACK's messages, next to its answer sets; and from 0.8.0 (S-05) the answer-test rows that apply NumAbsolute, NumRelative and NumDecPlaces to answers that are not numbers, and `numerical-applicability.xml`, three response trees with these tests (its answers: `golden_stack.PROBE_ANSWERS`); and from 0.9.0 (S-10) `checkanswertype.xml`, eight inputs with `checkanswertype` and another type of teacher's answer each (an expression, an equation, a list, a set, a matrix, a disjunction of equations, a logical expression, a nested list), with 13 answers entered in all of them; and from 0.10.0 (S-11) the answer-test rows of valid answers that a test does not compare or cannot decide (SameType, EqualComAss, FacForm, SingleFrac, LowestTerms, the bounds of FacForm and of the hyperbolic equivalence, numbers too large to evaluate). |
+| `probes.jsonl` | 207 | An earlier set of answer-test probes with STACK's and Maxima's native verdicts (`native`), and its performance probes. |
+| `probe-questions.jsonl` | 261 | An earlier set of question probes (`examples/stack/probes/`) with its answers. From 0.7.0 (S-07) `options.xml` does not build: its import row holds the error, and its variants, question tests and answers (28 rows) are gone. |
+| `supplement.jsonl` | 541 | Rules that only the mutation tests reached (below): NumAbsolute's strict bound with STACK's 1e-9 guard and NumRelative's inclusive one, for exact and irrational numbers; AlgEquiv's numeric rejection screen (1e-4 margin); response-tree scores beyond [0, 1] (`examples/stack/supplement/score-modes.xml`); the input rules of `examples/stack/supplement/input-rules.xml` (forbidden words in any case, the numerical input's type, lowest terms with two negative numbers, and/or precedence in the validation's LaTeX, the 64-entry matrix limit), with the answer sets of the example questions and the answers in `golden_stack.PROBE_ANSWERS`; S-01's question `examples/stack/supplement/forbidden-variables.xml` (0.3.0): only its six answers that name question and feedback variables, alone, inside an expression, with implied multiplication, twice, and two names at once (`golden_stack.ANSWERS_ONLY`); and from 0.4.0 (a follow-up of S-01) `forbidden-variables-prts.xml`'s answers that name the feedback variables of its second response tree, separated by a newline (`ANSWERS_ONLY` too), and `teacher-answer-clash.xml`, whose teacher's answer uses a feedback variable's name: its build stops (its import and three variants); and from 0.5.0 (S-02) `constants.xml`, whose teacher's answers hold Euler's number and the imaginary unit next to the variables `E` and `I`, with the answer sets of the example questions and answers that write them in each way (`e`, `%e`, `exp(1)`, `E`; `i`, `%i`, `sqrt(-1)`, `I`); and from 0.6.0 (S-13) `input-text.xml`, an answer for each of STACK's rules for the text of an answer (names of three letters or more, case, `In`, Unicode characters, decimal commas, spaces, `0^0`, the inverse trigonometric functions) with STACK's messages, next to its answer sets; and from 0.8.0 (S-05) the answer-test rows that apply NumAbsolute, NumRelative and NumDecPlaces to answers that are not numbers, and `numerical-applicability.xml`, three response trees with these tests (its answers: `golden_stack.PROBE_ANSWERS`); and from 0.9.0 (S-10) `checkanswertype.xml`, eight inputs with `checkanswertype` and another type of teacher's answer each (an expression, an equation, a list, a set, a matrix, a disjunction of equations, a logical expression, a nested list), with 13 answers entered in all of them; and from 0.10.0 (S-11) the answer-test rows of valid answers that a test does not compare or cannot decide (SameType, EqualComAss, FacForm, SingleFrac, LowestTerms, the bounds of FacForm and of the hyperbolic equivalence, numbers too large to evaluate). |
 
 `excluded.json` lists the inputs that run longer than 20 s (S-12:
 `sin(exp(exp(exp(5))))`, `sin(x)^99*cos(x)^99` against `(sin(2*x)/2)^99`):
@@ -175,7 +175,7 @@ CHANGELOG then names each removed row (`check-changelog`). `manifest.json`
 tables never change in one pull request (H2); every changed result names a
 new grading change in `changes`; a row removed, or changed in another field
 than its result (`tags`, `native`), is named by its id in the CHANGELOG
-section (0.4.0, the review of S-01: before, such rows passed unnoticed);
+section (0.4.0: before, such rows passed unnoticed);
 the version is a new MINOR one or above (0.x); and the CHANGELOG section of
 that version names each change under "Grading changes". `diff` writes the
 rows per table, the transitions of the results (`graded 1.0 → invalid
@@ -246,15 +246,15 @@ after the consolidation; the tables stay the reference.
 
 `tests/test_mutations.py` (CI sets `CTM_MUTATION_TESTS=1`) applies each
 mutation below to a copy of `src/ctm_checkers` and requires that the tables
-no longer reproduce: the two numeric mutations of the step-2 U1 review on
+no longer reproduce: the two numeric mutations of the step-2 U1 rules on
 the captured tables alone, every mutation on the suites recorded here. Rows
 that differ (captured tables: 1637 rows; recorded: `rounding`,
 `requests-supplement` and `namespace`, 1109 rows):
 
 | Mutation | Captured | Recorded |
 |---|---|---|
-| `round_places` rounds half to even instead of half up (U1 review) | 6 | 26 |
-| the tolerance test `<` instead of `<=` (U1 review; 2 requests in 4 harness cases) | 2 | 1 |
+| `round_places` rounds half to even instead of half up (U1) | 6 | 26 |
+| the tolerance test `<` instead of `<=` (U1; 2 requests in 4 harness cases) | 2 | 1 |
 | significant figures one place off | 4 | 85 |
 | `round_places` reads 17 digits instead of 15 | 3 | 36 |
 | a custom result's `show_score` ignored | 167 | 5 |
@@ -269,7 +269,7 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | `_math_response_json` with spaces | 0 | 3 |
 | matrix dimensions not checked | 0 | 1 |
 | equivalence tolerance 1e-6 instead of 1e-10 | 0 | 1 |
-| default numeric tolerance `1e-8 * abs(key)` instead of `1e-8 * max(1, abs(key))` | 0 | 1 |
+| default numeric tolerance `1e-8 * max(1, abs(key))` instead of `1e-8 * abs(key)` | 0 | 1 |
 | numeric mode: imaginary parts not rejected | 0 | 2 |
 | `inf` no longer `oo` | 0 | 2 |
 | `[` and `{` no longer protect commas in set answers | 0 | 3 |
@@ -279,10 +279,7 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | `_math_response_json` writes 1e-7 as `0.0000001` (JSON.stringify: `1e-7`) | 0 | 1 |
 
 The last sixteen are caught by the supplementary requests (and the
-namespace probe) only: the examples never reach those rules. The review of
-C1 found the last nine with no row at all (six in its first round, three in
-its second) and rows were added for them. One more mutation of its first
-round, the reject rule comparing expressions instead of their text, changes
+namespace probe) only: the examples never reach those rules. Rows were added for the last nine, which no row reached. One more mutation, the reject rule comparing expressions instead of their text, changes
 no verdict SymPy can produce here and is not listed.
 
 Mutations of the STACK engine must fail the STACK tables (the test stops at
@@ -320,9 +317,9 @@ the first row that differs). Rows that differ in all (of 5,969), by table:
 | S-01: only an answer that is a name alone is checked, not the names inside it | 19 | questions-library 4, supplement 15 |
 | S-01: only the first forbidden name in the message | 4 | supplement |
 | S-01: another message for such a name | 395 | probe-questions 13, questions-project 127, questions-library 144, questions-helm 64, questions-course 16, supplement 31 |
-| S-01: only the first response tree's feedback variables (the review of S-01) | 3 | supplement |
-| the assignments split at semicolons only, not at newlines (the review of S-01) | 180 | questions-helm 177, supplement 3 |
-| S-01: the build does not check the teacher's answers for names a student may not type (the review of S-01) | 3 | supplement |
+| S-01: only the first response tree's feedback variables (a follow-up of S-01) | 3 | supplement |
+| the assignments split at semicolons only, not at newlines (a follow-up of S-01) | 180 | questions-helm 177, supplement 3 |
+| S-01: the build does not check the teacher's answers for names a student may not type (a follow-up of S-01) | 3 | supplement |
 | S-02: `E` is Euler's number again | 43 | probes 2, supplement 41 |
 | S-02: `I` is the imaginary unit again | 64 | probes 1, probe-questions 20, questions-project 2, supplement 41 |
 | S-02: values written with `E` for Euler's number (frozen variants, question tests' inputs) | 23 | supplement |
@@ -376,15 +373,14 @@ S-01 mutations follow; names of three letters or more are forbidden anyway,
 so the question-variable mutation changes fewer rows (288; 370 in 0.3.0).
 Mostly `supplement`'s `forbidden-variables.xml` and (0.4.0)
 `forbidden-variables-prts.xml` and `teacher-answer-clash.xml` reach the
-second to fourth S-01 mutations and the three of its review: before 0.4.0 the first two of those survived the tests
+second to fourth S-01 mutations and the three of its follow-up: before 0.4.0 the first two of those survived the tests
 and the tables, and the feedback variables had a grammar of their own
 (`_author_names`), which the assignments' (`assignment_statements`) now is.
 
 The rows of `supplement` were added for the first seven and for the five
 input rules after the card's JSON: the tables recorded first reached no row
 of those rules (NumAbsolute's guard and NumRelative's bound only for exact
-numbers, as the compliance runner's fixtures do; the five input rules, found
-by the review of C3, only pytest or nothing reached). Only `questions-course`
+numbers, as the compliance runner's fixtures do; the five input rules, only pytest or nothing reached). Only `questions-course`
 reaches the last six: the basis checks of a STACK question (`assess_basis`
 through a PythonChecker, `nullspace_basis`, the colours), which no other
 STACK question meets with a dependent, zero or incomplete answer. Two

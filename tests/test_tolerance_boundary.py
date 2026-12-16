@@ -1,10 +1,8 @@
-"""GR-1: numeric mode's tolerance is inclusive on both sides of the key.
+"""Numeric mode's tolerance is inclusive on both sides of the key.
 
-The extended audit of 30 October 2026 (ctm-assessment
-docs/audit-2026-11-extended, appendix-grading.md) reproduced that
 `abs(sv - cv) <= tolerance` in binary floating point rejected 6 of 20 exact
 absolute 0.1 boundaries around the keys 1..10 (1.1 - 1 is
-0.10000000000000009), and the same asymmetry at 10 %. AGPL-3.0-or-later.
+0.10000000000000009), and showed the same asymmetry at 10 %. AGPL-3.0-or-later.
 """
 import os
 import pathlib
@@ -70,9 +68,9 @@ class InclusiveToleranceTests(unittest.TestCase):
 
 
 class ExactToleranceTests(unittest.TestCase):
-    """Audit of 20 Nov 2026: reading values at 15 significant digits loosened
-    keys of more than 15 digits (finding 3) and still rejected exact rational
-    boundaries (finding 4). The comparison is now exact."""
+    """Reading values at 15 significant digits loosened keys of more than 15
+    digits and still rejected exact rational boundaries. The comparison is
+    exact."""
 
     def test_more_than_fifteen_digits_is_not_loosened(self):
         self.assertEqual(status('1234567890123459', '1234567890123456', '1'), 'wrong')

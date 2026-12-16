@@ -1,17 +1,17 @@
 {
  "name": "ctm-checkers",
- "version": "0.14.0.dev0",
+ "version": "0.15.0.dev0",
  "api": "1.1",
- "dependency": "0.14.0.dev0+f4e2e855",
- "wheel": "ctm_checkers-0.14.0.dev0-py3-none-any.whl",
- "sha256": "f4e2e8555ffdfabfd456da72b52d10d0c1b461458139befbb25e6ab3623ed4a9",
+ "dependency": "0.15.0.dev0+53a3332e",
+ "wheel": "ctm_checkers-0.15.0.dev0-py3-none-any.whl",
+ "sha256": "53a3332e9faf59de6e784877b3ca938b38f8a0725f70f23ec057372a873ebf7a",
  "script": "ctm-checkers.js",
  "parts": {
   "stack": {
    "name": "ctm-checkers-stack",
-   "dependency": "0.14.0.dev0+db52af4b",
-   "wheel": "ctm_checkers_stack-0.14.0.dev0-py3-none-any.whl",
-   "sha256": "db52af4bbf60ea07f5d0023178644425ffb1d1613f0507db7492e7d107f69ddf",
+   "dependency": "0.15.0.dev0+1acb94f2",
+   "wheel": "ctm_checkers_stack-0.15.0.dev0-py3-none-any.whl",
+   "sha256": "1acb94f280542e9669f979fd911caf59ed3d3c7826a2db51079ca36a7c38cdda",
    "script": "ctm-checkers-stack.js"
   }
  },

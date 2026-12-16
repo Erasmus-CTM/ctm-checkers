@@ -126,6 +126,8 @@ def admit_learner(text, variables=''):
         elif token.type == tokenize.OP:
             if token.string not in ('+', '-', '*', '/', '**', '^', '(', ')', '[', ']', ',', '!'):
                 raise ValueError('Unsupported learner syntax')
+        elif token.type == tokenize.NUMBER and '_' in token.string:
+            raise ValueError('Unsupported learner syntax')
         elif token.type == tokenize.ERRORTOKEN and token.string == '!':
             continue
         elif token.type not in (tokenize.NUMBER, tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER):

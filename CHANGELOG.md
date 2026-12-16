@@ -6,6 +6,93 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.15.0 (Unreleased)
+
+### Grading changes
+
+- **SMALL-VALUES: small exact numbers and constants are no longer the same as zero or as each other; one golden row changes
+  (`math_exercise/requests-supplement` `3681105d367c1848`, `numeric` mode, no rule, key `0`, answer `5e-9`: correct 1.0 before, wrong 0.0 now).**
+  Three checks treated any difference below a fixed absolute amount as "the same number", which made a small key accept nearly anything small.
+  - `equivalent` and `exact` mode: when the key and the answer have no decimal numbers in them (exact fractions, powers, `exp`, roots), the
+    difference decides. A difference that SymPy proves nonzero is a different number however small: `(1/2)**40` no longer accepts `0`,
+    `(1/2)**41` or `-(1/2)**40`; `exp(-30)` no longer accepts `0` or `exp(-31)`. Only a difference that SymPy can neither reduce to zero
+    nor prove nonzero (an identity it does not know) is read at 50 digits and counts as zero below 1e-30 of the size of the two values.
+  - When a decimal number is in the key or the answer (written, or made by `N(...)` or `Float(...)`), `equivalent`, `exact` and `set` mode
+    take the difference on the exact values: every decimal is read as the rational it is written as (`0.1` is 1/10, by a reading of the
+    number's own text, before SymPy sees it) and every decimal that SymPy holds is read as the rational it holds. The binary noise of a
+    decimal number is still allowed, as a difference of at most 1e-10 (in `set` mode 1e-8) times the size of the KEY when that size is
+    below 1, and never less than 1e-14 of that size, so `-1.602*10**(-19)` no longer accepts `1.602*10**(-19)`, `0` no longer accepts
+    `9.11*10**(-31)`, and `6.022e23` and `6.022*10**23` are the same number (before, the allowance was below the resolution of a float).
+    The size is that of the key alone, never of the answer: an answer such as `0 + 1.0e300*(sin(1)**2+cos(1)**2-1)` (which is 0) was read as
+    the key itself, and was correct for every key, and `7 + 1e20*(N(sin(1))**2+N(cos(1))**2-1)` is no longer 7. For a key with a symbol the
+    size is its smallest nonzero coefficient, so the constant of a formula is never taken for noise: `6.674e-11*m/r**2` no longer accepts
+    `6.674e-11*m/r`, `9.11e-31*v**2/2` no longer accepts `9.11e-31*v**2`, and `1e-12*x**2` no longer accepts `1e-12*x**3`, while
+    `0.30000000000000004*x` and `0.3*x`, and `0.333333333333333*x` and `x/3`, are the same. A key that is a sum of decimal numbers coming
+    to zero accepts `0`: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1` (the allowance is scaled by the largest
+    decimal the key adds or subtracts, not by its value `5.5e-17`), and `0.1+0.2-0.3` typed for the key `0` is exactly 0, so it is right. A key
+    that is itself a sum with a huge decimal (`1.0e15+0.3-1.0e15`) accepts what its noise allows (`1`). The sizes are SymPy numbers, so a
+    key beyond the range of a float (`2**2000`) has an allowance of its own size, not an infinite one. A `Limit` or `Derivative` in
+    the key or the answer is evaluated before the difference is read. The allowance is relative, so a rounded decimal is accepted when it is
+    within 1e-10 of the key (`0.3333333333` for `1/3`, `0.0010000000001` for `1/1000`) and not beyond it (`0.1428571429` for `1/7`).
+  - These exact values are bounded: a decimal number of more than 64 digits or with an exponent above 10000, or a digit separator in a
+    number (`1_000`, refused at admission), is not read exactly, and then only the same expression is the same number; nothing is compared
+    in floating point. Powers and calls that would build a very large number are not built, in every mode, also
+    when the plain parse would build them (`(1+1/10**6)**(10**6)` for the key `E` with a tolerance is read by its value):
+    - With a decimal number in the key or the answer, the bound is about 100,000 bits (`1.000001**1000000`, `2.0**1e20`,
+      `pow(1.000001, 10**6)`, `(1.000001**1000)**1000`, `exp(1e6*log(1.000001))`, `E**(1e6*log(1.000001) + 1)`, `binomial(1e6, 5e5)`,
+      `gamma(1e7)`); the two values are then compared at 30 digits, with the noise allowance above.
+    - With none (integers and fractions), the bound is about 10 million bits: `2**100000` and `4**50000`, `3**70000` and `9**35000`,
+      `factorial(20000)` and `20000*factorial(19999)`, `(3/2)**30000` and `3**30000/2**30000` are the same number. Above it only the same
+      expression is the same number (`10**(10**5)+1` is not `10**(10**5)`), and nothing else is compared.
+    - A call that takes long for a large argument even though its value is small (`zeta(1e6)`, `tribonacci(1e5)`, `bernoulli(1e6)`,
+      `partition(1e9)`) is held back too, when an argument is above 10000. A power with a symbol in it is never built as a number.
+    - The zero fallback (an exact zero that a 30-digit read leaves with no digit, as `sin(1)**2+cos(1)**2-1.0`) runs only for such a
+      read; a difference that the 30 digits resolved is not simplified, so `10**30*(log(2)+log(3)-log(6)) + 7` is simply wrong for `0.0`.
+  - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
+    as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not. A percent tolerance on a key that holds an integral, sum or limit that SymPy cannot solve is decided in floating point at once, not by a 60-digit read.
+  - A key that SymPy cannot evaluate (an integral or sum it cannot decide) gives the error "the key could not be evaluated", not "Cannot convert expression to float".
+  - A number below the smallest normal float (`1e-322`) is compared in full, as the other tiny numbers are: `1.001e-322` is no longer
+    accepted for `1e-322` with no rule.
+  - `set` mode uses the same rule for each pair of items.
+  - `numeric` mode with no rule: the allowance is 1e-8 times the key, not 1e-8 times the larger of 1 and the key. For a key below 1 this is
+    stricter: `-1.602e-19` no longer accepts `1.602e-19` or `0`, and `6.626e-34` no longer accepts `0` or `6.626e-35`. A key of `0` accepts only
+    `0`, except that a sum of decimal numbers coming to zero (above) carries its noise: `0.1+0.2-0.3` is right for the key `0`, as it is in the other modes. Keys of size
+    1 and above are graded as before. The imaginary part that `numeric` mode ignores (1e-9) is likewise scaled by the size of the
+    value when that is below 1, so `1e-19*I` is no longer `0`.
+  Tests: `tests/test_constants_and_range.py` (all fail before, except the checks that pin what stays right).
+  Golden diff: one row, as above; the other 9,499 of 9,500 rows reproduce.
+- **`numeric` mode grades a key that diverges as the infinity it stands for.** A `Sum`, `Integral` or `Limit` that reaches infinity is
+  evaluated first, as in the other modes, so `Limit(x**2, x, oo)`, `Sum(n, (n, 1, oo))`, `Sum(1/n, (n, 1, oo))` and `Integral(x, (x, 0, oo))`
+  with the answer `oo` are correct (they were an error or wrong), and any other answer is wrong. A key such as `Integral(1/x, (x, 1, oo))` with
+  `tolerance: 5%` no longer keeps the page busy for minutes: a margin that is infinite, or that holds a `Sum`, `Integral` or `Limit` that SymPy
+  cannot evaluate, is not evaluated to 60 digits, and the values decide in floating point. Convergent keys are graded as before, also those
+  that SymPy cannot integrate in closed form (`Integral(x/(exp(x)-1), (x, 0, oo))` is `pi**2/6`; they are read numerically), and an integral
+  whose integrand, at three large points that are not whole numbers, falls off faster than `1/x**1.5` is not integrated symbolically first (`Integral(exp(-x)*sin(x)**10, (x, 0, oo))` took 37 s). Tests:
+  `tests/test_constants_and_range.py`. No golden row changes.
+- **`numeric` mode, numbers beyond the range of a float.** (1) An absolute tolerance on a number of more than 15 digits that SymPy keeps
+  finite but a float cannot hold (`1e400`, `10**400`) is compared exactly from the values as written, not from their 15-digit prints:
+  `10**400 + 10**380` is wrong for the key `10**400` at `tolerance: 0` and `tolerance: 1` (and `2**1024 + 10**290` for `2**1024` at
+  `tolerance: 1`), and right at `tolerance: 1e380`. (2) A value below the range of a float (`1e-400`, `1/factorial(200)`) is no longer turned
+  into `0`: `1e-400` against `0` is wrong at `tolerance: 1%`, with significant figures and with no rule, right at an absolute tolerance of `1e-300`
+  and, with `decplaces: 2`, right (both round to 0.00). (3) Unchanged and now written down: a number with an exponent above 10000 is not
+  compared by tolerance, `decplaces` or `sigfigs`; it is right only when it equals the key to the 15 digits SymPy keeps of it (`1.001e20000`
+  is wrong for `1e20000` at 1%). The exponent bound also keeps `exp(10**9)` and a tolerance of `1e999999999` from hanging the page. Tests:
+  `tests/test_constants_and_range.py`. No golden row changes.
+
+### Fixes
+
+- **The question tests of a `.qmd` file find the bare fence ```` ```math-exercise ````** that the filter renders, as well as ```` ```{.math-exercise} ````
+  and the older ```` ```{math-exercise} ````. Before, an exercise written with the bare fence was rendered and graded but its `#| tests:` never ran
+  from `question-tests.py lesson.qmd`. Only the bare word `math-exercise` counts (as for Pandoc, ```` ```math-exercise-notes ```` and
+  ```` ```math-exercise extra ```` are not exercises). Test: `tests/test_authored.py`.
+
+- **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
+  graded with SymPy, a check written for the whole card that returns `{"valid": False, "feedback": "..."}` gave the student only "Check
+  the input and try again.", because the card shows the feedback of response trees and of inputs but ignores the top-level `feedback`
+  of the result. The engine now also fills the `checker` response tree with the message (escaped), which the card shows in the
+  `[[feedback:checker]]` place of the question, or in the result box when the question has no such place. No input is marked invalid.
+  Tests: `tests/stack/test_python_checker.py` (the card-level tests fail before; the test of the response-tree check passes before and after).
+
 ## 0.14.0 (Unreleased)
 
 ### Grading changes
@@ -26,20 +113,11 @@ diff (docs/goldens.md).
 - **`assess_basis` does not double the article.** `space_name="the plane"` gave "the the plane" in the feedback, because the sentences add
   "the". A leading "the", "a" or "an" of the name is dropped. Test: `tests/test_matrix.py`.
 
-### Fixes
-
-- **A card-level Python check that rejects an answer now shows its message to the student, no golden row changes.** On a STACK card
-  graded with SymPy, a check written for the whole card that returns `{"valid": False, "feedback": "..."}` gave the student only "Check
-  the input and try again.", because the card shows the feedback of response trees and of inputs but ignores the top-level `feedback`
-  of the result. The engine now also fills the `checker` response tree with the message (escaped), which the card shows in the
-  `[[feedback:checker]]` place of the question, or in the result box when the question has no such place. No input is marked invalid.
-  Tests: `tests/stack/test_python_checker.py` (the card-level tests fail before; the test of the response-tree check passes before and after).
-
 ## 0.13.0 (Unreleased)
 
 ### Grading changes
 
-- **Audit 2026-12-12 (F04): the power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
+- **The power of a trigonometric function is refused, no golden row changes.** The admission (`admission.js` and its
   Python mirror in `student_input.py`) refuses `sin^2(x)`, `sin^-2(x)`, `2sin^2(x)` and `sin^y(x)` (a trigonometric name, a `^`, and then a
   bare group or a call) with the message "You cannot take a power of a trig function by writing sin^. The square of the value of \(\sin(x)\)
   is typed in as sin(x)^2.  The inverse of \(\sin(x)\) is written asin(x) and not \(\sin^{-1}(x)\) .", one message for each name, in every
@@ -57,7 +135,7 @@ diff (docs/goldens.md).
   token for), and an index after the name (`sin[1]^2(x)`) is a case of both readers. ctm-stack compares the Python reader with PHP over the
   sweep of answers in every mode (`tests/native/test_php_parity_inputs.py`).
 
-- **Audit 2026-12-12 (F08): wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
+- **Wording only.** The comments, docstrings, tests and notes that described how the native code treats the names of
   question variables, feedback variables and answers now say only what the native code does (`engine.py`, `student_input.py`,
   `tools/stack_native/check_validation.py`, `tools/stack_native/validation.php`, `tests/stack/test_forbidden_variables.py`,
   `tests/stack/test_nested_collections.py`, `docs/api.md`, `docs/goldens.md`, `README.md` and this file). No behaviour changes.
@@ -70,9 +148,9 @@ diff (docs/goldens.md).
   `assume_real`, `calculus`, `checkvars`, `align`, `monospace`; `consolidatesubscripts` and `manualgraded:true` stop the build). Tests:
   `tests/stack/test_equiv_admission.py` with `tests/stack/data/php-equiv-admission.json.gz` (the verdicts of STACK's PHP class) and
   `tools/mutate_equiv_admission.py` (the mutation check). A text in quotes inside an expression, a number in scientific notation and `= let ...`
-  are refused (the review of the batch: STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
-  lists the line that this admission accepts and STACK refuses (an operator word without an operand); the trigonometric power, which this admission accepted when the entry was written, is refused on a line since the F04 entry above (the golden file was written again: eight rows).
-  Second review: a call of a function of Maxima's string library in an expression (`x+ascii(65)=0`, `x=ascii(92)`) is refused with the same
+  are refused (STACK refuses the last two, and cannot grade the first); the golden file was written again and the test
+  lists the line that this admission accepts and STACK refuses (an operator word without an operand); the trigonometric power, which this admission accepted when the entry was written, is refused on a line since the entry on the power of a trigonometric function above (the golden file was written again: eight rows).
+  A further case: a call of a function of Maxima's string library in an expression (`x+ascii(65)=0`, `x=ascii(92)`) is refused with the same
   reason (a text in an expression is a comment that is not on a line of its own); the mutation script counts its equivalent mutants apart
   from the killed ones (48 mutants, 46 killed, 2 equivalent).
 
@@ -120,7 +198,7 @@ diff (docs/goldens.md).
   (`tests/native/test_php_parity_units.py`) and, in this repository, against the rows of `tests/stack/data/php-units-admission.json.gz`
   (`tests/stack/test_units_admission.py`). The default boundary is unchanged: neither option is set outside a units input.
   Known difference, recorded in the tests: where the mode does not accept spaces (`insertstars` 1 and 2) and an invalid answer has a fixed space, STACK's security check does not look inside the product that the space marked invalid, so it says less than the shared parser, which also reports the unit or the name inside that product (the answer is invalid in both; only the text differs).
-  Review fixes: (1) the message of the filter 210 now reaches a valid answer: when the filter 410 splits the name `x10` (`insertstars` 2 and 5)
+  Follow-up fixes: (1) the message of the filter 210 now reaches a valid answer: when the filter 410 splits the name `x10` (`insertstars` 2 and 5)
   the answer stays valid, and `admitExpression` carries the message as `notice` on the admitted result (its `feedback` stays empty), as STACK shows it with
   the interpretation of the valid answer; the golden rows hold it and the tests compare the messages of valid rows too. (2) A name that ends in digits and is followed
   by a number that starts with the decimal point (`ms0.5`, `ab2.5`, `x2.5`, `a1.5b`, `f1.5(x)`) is no decimal number, for every input and not only a units input:
@@ -138,7 +216,7 @@ diff (docs/goldens.md).
   gives them (`EXTRA_OPTIONS`); `NATIVE_OPTIONS` lists the ones the native engine applies (`hideanswer`, `allowempty`, `nounits`,
   and `align` and `monospace`, which are accepted and cosmetic as for the algebraic input; `allowempty` is not applied by the single
   character input and is refused there, as the compiler refuses it). The others (`validator`, `simp`, `checkvars`, ...) stop the
-  import as before. `manualgraded` (review of batch 7): a free text is graded by hand by default (`freetext.class.php`; a question with
+  import as before. `manualgraded`: a free text is graded by hand by default (`freetext.class.php`; a question with
   such an input is not graded by the engine), so a free text whose `manualgraded` is not given, or is true, stops the import with the
   `manualgraded` refusal that any input has when the option is true; an explicit `manualgraded:false` is accepted on every input type that
   has the option (it is the default there, and is not stored). The SymPy engine still refuses all five types.
@@ -161,7 +239,7 @@ diff (docs/goldens.md).
   of strings in the plan) and the SymPy engine and the shared admission (`admission.js`, option `allowedWords`) apply it.
   Limit: an allowed word used as a function call is still refused where the grammar itself rejects the function name.
 
-- **PHP-6 review fixes (security), no golden row changes:** a function that STACK's security map marks forbidden (`f`,
+- **Security fixes for the PHP-6 admission, no golden row changes:** a function that STACK's security map marks forbidden (`f`,
   `stack_forbidden_data.FORBIDDEN_FUNCTIONS`, 486 names) is never callable by a student, not even when an input allows the word
   (`is_allowed_to_call`; `isCallable` in `admission.js` and `_callable` in `student_input.py`). An allowed word that names a
   function or a variable that the native engine never runs (`stack/unsafe_words.py`, written by ctm-stack's
@@ -169,7 +247,7 @@ diff (docs/goldens.md).
   admission in Python and in JavaScript (`isUnsafeWord`); the words of a keyword list that are in that list are ignored too.
   The admission data (`admission-data.json`) carries both lists. Comment wording changes in `student_input.py` and `admission.js`.
 
-- **PHP-6 review fixes, round 2 (security), no golden row changes:** the names that an input's `allowwords` can never unlock
+- **Security fixes for the PHP-6 admission, second part, no golden row changes:** the names that an input's `allowwords` can never unlock
   (`stack/unsafe_words.py`, `admission-data.json`) now include the functions of the security map that change the Maxima context
   (`stack_linear_algebra_declare`, `stack_unit_si_declare`, `stack_chemistry_declare`, `stack_matrix_col`, `stack_reset_vars`,
   `stack_include`, `stack_include_contrib`) and the library functions that set state outside the question block (the unit
@@ -195,8 +273,8 @@ diff (docs/goldens.md).
     of three letters or more is "Forbidden function: name." Limits that the engine's grammar keeps: a call of a function the
     grammar does not know (`f(x)`) is still refused outside the modes that read it as a product (6 and 7), and a power of
     a trigonometric function (`cos^2 x`, STACK's filter 025) is not refused by the admission itself.
-  - Review fixes: the identifiers that the star filters do not split are generated into `stack_protected_data.py` (`stack_data.py`
-    is unchanged, as the audit of the 4.14 migration requires). Identifiers are read as STACK's lexer reads them
+  - Follow-up fixes: the identifiers that the star filters do not split are generated into `stack_protected_data.py` (`stack_data.py`
+    is unchanged, as the check of the 4.14 migration requires). Identifiers are read as STACK's lexer reads them
     (`[%_A-Za-z][%_A-Za-z0-9]*`, so `x%pi` is one name and `%pix` is `%pi*x` in the modes that split names); a list, a set or a
     closing bracket followed by a name, a number or `{` is a product (`[1]x`, `{1}x`), a number before `[` too, and a space
     after `]` or `}` before a name makes a fixed space, but a list or set followed by `(` is kept as written. A choice word
@@ -291,7 +369,7 @@ diff (docs/goldens.md).
 - **Header wording follows each upstream file.** `stack_data.py`, `stack_forbidden_data.py` and `stack_protected_data.py` come from STACK's JSON
   files, which have no header: their headers now quote STACK's Readme ("Licensed under the GNU General Public, License Version 3.") as NOTICE
   does; `stack_units_data.py` comes from a PHP file and says what its header says ("version 3 ... or any later version").
-- `tools/stack_native/check_reference_migration.py` (the audit of the 4.14 migration, a step of `native-stack.yml`) compared the whole text of
+- `tools/stack_native/check_reference_migration.py` (the check of the 4.14 migration, a step of `native-stack.yml`) compared the whole text of
   `stack_data.py` with its text before the migration; the new licence header made that fail. It now compares the data from `STACK_COMMIT` on
   (only the commit differs there) and requires that the header names the pinned commit.
 - Where an upstream file has no header, the headers of `admission.js`, the STACK page script (`tools/build.py`) and `README.md` no longer say that STACK
@@ -304,15 +382,15 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
-- **GR-1 (30 Oct audit, critical):** in `numeric` mode a tolerance is now
+- **Numeric tolerance decided exactly:** in `numeric` mode a tolerance is now
   inclusive on both sides of the key, decided exactly: the answer and the key
   are parsed again with decimal literals as rationals (1.1 is 11/10) and
   compared with the tolerance as written, absolute or a percentage of the
   key; an irrational difference is compared at 60 digits. In binary floating
   point `1.1 - 1` is `0.10000000000000009`, so `1.1` was wrong and `0.9`
   correct for key 1 and tolerance 0.1. A first version read values at 15
-  significant digits, which loosened keys of more than 15 digits; the internal
-  audit of 20 Nov found it, the exact comparison replaces it. Literals of more
+  significant digits, which loosened keys of more than 15 digits; the exact
+  comparison replaces it. Literals of more
   than 64 digits or exponents, and values that are not finite real numbers,
   keep the floating-point comparison. `compute_key` follows the same rule.
   Test: `tests/test_tolerance_boundary.py`. Golden diff: no row changes;
@@ -320,15 +398,15 @@ diff (docs/goldens.md).
 
 ### Security
 
-- **A-01 / M3:** learner answers are admitted by token, never evaluated (see
-  "Admission" in docs/api.md). Before, only `__` was refused, so an answer
+- **Learner answers are admitted by token, never evaluated:** see
+  "Admission" in docs/api.md. Before, only `__` was refused, so an answer
   box could run `eval`, `getattr`, string literals and attribute access in
   the grading interpreter, also in exam builds. Verdicts are unchanged: all
   619 distinct learner strings of the golden tables and the umbrella's parity
   answers are admitted, and the 9,500 golden rows reproduce. The text checked
   is the stripped text that parse_expr evaluates, and text that does not
-  tokenize is refused: the internal audit of 20 Nov ran Python through a first
-  version with one leading control character (`\x0b`). Not addressed:
+  tokenize is refused: a first version let Python through with one leading
+  control character (`\x0b`). Not addressed:
   answers whose evaluation is slow (`9^9^9^9`); the page's Stop ends such a
   check. Test: `tests/test_learner_admission.py`.
 
@@ -488,7 +566,7 @@ takes its false branch (S-11; step-2 design §9, order 7). A MINOR release
     too large" (before, a traceback).
 
   Tests: `tests/stack/test_undecided.py` (SameType, the notes of the three
-  tests, what is undecided, the numbers, the errors of the author, the audit's
+  tests, what is undecided, the numbers, the errors of the author, the earlier probe set's
   `crash.xml` and `numabs-branch.xml` probes through `grade`, the refusal
   of a number too large) and `tests/stack/test_assessment.py` (FacForm's
   domain); mutations (docs/goldens.md): `Undecided` not caught (13 rows),
@@ -601,7 +679,7 @@ takes its false branch (S-11; step-2 design §9, order 7). A MINOR release
     too large" (before, a traceback).
 
   Tests: `tests/stack/test_undecided.py` (SameType, the notes of the three
-  tests, what is undecided, the numbers, the errors of the author, the audit's
+  tests, what is undecided, the numbers, the errors of the author, the earlier probe set's
   `crash.xml` and `numabs-branch.xml` probes through `grade`, the refusal
   of a number too large) and `tests/stack/test_assessment.py` (FacForm's
   domain); mutations (docs/goldens.md): `Undecided` not caught (13 rows),
@@ -692,7 +770,7 @@ change (H2).
   the teacher answer". An absent or false `checkanswertype` checks nothing,
   as before. The answer test SameType does not change. Tests:
   `tests/stack/test_checkanswertype.py` (13 answers in 8 types of teacher's
-  answer with the native verdicts and messages, the audit's `eqtype.xml`,
+  answer with the native verdicts and messages, the earlier probe set's `eqtype.xml`,
   the option off, the question tests of the probe); mutations
   (docs/goldens.md): the check removed (43 rows), five rules of the table
   (14, 1, 1, 12 and 15 rows), the list message (19), the entries of a list
@@ -705,7 +783,7 @@ change (H2).
     pair and on the message of 102; the two others are lists whose entries
     have another type than the teacher's (`[1,2]` for `[1,[2,3]]`, and
     `[1,[2,3]]` for `[1,2]`), where STACK adds the entries underlined in red
-    and a display of the answer to the message. `eqtype.xml` (the audit's
+    and a display of the answer to the message. `eqtype.xml` (the earlier probe set's
     probe), 6 answers: `2*x+1`, `x` and `[1,2]` are invalid with "Your
     answer should be an equation, but is not." and no score; `y=2*x+1`
     scores 1; `x=1 or x=2` is valid and scores 0 (answer note
@@ -722,7 +800,7 @@ change (H2).
     | `stack/questions-project.jsonl` | 20 | 0 | 0 |
     | `stack/supplement.jsonl` | 0 | 143 | 0 |
 
-    - `probe-questions` (2): the answers `2*x+1` (the audit's) and `π` of
+    - `probe-questions` (2): the answers `2*x+1` (the earlier probe set's) and `π` of
       `eqtype.xml` (graded 0.0, now invalid: "Your answer should be an
       equation, but is not.").
     - `questions-project` (20): answers of the generated answer sets only.
@@ -783,7 +861,7 @@ change (H2).
   the teacher answer". An absent or false `checkanswertype` checks nothing,
   as before. The answer test SameType does not change. Tests:
   `tests/stack/test_checkanswertype.py` (13 answers in 8 types of teacher's
-  answer with the native verdicts and messages, the audit's `eqtype.xml`,
+  answer with the native verdicts and messages, the earlier probe set's `eqtype.xml`,
   the option off, the question tests of the probe); mutations
   (docs/goldens.md): the check removed (43 rows), five rules of the table
   (14, 1, 1, 12 and 15 rows), the list message (19), the entries of a list
@@ -796,7 +874,7 @@ change (H2).
     pair and on the message of 102; the two others are lists whose entries
     have another type than the teacher's (`[1,2]` for `[1,[2,3]]`, and
     `[1,[2,3]]` for `[1,2]`), where STACK adds the entries underlined in red
-    and a display of the answer to the message. `eqtype.xml` (the audit's
+    and a display of the answer to the message. `eqtype.xml` (the earlier probe set's
     probe), 6 answers: `2*x+1`, `x` and `[1,2]` are invalid with "Your
     answer should be an equation, but is not." and no score; `y=2*x+1`
     scores 1; `x=1 or x=2` is valid and scores 0 (answer note
@@ -813,7 +891,7 @@ change (H2).
     | `stack/questions-project.jsonl` | 20 | 0 | 0 |
     | `stack/supplement.jsonl` | 0 | 143 | 0 |
 
-    - `probe-questions` (2): the answers `2*x+1` (the audit's) and `π` of
+    - `probe-questions` (2): the answers `2*x+1` (the earlier probe set's) and `π` of
       `eqtype.xml` (graded 0.0, now invalid: "Your answer should be an
       equation, but is not.").
     - `questions-project` (20): answers of the generated answer sets only.
@@ -872,7 +950,7 @@ math-exercise's tables do not change (H2).
   kind of answer for each test, the numbers unchanged, the teacher's
   answer, the options before the answer, the three response trees of
   `examples/stack/supplement/numerical-applicability.xml` with the scores
-  and notes below, the audit's `numabs-branch.xml` and its question
+  and notes below, the earlier probe set's `numabs-branch.xml` and its question
   tests); mutations (docs/goldens.md): the check removed (37 rows), the
   teacher's answer not named (2), `cas_valid` true (27), the three notes
   (12, 3, 10), NumDecPlaces invalid for what is not a decimal literal
@@ -982,7 +1060,7 @@ math-exercise's tables do not change (H2).
   kind of answer for each test, the numbers unchanged, the teacher's
   answer, the options before the answer, the three response trees of
   `examples/stack/supplement/numerical-applicability.xml` with the scores
-  and notes below, the audit's `numabs-branch.xml` and its question
+  and notes below, the earlier probe set's `numabs-branch.xml` and its question
   tests); mutations (docs/goldens.md): the check removed (37 rows), the
   teacher's answer not named (2), `cas_valid` true (27), the three notes
   (12, 3, 10), NumDecPlaces invalid for what is not a decimal literal
@@ -1104,7 +1182,7 @@ change (H2).
   including an empty one, stops the build. Tests: `tests/stack/test_importer.py`
   (`QuestionOptionTests`: the defaults, every option with another value and
   its message, the two values above, all unsupported options named in one
-  message, the audit's `examples/stack/probes/options.xml`); mutations
+  message, the earlier probe set's `examples/stack/probes/options.xml`); mutations
   (docs/goldens.md): the check not called (1 row), `complexno` (1) and
   `decimals` (1) not in the table, `none` (1,205) and `(` not accepted;
   six more that only the tests catch (the other four options, an empty
@@ -1346,7 +1424,7 @@ not change (H2).
 
 - **S-02: `E` and `I`.** Before, the engine read `I` as the imaginary unit
   and `E` as Euler's number (`expressions.py` `_NAMES`), so for
-  P = I²R the answer `-R` scored 1 (the audit's
+  P = I²R the answer `-R` scored 1 (the earlier probe set's
   `examples/stack/probes/physics-I.xml`), and `E` equalled `exp(1)`. STACK
   binds only `e: exp(1)`, `pi`, `Pi`, `PI` (`%pi`) and `i: %i`
   (`stackmaxima.mac:45-50`); `E` and `I` are a student's or an author's
@@ -1366,7 +1444,7 @@ not change (H2).
   values written with `E` 22, with `I` 40).
   - **Native STACK** (`tools/stack_native/dual.py`, STACK `10d3233`, Maxima
     5.46): 44 answer tests with `E`, `I`, `e`, `i`, `%e`, `%i`, `pi`, `Pi`,
-    `PI` (the physics probe, the audit's `E` rows, the supplement's
+    `PI` (the physics probe, the earlier probe set's `E` rows, the supplement's
     answers, complex numbers): the same verdict in all 42 AlgEquiv,
     SameType, EqualComAss and FacForm tests; the two numerical tests of a
     variable (`E`, `I` in NumAbsolute/NumRelative) are invalid here and
@@ -1462,7 +1540,7 @@ not change (H2).
 
 ## 0.4.0 (21 October 2026)
 
-The review of S-01 (0.3.0): its follow-ups in ctm-checkers (step-2 design
+S-01 (0.3.0), follow-ups in ctm-checkers (step-2 design
 §9; the first of the set S-01 follow-ups, S-02, S-13). A MINOR release: a
 question whose teacher's answer no student could enter now stops the build
 (a new author error), and the STACK tables gain rows. No verdict of an
@@ -1470,7 +1548,7 @@ existing row changes; math-exercise's tables do not change (H2).
 
 ### Grading changes
 
-- **S-01, follow-ups (the review of S-01, should-fix 2 and 3).**
+- **S-01, follow-ups (second and third follow-up).**
   - A teacher's answer that uses the name of a question or feedback
     variable cannot be entered by any student, since 0.3.0 forbids such
     names in answers: `instantiate` now stops the build with
@@ -1511,7 +1589,7 @@ existing row changes; math-exercise's tables do not change (H2).
     the legacy code's) and its 3 variants (seeds 1 to 3: raised; the legacy
     code built them). The 6 rows that differ from the legacy code name S-01.
 
-- Tools (the review of S-01, should-fix 1): `golden.py check-changelog` also
+- Tools (first follow-up): `golden.py check-changelog` also
   fails a pull request that removes a golden row, or changes a row in
   another field than its result (`tags`, `native`), unless the CHANGELOG
   section of the version names the row by its id; `golden.py diff` lists
@@ -1525,7 +1603,7 @@ existing row changes; math-exercise's tables do not change (H2).
 ## 0.3.0 (21 October 2026)
 
 STACK: a student answer may no longer name a question variable or a
-feedback variable (S-01, the stack-sympy audit's critical finding; step-2
+feedback variable (step-2
 design §9, order 1). A MINOR release, as every release that changes a
 verdict while `0.x`; stack-sympy pins it. math-exercise's tables do not
 change (H2).
@@ -1545,7 +1623,7 @@ change (H2).
   names on the author's side (`_qtest_answer`): no `stack.tests` row
   changes. Feedback variables are forbidden too: this engine's answer tests
   evaluate the student's expression where they are defined.
-  Tests: `tests/stack/test_forbidden_variables.py` (the audit's leak cases,
+  Tests: `tests/stack/test_forbidden_variables.py` (the earlier probe set's leak cases,
   their question tests, feedback variables, names inside expressions,
   names that only look alike, every golden answer row); five mutations
   (`tests/test_mutations.py`, docs/goldens.md).
@@ -1698,7 +1776,7 @@ as before, the STACK tables recorded from stack-sympy's own code included.
   browser tests of the report's pages (`test_report_ui.py`, run by
   `native-stack.yml` after the report);
   `tools/stack_native/`: its native STACK comparison, compliance report,
-  corpus replay and fixture import, and the stack-sympy audit's `dual.py`;
+  corpus replay and fixture import, and the earlier probe set's `dual.py`;
   `reports/stack-compliance/`: the report's Quarto project;
   `.github/workflows/native-stack.yml`: its CI (reusable: stack-sympy's site
   calls it at its pin and publishes the report). The report's browser parity
@@ -1738,7 +1816,7 @@ as before, the STACK tables recorded from stack-sympy's own code included.
   every example question (import, the cards of stack-sympy's site, variants
   at the site's seeds and, for CTM's own and the course's questions, at 1 to
   3, question tests and generated answers), and the probes of the
-  stack-sympy audit with their native verdicts. The legacy
+  earlier answer-test probes with their native verdicts. The legacy
   adapter (`golden.py verify --stack-legacy`, CI on Python 3.9 to 3.13 and in
   Pyodide 0.27.2 and 0.28.3) reproduces every row. The inputs: STACK's
   example questions in `examples/stack/` (their one home from now on,
@@ -1760,7 +1838,7 @@ as before, the STACK tables recorded from stack-sympy's own code included.
     CC BY-NC 4.0 (NonCommercial), kept as test data only.
   - The CTM-authored example XML keeps CC BY-SA 4.0.
 - Golden tables: three supplementary requests (88 in all) for rules that
-  only mutations reached in the second round of the review: an imaginary part
+  only mutations reached in the second round: an imaginary part
   between 1e-9 and 1e-3, boolean graph node identifiers, and how
   `_math_response_json` spells numbers (positional from 1e-6 to below
   1e21, as JSON.stringify); `tests/test_mutations.py` has 24 mutations.
@@ -1791,7 +1869,7 @@ in 0.2.0.
   recorder (`authored_record.py` of the pinned umbrella commit), and imports
   a new capture with one command.
   The captured tables alone fail on both numeric mutations of the step-2
-  review (rounding half to even; tolerance `<`), and the tables fail on all
+  design (rounding half to even; tolerance `<`), and the tables fail on all
   21 mutations of the checks in `tests/test_mutations.py`.
 - `ctm_checkers.math_exercise`: `check`, `check_custom`, `namespace` (the
   names a `#| checker:` sees, as before), `learner_strings` and `admit` (the

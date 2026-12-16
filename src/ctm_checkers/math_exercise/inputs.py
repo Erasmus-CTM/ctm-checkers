@@ -16,8 +16,7 @@ def learner_strings(request):
                 yield from item.get("raw", []) or []
 
 
-# A-01 (M3 of the 26 Oct review): SymPy's parse_expr evaluates the text as
-# Python, in a namespace with Python's builtins and `from sympy import *`.
+# SymPy's parse_expr evaluates the text as Python, in a namespace with Python's builtins and `from sympy import *`.
 # Rejecting "__" alone left eval, exec, getattr, open, string literals and
 # attribute access (SymPy objects reach the interpreter through them). Each
 # learner string is now tokenized (never evaluated) and admitted only with:
@@ -84,8 +83,8 @@ def admit_text(text, variables=''):
     # does not tokenize is refused (fail closed). Before, it was left to
     # parse_expr, but a leading control character such as "\x0b" made the raw
     # text untokenizable while its stripped form, which parse_expr evaluates,
-    # was not (audit of 20 Nov, finding 1); a set answer is also parsed part by
-    # part, so an unbalanced remainder hid the parts before it.
+    # was not. A set answer is also parsed part by part, so an unbalanced
+    # remainder hid the parts before it.
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text.strip()).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):
@@ -108,7 +107,10 @@ def admit_text(text, variables=''):
             # "√"): parse_expr fails on it, so nothing runs; a quote opens a string.
             if value in ("'", '"'):
                 raise ValueError("SyntaxError: unsupported input")
-        elif kind not in (tokenize.NUMBER, tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER,
+        elif kind == tokenize.NUMBER:
+            if '_' in value:    # a digit separator (1e1_000_000_000) is read by Python, with no bound, before any check
+                raise ValueError("SyntaxError: unsupported input")
+        elif kind not in (tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER,
                           tokenize.INDENT, tokenize.DEDENT):
             # STRING, f-string parts, COMMENT and anything newer.
             raise ValueError("SyntaxError: unsupported input")
