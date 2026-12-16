@@ -335,8 +335,13 @@ class Checklist(unittest.TestCase):
     def test_the_guard_refuses_a_plain_decide_request_in_an_agent_session(self):
         payload = {"version": 1, "action": "decide-many"}
         for name in ("CLAUDECODE", "AI_AGENT"):
-            with self.assertRaisesRegex(VariantError, "--agent"):
+            with self.assertRaises(VariantError) as caught:
                 agent.refuse_person_request(payload, {name: "1"})
+            message = str(caught.exception)
+            self.assertIn("--agent NAME", message)
+            self.assertIn("own terminal or on the review page", message)
+            for hint in ("CLAUDECODE", "AI_AGENT", "unset", "without"):
+                self.assertNotIn(hint, message)
         agent.refuse_person_request(payload, {})
         agent.refuse_person_request({"version": 1, "action": "resolve"}, {"CLAUDECODE": "1"})
 

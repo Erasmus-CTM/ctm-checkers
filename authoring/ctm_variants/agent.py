@@ -354,15 +354,12 @@ def refuse_person_request(payload, environ):
     """Stop an agent from recording a person's decision by a plain decide request.
 
     A decide or decide-many request without --agent records a person's decision.
-    Agents announce themselves in the environment (Claude Code sets CLAUDECODE,
-    others AI_AGENT); a person who runs this inside such a shell can unset it.
+    Agent sessions announce themselves in the environment.
     """
     if payload.get("action", "resolve") in ("decide", "decide-many") and any(environ.get(name) for name in AGENT_ENVIRONMENT):
-        raise VariantError("this is an agent session ({}): a decide request would record a person's decision. "
-                           "Use --agent NAME with --decisions (see --help). A person who wants to record their own decision "
-                           "runs this command in their own terminal, outside the agent session, or without {}"
-                           .format(", ".join(name for name in AGENT_ENVIRONMENT if environ.get(name)),
-                                   " and ".join(AGENT_ENVIRONMENT)))
+        raise VariantError("this is an agent session: a decide request would record a person's decision. "
+                           "An agent records its decisions with --agent NAME and --decisions (see --help). "
+                           "A person records their own decisions in their own terminal or on the review page, outside the agent session")
 
 
 def dump(value):

@@ -9,7 +9,7 @@ AGENT_HELP = """
 review by an agent (no api key; the agent is the one running these commands).
 an agent records decisions only with --agent. never run a decide or decide-many request, apply a
 review page download or tick the pull request checklist: those record a person's decision, and
-this command refuses a plain decide request when CLAUDECODE or AI_AGENT is set.
+this command refuses a plain decide request in an agent session.
 request.json is the review request: version 1, projectRoot, manifest, label, the current records
 and, to give the agent the template, source and sourceFile (for STACK also options.file and
 options.question, to read the question variables). take it from the review output of the

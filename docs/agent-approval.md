@@ -87,8 +87,9 @@ Rejection reasons feed the authoring hint on the review page (a suggested
 An agent records decisions only with `--agent`. It never edits an approval file,
 never runs a decide or decide-many request, never applies a download of the
 review page and never ticks the pull request checklist: all of those record a
-*person's* decision. `ctm-variants.py` refuses a plain decide request when
-`CLAUDECODE` or `AI_AGENT` is set in the environment.
+*person's* decision. `ctm-variants.py` refuses a plain decide request in an
+agent session; a person records their own decisions in their own terminal or on
+the review page.
 
 The commands are options of `ctm-variants.py`. Its input, `request.json`, is the
 review request: `version`, `projectRoot`, `manifest`, `label`, the current
