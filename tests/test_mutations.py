@@ -1,6 +1,6 @@
 """The golden tables catch changes of the checks: each mutation below is
 applied to a copy of src/ctm_checkers, and the tables must no longer be
-reproduced. The two numeric mutations of the step-2 U1 review must fail on
+reproduced. The two numeric mutations of the step-2 U1 design must fail on
 the tables captured from math-exercise's examples alone; every mutation must
 fail on the suites recorded here (the review of C1 found six rules that no
 row reached, its second round three more; rows were added for them). The
@@ -25,7 +25,7 @@ STACK = r'^stack/'
 
 # name: (module, text, replacement, occurrences, the tables that must fail on their own)
 MUTATIONS = {
-    # The step-2 U1 review.
+    # The step-2 U1 design.
     'round-half-even': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (EXPORTED, RECORDED)),
     'tolerance-strict': ('math_exercise/checks.py', 'return abs(sv - cv) <= parse_tolerance(', 'return abs(sv - cv) < parse_tolerance(', 1,
                          (EXPORTED, RECORDED)),
@@ -118,7 +118,7 @@ MUTATIONS = {
                                   '        raise InvalidAnswer(messages[0])\n    return tree', 1, (STACK,)),
     'stack-s01-message': ('stack/student_input.py', 'FORBIDDEN_VARIABLE = "Forbidden variable or constant: {name}."',
                           'FORBIDDEN_VARIABLE = "Forbidden variable: {name}."', 1, (STACK,)),
-    # The review of S-01 (0.4.0): every response tree's feedback variables, the
+    # Follow-up of S-01 (0.4.0): every response tree's feedback variables, the
     # assignments' separators (one grammar: expressions.assignment_statements),
     # and the build's check of the teacher's answers (stack/supplement's
     # forbidden-variables-prts.xml and teacher-answer-clash.xml).

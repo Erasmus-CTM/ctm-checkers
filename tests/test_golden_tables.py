@@ -374,7 +374,7 @@ def test_check_changelog_rules():
     assert any('does not name S-01' in p for p in golden.changelog_problems(report, '0.3.0', '0.2.0', CHANGELOG.replace('S-01', 'S-02')))
     assert any('no section' in p for p in golden.changelog_problems(report, '0.4.0.dev0', '0.3.0', CHANGELOG))
     assert any('no "Grading changes"' in p for p in golden.changelog_problems(report, '0.2.0', '0.1.0', CHANGELOG))
-    # A removed row, or a row whose other fields changed, is named by its id (the review of S-01).
+    # A removed row, or a row whose other fields changed, is named by its id (a follow-up of S-01).
     gone = {'stack/x.jsonl': ([], [row('0123456789abcdef', {'score': 1})], [])}
     assert any('0123456789abcdef: removed' in p for p in golden.changelog_problems(gone, '0.3.0', '0.2.0', CHANGELOG))
     assert golden.changelog_problems(gone, '0.3.0', '0.2.0', CHANGELOG.replace('- S-01: ...', '- S-01: removes `0123456789abcdef`')) == []

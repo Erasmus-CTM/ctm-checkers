@@ -101,11 +101,69 @@ def evaluated_if_unbounded(e):
     return result
 
 
+def exact_value(expression):
+    """The expression with every finite decimal that SymPy holds (from N(), sp.Float() and the like, which no literal
+    reading reaches) replaced by the exact rational it holds, or None when one is beyond a size it can be built at."""
+    import sympy as sp
+    floats = [f for f in expression.atoms(sp.Float) if f.is_finite]
+    for f in floats:
+        if abs(f._mpf_[2]) > 10 ** 5:
+            return None
+    return expression.xreplace({f: sp.Rational(f) for f in floats}) if floats else expression
+
+
+def built(expression):
+    """The expression evaluated as written (an unevaluated 1/10 + 2/10 becomes 3/10), except for what is left to the
+    numerical evaluation: a Sum, Integral, Limit or Derivative is kept as it is."""
+    import sympy as sp
+    if not expression.args or isinstance(expression, (sp.Integral, sp.Sum, sp.Limit, sp.Derivative)):
+        return expression
+    return expression.func(*[built(a) for a in expression.args])
+
+
+def held_back(local):
+    """The names of the parse with the calls whose value grows without bound (binomial(1e6, 5e5), factorial(10**7)) changed to
+    stay unevaluated when an argument is a number above 10000; too_big_power then reads them at a fixed number of digits."""
+    import sympy as sp
+    names = dict(local)
+    for name in ('factorial', 'factorial2', 'binomial', 'fibonacci', 'lucas', 'catalan', 'bell', 'harmonic', 'primorial',
+                 'subfactorial', 'RisingFactorial', 'FallingFactorial'):
+        if name not in names:
+            def guarded(*args, _call=getattr(sp, name)):
+                big = any(isinstance(a, sp.Basic) and a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in args)
+                return _call(*args, evaluate=False) if big else _call(*args)
+            names[name] = guarded
+    return names
+
+
+def too_big_power(expression, bits=10 ** 5):
+    """True if the expression has a power that would be a number of more than about `bits` bits when built exactly
+    (1.000001**1000000 as a fraction, 2**(10**9)): such a power is read at a fixed number of digits instead."""
+    import sympy as sp
+    for call in expression.atoms(sp.factorial, sp.factorial2, sp.binomial, sp.fibonacci, sp.lucas, sp.catalan, sp.bell,
+                                 sp.harmonic, sp.primorial, sp.subfactorial, sp.RisingFactorial, sp.FallingFactorial):
+        if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in call.args):
+            return True
+    for power in expression.atoms(sp.Pow):
+        base, exponent = power.as_base_exp()
+        if not exponent.is_number or base in (0, 1, -1):
+            continue
+        try:
+            size = abs(exponent.evalf(5))
+            if not size.is_finite:
+                return True
+            width = (abs(base.p).bit_length() + base.q.bit_length()) if base.is_Rational else 64
+            if size * width > bits:
+                return True
+        except (TypeError, ValueError, OverflowError):
+            return True
+    return False
+
+
 def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
     """True or False, or None when the exact comparison does not apply."""
     import sympy as sp
-    from sympy.parsing.sympy_parser import rationalize
-    from .parsing import TRANSFORMATIONS, parse_expr
+    from .parsing import parse_expr
     from decimal import Decimal, DecimalException
     try:
         text = spec.strip()
@@ -124,9 +182,12 @@ def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
             mantissa, _, exponent = literal.lower().partition("e")
             if len(mantissa) > 64 or (exponent and abs(int(exponent)) > max_exponent):
                 return None
-        transformations = TRANSFORMATIONS + (rationalize,)
-        s = evaluated_if_unbounded(parse_expr(student, local_dict=dict(local), transformations=transformations))
-        c = evaluated_if_unbounded(parse_expr(correct, local_dict=dict(local), transformations=transformations))
+        from .parsing import EXACT_TRANSFORMATIONS
+        s, c = (exact_value(parse_expr(text, local_dict=dict(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False))
+                for text in (student, correct))
+        if s is None or c is None or too_big_power(s) or too_big_power(c):
+            return None            # the floating-point comparison decides
+        s, c = evaluated_if_unbounded(built(s)), evaluated_if_unbounded(built(c))
         if s.has(sp.Integral, sp.Sum, sp.Limit) or c.has(sp.Integral, sp.Sum, sp.Limit):
             return None            # not solved in closed form: the floating-point comparison decides (a 60-digit read may run for minutes)
         if percent:
@@ -204,3 +265,11 @@ def sigfig_exact(value, figures):
     if not isinstance(exponent, sp.Integer):
         raise ValueError("cannot determine exact decimal magnitude")
     return round_exact(value, figures - exponent - 1)
+
+
+def unreadable_power(expression, bits=2000):
+    """True if a power in the expression has a base of more than `bits` bits (the 1 + 1e-9999 of (1 + 1e-9999)**1e9999):
+    even its approximate value takes unboundedly long."""
+    import sympy as sp
+    return any(abs(r.p).bit_length() > bits or r.q.bit_length() > bits
+               for p in expression.atoms(sp.Pow) for r in p.base.atoms(sp.Rational))

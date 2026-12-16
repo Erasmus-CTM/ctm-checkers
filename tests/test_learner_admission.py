@@ -61,6 +61,12 @@ class LearnerAdmissionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             admit_text('2*var', 'x')
 
+    def test_a_digit_separator_in_a_number_is_refused(self):
+        for text in ('1e1_000_000_000', '1_000', '1.0_5', '0x1_0'):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    admit_text(text)
+
     def test_check_and_custom_requests(self):
         with self.assertRaises(ValueError):
             admit({'student': "eval('1')", 'mode': 'equivalent', 'vars': 'x'})

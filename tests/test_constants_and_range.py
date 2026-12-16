@@ -80,7 +80,7 @@ class ExactConstantsTests(unittest.TestCase):
             for mode in ('equivalent', 'set', 'numeric'):
                 with self.subTest(key=key, mode=mode):
                     self.assertEqual(status(mode, '0', key), 'correct')
-                    self.assertEqual(status(mode, key, '0'), 'correct' if mode != 'numeric' else 'wrong')   # exactly 0 as written
+                    self.assertEqual(status(mode, key, '0'), 'correct')   # exactly 0 as written
             with self.subTest(key=key, small='1e-9'):
                 self.assertEqual(status('equivalent', '1e-9', key), 'wrong')
                 self.assertEqual(status('numeric', '0.001', key), 'wrong')
@@ -272,6 +272,103 @@ class BeyondTheRangeOfAFloatTests(unittest.TestCase):
         self.assertEqual(status('numeric', '1.0000000000000000001e20000', '1e20000'), 'correct')
         self.assertEqual(status('numeric', '1.001e20000', '1e20000', tolerance='1%'), 'wrong')
         self.assertEqual(status('numeric', '1.001e20000', '1e20000', sigfigs='2'), 'wrong')
+
+
+VARS = dict(vars='m r v E t q x')
+
+
+class ExactDecidingTests(unittest.TestCase):
+    """The decimals SymPy holds, the size of a key, powers of many digits, limits."""
+
+    def test_a_decimal_held_by_sympy_is_read_as_the_number_it_holds(self):
+        # N(sin(1)) has 15 digits, so the sum below is about 1e4 from 0, not the 0 that 1e20 times a symbolic zero is
+        cancelling = '7 + 1e20*(N(sin(1))**2 + N(cos(1))**2 - 1)'
+        for mode in ('equivalent', 'set', 'exact'):
+            with self.subTest(mode=mode):
+                self.assertEqual(status(mode, cancelling, '7'), 'wrong')
+        for more in ({'tolerance': '0.1'}, {'tolerance': '1%'}):
+            for key in ('7', '1234', '-3/4'):
+                with self.subTest(more=more, key=key):
+                    self.assertEqual(status('numeric', key + ' + 1e20*(N(sin(1))**2 + N(cos(1))**2 - 1)', key, **more), 'wrong')
+
+    def test_a_decimal_with_a_precision_is_its_own_value(self):
+        self.assertEqual(status('equivalent', 'Float(7, 3)', '7'), 'correct')
+        self.assertEqual(status('equivalent', 'Float(7, 3)', '7/3'), 'wrong')
+        self.assertEqual(status('equivalent', '7 + Float(pi, 20)', '7'), 'wrong')
+
+    def test_a_decimal_beyond_the_bounds_is_never_compared_in_floating_point(self):
+        self.assertEqual(status('equivalent', '7 + 0*1e10001', '7'), 'correct')   # the same expression after the zero is dropped
+        self.assertEqual(status('equivalent', '7 + 1e10001', '7'), 'wrong')
+        self.assertEqual(status('equivalent', '7 + 1.' + '0' * 70 + '1e-20', '7'), 'wrong')
+        self.assertEqual(status('equivalent', '7 + 0.' + '0' * 70 + '1', '7'), 'wrong')
+
+    def test_a_key_beyond_the_range_of_a_float_has_no_infinite_allowance(self):
+        for student, key in [('2**1024 + 0.5', '2**1024'), ('10**400 + 0.5', '10**400'), ('factorial(200) + 0.5', 'factorial(200)'),
+                             ('2**2000 + 0.5', '2**2000')]:
+            with self.subTest(student=student):
+                self.assertEqual(status('equivalent', student, key), 'correct')      # 0.5 of 1e300: noise
+        self.assertEqual(status('equivalent', '2**1024 + 1e300', '2**1024'), 'wrong')
+        self.assertEqual(status('equivalent', '0.5*x', '10**400*x', **VARS), 'wrong')
+        self.assertEqual(status('equivalent', 'x + 0.5', 'x + 10**400', **VARS), 'wrong')
+        self.assertEqual(status('equivalent', '1e400', '1e400'), 'correct')
+        self.assertEqual(status('equivalent', '1e400 + 1e390', '1e400'), 'wrong')
+
+    def test_the_size_of_a_formula_is_its_smallest_coefficient(self):
+        key_and_wrong = [('6.674e-11*m/r**2', '6.674e-11*m/r'), ('6.674e-11*m/r**2', '6.674e-11*m*r**2'),
+                         ('9.11e-31*v**2/2', '9.11e-31*v**2'), ('1.602e-19*E*t**2', '1.602e-19*E*t'),
+                         ('8.85e-12*q/(4*pi)', '8.85e-12*q'), ('1e-12*x**2', '1e-12*x**3'),
+                         ('6.674e-11*m/r**2 + 1e-11', '6.674e-11*m/r**2'), ('6.674e-11*m/r**2', '6.674e-11*m/r**2 + 1e-11')]
+        for key, student in key_and_wrong:
+            for mode in ('equivalent', 'set'):
+                with self.subTest(key=key, student=student, mode=mode):
+                    self.assertNotEqual(status(mode, student, key, **VARS), 'correct')
+        self.assertEqual(status('equivalent', '0.30000000000000004*x', '0.3*x', **VARS), 'correct')
+        self.assertEqual(status('equivalent', '0.3*x', '0.30000000000000004*x', **VARS), 'correct')
+        self.assertEqual(status('equivalent', '0.333333333333333*x', 'x/3', **VARS), 'correct')
+        self.assertEqual(status('equivalent', 'x/3', '0.333333333333333*x', **VARS), 'correct')
+
+    def test_powers_of_many_digits_are_read_in_time(self):
+        cases = [('equivalent', s + ' + 0.1', s, {}) for s in ('1.000001**1000000', '1.1**(10**6)', '2.0**1e20', '10.0**10.0**10.0',
+                                                           '(1 + 1e-9999)**1e9999', 'binomial(1e6, 5e5)', 'x**1e9999')]
+        cases += [('equivalent', s, '1', {}) for s in ('1.000001**1000000', '2.0**1e20', 'binomial(1e6, 5e5)', '(1 + 1e-9999)**1e9999')]
+        cases += [('numeric', '1.000001**1000000', '1.000001**1000000', {'tolerance': '1%'}),
+                  ('numeric', '1.000001**1000000 + 0.1', '1.000001**1000000', {'tolerance': '1%'})]
+        cases = [(m, s, c, dict(more, **VARS)) for m, s, c, more in cases]
+        done = statuses_within(100, cases)
+        self.assertNotIn('timeout', done)
+        self.assertTrue(all(d in ('correct', 'wrong') for d in done), done)
+        self.assertEqual(done[len(cases) - 2], 'correct')
+        self.assertEqual(done[len(cases) - 1], 'wrong')
+
+    def test_typical_powers_are_still_decided_exactly_and_quickly(self):
+        cases = [('equivalent', '1.05**10000', '1.05**10000', {}), ('equivalent', '1.05**10000 + 100', '1.05**10000', {}),
+                 ('equivalent', '1000*(1 + 0.05/365)**(365*30)', '1000*(1 + 0.05/365)**(365*30)', {}),
+                 ('equivalent', '1.05**100000', '1.05**100000', {})]
+        self.assertEqual(statuses_within(100, cases), ['correct'] * 4)
+
+    def test_a_limit_is_evaluated_before_the_difference_is_read(self):
+        for student, key in [('1.0', 'Limit(sin(x)/x, x, 0)'), ('Limit(sin(x)/x, x, 0)*1.0', '1'), ('Limit(sin(x)/(2*x), x, 0)', '0.5'),
+                             ('1/2', 'Limit(sin(0.5*x)/x, x, 0)')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('equivalent', student, key, **VARS), 'correct')
+        self.assertEqual(status('equivalent', '2.0', 'Limit(sin(x)/x, x, 0)', **VARS), 'wrong')
+
+    def test_numeric_with_no_rule_counts_the_noise_of_a_decimal_sum(self):
+        self.assertEqual(status('numeric', '0.1 + 0.2 - 0.3', '0'), 'correct')
+        self.assertEqual(status('numeric', '0', '0.1 + 0.2 - 0.3'), 'correct')
+        self.assertEqual(status('numeric', '0.001', '0'), 'wrong')
+        self.assertEqual(status('numeric', '0.1', '0'), 'wrong')
+        self.assertEqual(status('numeric', '0.1 + 0.2 - 0.3', '0', tolerance='0.01'), 'correct')
+
+    def test_a_rounded_decimal_is_right_within_a_relative_1e_10(self):
+        self.assertEqual(status('equivalent', '0.3333333333', '1/3'), 'correct')      # exactly the allowance
+        self.assertEqual(status('equivalent', '0.0010000000001', '1/1000'), 'correct')
+        self.assertEqual(status('equivalent', '0.1428571429', '1/7'), 'wrong')
+        self.assertEqual(status('equivalent', '0.3333333332', '1/3'), 'wrong')
+
+    def test_sets_and_matrices_are_graded_as_they_were(self):
+        self.assertEqual(status('equivalent', '{1, 2}', '{1, 3}'), 'wrong')
+        self.assertEqual(status('equivalent', 'Matrix([[1.0]])', 'Matrix([[2.0]])'), 'wrong')
 
 
 if __name__ == '__main__':

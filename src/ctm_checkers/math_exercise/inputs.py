@@ -107,7 +107,10 @@ def admit_text(text, variables=''):
             # "√"): parse_expr fails on it, so nothing runs; a quote opens a string.
             if value in ("'", '"'):
                 raise ValueError("SyntaxError: unsupported input")
-        elif kind not in (tokenize.NUMBER, tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER,
+        elif kind == tokenize.NUMBER:
+            if '_' in value:    # a digit separator (1e1_000_000_000) is read by Python, with no bound, before any check
+                raise ValueError("SyntaxError: unsupported input")
+        elif kind not in (tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER,
                           tokenize.INDENT, tokenize.DEDENT):
             # STRING, f-string parts, COMMENT and anything newer.
             raise ValueError("SyntaxError: unsupported input")
