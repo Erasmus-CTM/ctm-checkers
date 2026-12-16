@@ -21,14 +21,16 @@ diff (docs/goldens.md).
     (in `set` mode 1e-8) times the size of the larger of the two values when that is below 1: `-1.602*10**(-19)` no longer accepts
     `1.602*10**(-19)`, and `0` no longer accepts `9.11*10**(-31)`. From size 1 up the allowance is still 1e-10 (1e-8), and never less than
     1e-14 of the value, so `6.022e23` and `6.022*10**23` are the same number (before, the allowance was below the resolution of a float).
-  - A key that is a sum of decimal numbers coming to zero accepts `0`: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1`
-    in `equivalent`, `set` and `numeric` mode. The allowance is scaled by the largest decimal number written in the key's sum, not by its
-    value (`5.5e-17`). Only the key counts: an answer that adds and subtracts a huge decimal (`3 + 1.0e300 - 1.0e300`) gets no allowance,
-    so `0.1+0.2-0.3` typed for the key `0` is wrong, and a key that is itself such a sum (`1.0e15+0.3-1.0e15`) accepts what its noise
-    allows (`1`). A product or a power (`9.11*10**(-31)`) gets no such allowance. Likewise a decimal coefficient
-    that is only rounding noise next to a symbol that cancels: `0.1*x+0.2*x` is `0.3*x`.
+  - With a decimal number in the key or the answer, `equivalent`, `exact` and `set` mode take the difference on the exact values (every decimal
+    read as the rational it is written as: `0.1` is 1/10) and compare it with the noise allowance of the KEY. SymPy's own 15-digit decimals
+    are no longer used for this: an answer such as `0 + 1.0e300*(sin(1)**2+cos(1)**2-1)` (which is 0) was read as the key itself, and
+    was correct for every key. Nothing that the answer writes widens the allowance. A key that is a sum of decimal numbers coming to zero
+    accepts `0`: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1` (the allowance is scaled by the largest decimal
+    the key adds or subtracts, not by its value `5.5e-17`), and `0.1+0.2-0.3` typed for the key `0` is exactly 0, so it is right. A key
+    that is itself a sum with a huge decimal (`1.0e15+0.3-1.0e15`) accepts what its noise allows (`1`).
   - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
     as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not. A percent tolerance on a key that holds an integral, sum or limit that SymPy cannot solve is decided in floating point at once, not by a 60-digit read.
+  - A key that SymPy cannot evaluate (an integral or sum it cannot decide) gives the error "the key could not be evaluated", not "Cannot convert expression to float".
   - A number below the smallest normal float (`1e-322`) is compared in full, as the other tiny numbers are: `1.001e-322` is no longer
     accepted for `1e-322` with no rule.
   - `set` mode uses the same rule for each pair of items.

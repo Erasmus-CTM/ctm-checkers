@@ -80,7 +80,7 @@ class ExactConstantsTests(unittest.TestCase):
             for mode in ('equivalent', 'set', 'numeric'):
                 with self.subTest(key=key, mode=mode):
                     self.assertEqual(status(mode, '0', key), 'correct')
-                    self.assertEqual(status(mode, key, '0'), 'wrong')   # the noise belongs to the key, not to the answer
+                    self.assertEqual(status(mode, key, '0'), 'correct' if mode != 'numeric' else 'wrong')   # exactly 0 as written
             with self.subTest(key=key, small='1e-9'):
                 self.assertEqual(status('equivalent', '1e-9', key), 'wrong')
                 self.assertEqual(status('numeric', '0.001', key), 'wrong')
@@ -106,7 +106,7 @@ class ExactConstantsTests(unittest.TestCase):
     def test_an_answer_cannot_widen_the_comparison_by_adding_and_subtracting_a_huge_decimal(self):
         for mode in ('numeric', 'equivalent'):
             for student, key in [('3 + 1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '(1/2)**40'),
-                                 ('3 + 1.0e20 - 1.0e20', 'pi'), ('0.1+0.2-0.3', '0')]:
+                                 ('3 + 1.0e20 - 1.0e20', 'pi')]:
                 with self.subTest(mode=mode, student=student, key=key):
                     self.assertEqual(status(mode, student, key), 'wrong')
         self.assertEqual(status('equivalent', '1.5*x + 1.0e20 - 1.0e20', 'x', vars='x'), 'wrong')
@@ -125,6 +125,42 @@ class ExactConstantsTests(unittest.TestCase):
     def test_a_key_that_is_a_sum_of_decimals_accepts_its_noise(self):
         self.assertEqual(status('equivalent', '0', '0.1 + 0.2 - 0.3'), 'correct')
         self.assertEqual(status('equivalent', '1', '1.0e15 + 0.3 - 1.0e15'), 'correct')   # the author's choice: the noise of the key
+
+    SUFFIXES = ('1.0e300*(sin(1)**2+cos(1)**2-1)', '1.0e300*(sin(x)**2+cos(x)**2-1)', '1.0e300*(q-q)', '1.0e20*(q-q)', '1.0e5*(qq-qq)')
+
+    def test_a_suffix_that_is_zero_but_not_seen_to_be_zero_is_not_a_free_pass(self):
+        # an answer 0 + 1.0e300*(something that is 0) is 0: it is wrong for every key that is not 0, in every mode
+        for key in ('7', '123456', '2/3', 'exp(-30)', 'pi', 'sqrt(2)', 'x**2+1', 'sin(x)'):
+            for suffix in self.SUFFIXES[::2]:
+                for mode in ('equivalent', 'exact', 'set'):
+                    with self.subTest(mode=mode, key=key, suffix=suffix):
+                        self.assertEqual(status(mode, '0 + ' + suffix, key, vars='x'), 'wrong')
+        self.assertEqual(status('set', '0 + 1.0e300*(q-q), 1', '1, 2'), 'wrong')
+
+    def test_a_wrong_answer_with_a_zero_suffix_stays_wrong(self):
+        for wrong, key in [('3', '7'), ('3.14', 'pi'), ('0', '(1/2)**40'), ('1.5*x', 'x'), ('0.31', '0.3')]:
+            for exponent in (5, 300):
+                for suffix in ('1.0e%d*(sin(1)**2+cos(1)**2-1)' % exponent, '1.0e%d*(q-q)' % exponent):
+                    for mode in ('equivalent', 'set', 'exact'):
+                        with self.subTest(mode=mode, key=key, answer=wrong + ' + ' + suffix):
+                            self.assertNotIn(status(mode, wrong + ' + ' + suffix, key, vars='x'), ('correct', 'not_exact'))
+
+    def test_decimal_spellings_of_the_key_stay_right(self):
+        for student, key in [('0.1+0.2-0.3', '0'), ('2*0.3-3*0.2', '0'), ('0.3', '0.1+0.2'), ('0.1+0.2', '0.3'), ('pi', '3.14159265358979'),
+                             ('1/3', '0.3333333333333333'), ('6.022e23', '6.022*10**23'), ('0.1*x+0.2*x', '0.3*x'),
+                             ('exp(-30)', '9.357622968840175e-14'), ('x', '1.0*x'), ('1e400', '10**400')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('equivalent', student, key, vars='x'), 'correct')
+                self.assertEqual(status('set', student + ', 1', key + ', 1', vars='x'), 'correct')
+        for student, key in [('0', '(1/2)**40'), ('-1.602e-19', '1.602e-19'), ('x + 1e-12', 'x')]:
+            with self.subTest(student=student, key=key):
+                self.assertEqual(status('equivalent', student, key, vars='x'), 'wrong')
+
+    def test_a_key_that_cannot_be_evaluated_says_so(self):
+        request = {**BASE, 'mode': 'numeric', 'student': '1', 'correct': 'Integral(x*sin(pi*x)**2, (x, 0, oo))', 'vars': 'x'}
+        result = check(request)
+        self.assertEqual(result['status'], 'error')
+        self.assertNotIn('Cannot convert', result['message'])
 
 
 class NumericDefaultToleranceTests(unittest.TestCase):

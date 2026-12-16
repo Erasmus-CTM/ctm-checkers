@@ -7,7 +7,7 @@ import sys
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
@@ -74,47 +74,89 @@ def allowance(noise, scale):
     return max(noise * min(1.0, scale), _FLOAT_RESOLUTION * scale)
 
 
-def same_number(a, b, d, noise=_NOISE, written=0.0):
-    """True if a and b are the same number, d being simplify(a - b).
+def same_number(a, b, d, noise=_NOISE):
+    """True if a and b, which have no decimal number in them, are the same number, d being simplify(a - b).
 
-    When neither contains a decimal number (an exact key and an exact answer), the difference decides: a
-    difference that SymPy proves nonzero, such as 2**-40 or exp(-30), means a different number however small.
-    Only a difference that SymPy can neither reduce to zero nor prove nonzero (an identity it does not know)
-    is read at 50 digits, and counts as zero below 1e-30 of the size of the two values. When a decimal
-    number is involved, its binary noise is allowed: a difference up to noise (1e-10, in a set 1e-8), scaled by the
-    size of the larger of the two values (and of the decimal numbers that are added or subtracted in what was
-    written, see written_scale) when that is below 1, so 1.602e-19 and -1.602e-19, or 0 and 6.626e-34,
-    differ, but 0.1 + 0.2 - 0.3 and 0 do not. From 1 up the allowance is noise, or the resolution of a float
-    at that size if that is more (6.022e23 and 6.022*10**23 are the same number).
-    (When a or b has a free symbol that cancels in the difference, the size is that of the decimal
-    numbers written in them, and 1 for an exact comparison.)"""
+    The difference decides: a difference that SymPy proves nonzero, such as 2**-40 or exp(-30), means a different
+    number however small. Only a difference that SymPy can neither reduce to zero nor prove nonzero (an identity it
+    does not know) is read at 50 digits, and counts as zero below 1e-30 of the size of the two values (at least 1)."""
     if d == 0:
         return True
-    decimals = a.atoms(Float) | b.atoms(Float)
     if not d.is_number:
-        if not decimals:
-            return False
-        # a decimal coefficient left over by a symbol that cancels (5.55e-17*x for 0.1*x + 0.2*x - 0.3*x)
-        try:
-            limit = allowance(noise, max(max((abs(float(f)) for f in decimals), default=1.0), written))
-            noise_terms = {f: 0 for f in d.atoms(Float) if abs(f) <= limit}
-            return bool(noise_terms) and simplify(d.xreplace(noise_terms)) == 0
-        except (OverflowError, TypeError, ValueError):
-            return False
+        return False
     if non_finite(d):
         return abs(complex(d.evalf())) < noise        # nan and infinities are decided by same_non_finite
-    if not decimals and d.is_zero is False:
+    if d.is_zero is False:
         return False
-    digits = 15 if decimals else _EXACT_DIGITS
     try:
-        if a.is_number and b.is_number:
-            scale = max(abs(complex(a.evalf(digits))), abs(complex(b.evalf(digits))))
-        else:
-            scale = max((abs(float(f)) for f in decimals), default=1.0)
-        if decimals:
-            return abs(complex(d.evalf(digits))) <= allowance(noise, max(scale, written))
+        scale = max(abs(complex(a.evalf(_EXACT_DIGITS))), abs(complex(b.evalf(_EXACT_DIGITS))))
         # (a sum of terms of size 1 that is 0, as cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2, has no size of its own)
-        return abs(complex(d.evalf(digits))) <= _EXACT_NOISE * max(scale, 1.0)
+        return abs(complex(d.evalf(_EXACT_DIGITS))) <= _EXACT_NOISE * max(scale, 1.0)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+def _exact_pair(student, correct, local):
+    """The answer and the key parsed again with every decimal number as the rational it is written as (0.1 is 1/10), or
+    None when a literal is beyond the bounds of exact_within_tolerance (more than 64 digits, an exponent above 10000)."""
+    import re
+    from sympy.parsing.sympy_parser import rationalize
+    for literal in re.findall(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", student + " " + correct):
+        mantissa, _, exponent = literal.lower().partition("e")
+        if len(mantissa) > 64 or (exponent and abs(int(exponent)) > _MAX_EXPONENT):
+            return None
+    transformations = TRANSFORMATIONS + (rationalize,)
+    try:
+        return (parse_expr(student, local_dict=dict(local), transformations=transformations),
+                parse_expr(correct, local_dict=dict(local), transformations=transformations))
+    except Exception:
+        return None
+
+
+def agree(student, correct, a, b, local, noise=_NOISE):
+    """True if the answer and the key are the same number, a and b being the two parsed as usual.
+
+    With no decimal number in either, same_number decides. With one, the difference is taken on the exact values
+    (0.1 + 0.2 is 3/10; SymPy's own 15-digit decimals would absorb the key into a huge decimal in the answer, so that
+    a difference of 7 reads as 0 in 0 + 1.0e300*(sin(1)**2 + cos(1)**2 - 1)), and the binary noise of a decimal number is
+    allowed: a difference up to noise (1e-10, in a set 1e-8) of the size of the KEY, when that is below 1, and never less
+    than 1e-14 of its size (6.022e23 and 6.022*10**23 are the same number), so 1.602e-19 and -1.602e-19, or 0 and
+    6.626e-34, differ, but 0.1 + 0.2 - 0.3 and 0 do not. The size is that of the key alone, and of the decimal numbers that
+    it adds or subtracts (written_scale): nothing the answer writes can widen the comparison."""
+    if not (isinstance(a, Basic) and isinstance(b, Basic)):
+        a - b                       # a list, a tuple or a set: the TypeError that tells the author it is not a number
+    if not (a.atoms(Float) or b.atoms(Float)):
+        return same_number(a, b, simplify(a - b), noise)
+    pair = _exact_pair(student, correct, local)
+    if pair is None:
+        return simplify(a - b) == 0     # a literal beyond the bounds: only the same value is the same number
+    ar, br = pair
+    dr = ar - br
+    written = written_scale(correct)
+    try:
+        if dr.free_symbols:
+            scale = max(max((abs(float(n)) for n in br.atoms(Number)), default=0.0), written)
+            limit = allowance(noise, scale)
+            # A difference that is far from 0 at a point is not noise, and that is known without simplifying it (the
+            # simplification of a trigonometric identity with a huge integer in it can take seconds).
+            for point in (Rational(413, 1000), Rational(1729, 1000)):
+                value = abs(dr.xreplace({symbol: point for symbol in dr.free_symbols}).evalf(30))
+                if value.is_finite and value > max(1e-3, 1e3 * limit):
+                    return False
+            dr = simplify(dr)
+            if dr == 0:
+                return True
+            if not dr.is_number:
+                # a decimal coefficient left over by a symbol that cancels (4e-17*x for 0.30000000000000004*x - 0.3*x)
+                noise_terms = {r: 0 for r in dr.atoms(Rational) if not r.is_integer and abs(r) <= limit}
+                return bool(noise_terms) and simplify(dr.xreplace(noise_terms)) == 0
+        # a number: read at 30 digits (SymPy raises the precision to see through a cancellation, and simplify of a
+        # difference with a huge integer in it can take seconds)
+        value = dr.evalf(30)
+        if non_finite(value):
+            return abs(complex(value)) < noise
+        scale = abs(complex(br.evalf(30))) if br.is_number else max((abs(float(n)) for n in br.atoms(Number)), default=0.0)
+        return bool(abs(value) <= allowance(noise, max(scale, written)))
     except (OverflowError, TypeError, ValueError):
         return False
 
@@ -197,19 +239,20 @@ def check(request):
         _local = build_locals(request["vars"])
 
         if mode == "set":
-            s_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in split_top(request["student"])]
-            c_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in split_top(request["correct"])]
-            unmatched = list(c_items)
+            s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
+            s_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in s_parts]
+            c_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in c_parts]
+            unmatched = list(range(len(c_items)))
             matched = 0
-            for si in s_items:
+            for index, si in enumerate(s_items):
                 found = None
-                for ci in unmatched:
-                    d = simplify(si - ci)
-                    same = same_number(si, ci, d, noise=1e-8, written=written_scale(request["correct"]))
-                    if not same and non_finite(d):
+                for position in unmatched:
+                    ci = c_items[position]
+                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8)
+                    if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
                     if same:
-                        found = ci
+                        found = position
                         break
                 if found is not None:
                     unmatched.remove(found)
@@ -229,7 +272,14 @@ def check(request):
             # a key that diverges is the infinity it stands for.
             _ms, _mc = evaluated_if_unbounded(_ms), evaluated_if_unbounded(_mc)
             es, ec = _ms.evalf(), _mc.evalf()
-            sv, cv = complex(es), complex(ec)
+            try:
+                cv = complex(ec)
+            except (TypeError, ValueError):
+                return {"status": "error", "message": "the key could not be evaluated"}      # an integral, sum or limit SymPy cannot decide
+            try:
+                sv = complex(es)
+            except (TypeError, ValueError):
+                return {"status": "error", "message": "the answer could not be evaluated"}
             if not (cmath.isfinite(sv) and cmath.isfinite(cv)) or _tiny(es, sv) or _tiny(ec, cv):
                 # oo, -oo, a number beyond the range of a float (1e400) or below it (1e-400): compare in SymPy,
                 # which keeps them apart (a float comparison of inf with 1 or 1e308, or of 0 with 1e-400, accepts them).
@@ -248,9 +298,8 @@ def check(request):
                 ok = same_number(_ms, _mc, simplify(_ms - _mc))
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _d  = simplify(_ms - _mc)
-        _eq = same_number(_ms, _mc, _d, written=written_scale(request["correct"]))
-        if not _eq and non_finite(_d):
+        _eq = agree(request["student"], request["correct"], _ms, _mc, _local)
+        if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
