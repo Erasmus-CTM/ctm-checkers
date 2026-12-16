@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 import tempfile
 
-from ctm_variants.model import VariantError, _candidates, canonical, decide, digest, validate_entries
+from ctm_variants.model import VariantError, _candidates, canonical, decide, digest, is_agent, validate_entries
+
+APPROVAL_LEVELS = ("required", "agent", "optional")
 
 
 def empty(question):
@@ -104,21 +106,40 @@ def retire(value, candidates, locator, content_hash, **metadata):
 
 
 def publication(entries, candidates, *, approval="required", render_mode="publish", target=25):
-    """Select current decisions only; changed/rejected records never deploy."""
+    """Select current decisions only; changed/rejected records never deploy.
+
+    The approval level says whose approvals count: ``required`` counts decisions
+    by a person only, ``agent`` counts decisions by a person or by an agent, and
+    ``optional`` lets variants without an approval publish too. A rejection by
+    anyone keeps a variant out of every level.
+    """
     from ctm_variants.model import classify
-    if approval not in ("required", "optional") or render_mode not in ("publish", "preview", "review"):
+    if approval not in APPROVAL_LEVELS or render_mode not in ("publish", "preview", "review"):
         raise VariantError("invalid approval/render mode")
     if type(target) is not int or target < 1:
         raise VariantError("variant target must be a positive integer")
     classified = classify(entries, candidates)
-    approved, rejected = set(), set()
+    approved, agent_only, rejected = set(), set(), set()
     for row in classified["entries"]:
         if row["candidate"] is not None and row["entry"]["status"] == "rejected":
             rejected.add(row["candidate"]["id"])
         if row["candidate"] is not None and row["state"] in ("current", "moved"):
-            (approved if row["entry"]["status"] == "approved" else rejected).add(row["candidate"]["id"])
-    if render_mode == "publish" and approval == "required" and not approved:
-        raise VariantError("required variants publishing needs at least one current approved variant")
+            if row["entry"]["status"] != "approved":
+                rejected.add(row["candidate"]["id"])
+            elif approval == "required" and is_agent(row["entry"]):
+                agent_only.add(row["candidate"]["id"])
+            else:
+                approved.add(row["candidate"]["id"])
+                if is_agent(row["entry"]):
+                    agent_only.add(row["candidate"]["id"])
+    if render_mode == "publish" and approval != "optional" and not approved:
+        if approval == "required":
+            message = "required variants publishing needs at least one current approved variant"
+            if agent_only:
+                message += " (a person's approval; {} current variants have only an agent's approval, which counts at approval: agent)".format(len(agent_only))
+        else:
+            message = "agent variants publishing needs at least one current approved variant (by a person or an agent)"
+        raise VariantError(message)
     selected = [item["id"] for item in candidates if item["id"] in approved or
                 ((approval == "optional" or render_mode != "publish") and item["id"] not in rejected)]
     warnings = []
@@ -126,6 +147,10 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
         warnings.append("{} current approved variants; target {}".format(len(approved), target))
     if any(key not in approved for key in selected):
         warnings.append("unapproved variants are visible in explicit optional/review mode")
+    if approval == "required" and agent_only:
+        warnings.append("{} current variants approved by an agent only are not published at approval: required".format(len(agent_only)))
+    if approval == "agent" and agent_only:
+        warnings.append("{} of {} published variants were approved by an agent only".format(len(agent_only), len(approved)))
     return {"ids": selected, "warnings": warnings}
 
 

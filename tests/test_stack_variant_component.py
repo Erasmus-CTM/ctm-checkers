@@ -49,6 +49,24 @@ def test_required_default_review_generation_approval_and_fresh_prose(tmp_path):
         request(dict(p,action='generate',renderMode='review',baseHash=None))
 
 
+def test_agent_level_publishes_an_agents_approval_that_required_does_not_count(tmp_path):
+    p=payload(tmp_path)
+    generated=request(dict(p,action='generate',baseHash=None,renderMode='review'))
+    first=generated['records'][0]
+    decision={'id':first['id'],'hash':first['hash'],'status':'approved','agent':'Claude Opus 5.5 via Claude Code',
+        'reason':'the factors are small and no term cancels','date':'2026-12-16'}
+    with pytest.raises(ValueError,match='needs the agent'):
+        request(dict(p,action='decide',baseHash=generated['baseHash'],decision=dict(decision,reason='')))
+    decided=request(dict(p,action='decide',baseHash=generated['baseHash'],decision=decision,approval='agent'))
+    assert decided['deployableIds']==[first['id']]
+    entry=decided['manifest']['decisions'][0]
+    assert (entry['by'],entry['agent'],entry['reason'])==('agent','Claude Opus 5.5 via Claude Code','the factors are small and no term cancels')
+    assert request(dict(p,approval='agent'))['deployableIds']==[first['id']]
+    with pytest.raises(ValueError,match='only an agent'):request(dict(p,approval='required'))
+    with pytest.raises(ValueError,match='invalid approval'):request(dict(p,approval='robot'))
+    assert request(dict(p,approval='required',renderMode='review'))['records'][0]['status']=='approved'
+
+
 def test_legacy_seed_and_unavailable_backend_are_explicit_errors(tmp_path):
     p=payload(tmp_path)
     p['source']+='\n#| seed: 17';p['options'],p['question']=parse_source(p['source'])

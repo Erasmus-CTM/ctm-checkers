@@ -1,0 +1,643 @@
+{
+  "about": "Written by ctm_variants at 12247b3 (before agent decisions existed); never regenerate it.",
+  "manifest": {
+    "version": 1,
+    "question": "old-question",
+    "proposals": [
+      {
+        "record": {
+          "id": "choice=0",
+          "hash": "6f4dffc8337674de",
+          "note": "3 + 4",
+          "snapshot": {
+            "math": [
+              "3+4"
+            ],
+            "teacher": [
+              [
+                "answer",
+                "7"
+              ]
+            ],
+            "grading": {
+              "mode": "equivalent",
+              "tolerance": "0"
+            },
+            "variables": {
+              "a": "3",
+              "b": "4"
+            },
+            "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+          },
+          "data": {
+            "options": {
+              "question": "Compute $3+4$ [[answer]]",
+              "solution": "3+4=7"
+            }
+          },
+          "tests": {
+            "passed": true,
+            "cases": [
+              {
+                "input": "7",
+                "verdict": "correct"
+              }
+            ]
+          }
+        },
+        "tape": [
+          0
+        ]
+      },
+      {
+        "record": {
+          "id": "choice=1",
+          "hash": "5570d8470a10755a",
+          "note": "5 + 6",
+          "snapshot": {
+            "math": [
+              "5+6"
+            ],
+            "teacher": [
+              [
+                "answer",
+                "11"
+              ]
+            ],
+            "grading": {
+              "mode": "equivalent",
+              "tolerance": "0"
+            },
+            "variables": {
+              "a": "3",
+              "b": "4"
+            },
+            "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+          },
+          "data": {
+            "options": {
+              "question": "Compute $3+4$ [[answer]]",
+              "solution": "3+4=7"
+            }
+          },
+          "tests": {
+            "passed": true,
+            "cases": [
+              {
+                "input": "11",
+                "verdict": "correct"
+              }
+            ]
+          }
+        },
+        "tape": [
+          1
+        ]
+      },
+      {
+        "record": {
+          "id": "choice=2",
+          "hash": "5571bce5e408c36b",
+          "note": "1 + 0",
+          "snapshot": {
+            "math": [
+              "1+0"
+            ],
+            "teacher": [
+              [
+                "answer",
+                "1"
+              ]
+            ],
+            "grading": {
+              "mode": "equivalent",
+              "tolerance": "0"
+            },
+            "variables": {
+              "a": "3",
+              "b": "4"
+            },
+            "checksum": "3c30e8ce3188e428e40b3b20c6f376f51e8afcf3f7a073d3b9a2b93f0e6d74d7"
+          },
+          "data": {
+            "options": {
+              "question": "Compute $3+4$ [[answer]]",
+              "solution": "3+4=7"
+            }
+          },
+          "tests": {
+            "passed": true,
+            "cases": [
+              {
+                "input": "1",
+                "verdict": "correct"
+              }
+            ]
+          }
+        },
+        "tape": [
+          2
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "n": 1,
+        "id": "choice=0",
+        "hash": "6f4dffc8337674de",
+        "status": "approved",
+        "snapshot": {
+          "math": [
+            "3+4"
+          ],
+          "teacher": [
+            [
+              "answer",
+              "7"
+            ]
+          ],
+          "grading": {
+            "mode": "equivalent",
+            "tolerance": "0"
+          },
+          "variables": {
+            "a": "3",
+            "b": "4"
+          },
+          "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+        },
+        "note": "3 + 4",
+        "by": "",
+        "date": ""
+      },
+      {
+        "n": 2,
+        "id": "choice=1",
+        "hash": "5570d8470a10755a",
+        "status": "approved",
+        "snapshot": {
+          "math": [
+            "5+6"
+          ],
+          "teacher": [
+            [
+              "answer",
+              "11"
+            ]
+          ],
+          "grading": {
+            "mode": "equivalent",
+            "tolerance": "0"
+          },
+          "variables": {
+            "a": "3",
+            "b": "4"
+          },
+          "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+        },
+        "note": "5 + 6",
+        "by": "octocat",
+        "date": "2026-11-02"
+      },
+      {
+        "n": 3,
+        "id": "choice=2",
+        "hash": "5571bce5e408c36b",
+        "status": "rejected",
+        "snapshot": {
+          "math": [
+            "1+0"
+          ],
+          "teacher": [
+            [
+              "answer",
+              "1"
+            ]
+          ],
+          "grading": {
+            "mode": "equivalent",
+            "tolerance": "0"
+          },
+          "variables": {
+            "a": "3",
+            "b": "4"
+          },
+          "checksum": "3c30e8ce3188e428e40b3b20c6f376f51e8afcf3f7a073d3b9a2b93f0e6d74d7"
+        },
+        "note": "1 + 0",
+        "by": "octocat",
+        "date": "2026-11-02",
+        "reason": "trivial: adds zero"
+      }
+    ],
+    "events": [
+      {
+        "before": [],
+        "after": [
+          {
+            "n": 1,
+            "id": "choice=0",
+            "hash": "6f4dffc8337674de",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "3+4"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "7"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+            },
+            "note": "3 + 4",
+            "by": "",
+            "date": ""
+          }
+        ]
+      },
+      {
+        "before": [
+          {
+            "n": 1,
+            "id": "choice=0",
+            "hash": "6f4dffc8337674de",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "3+4"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "7"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+            },
+            "note": "3 + 4",
+            "by": "",
+            "date": ""
+          }
+        ],
+        "after": [
+          {
+            "n": 1,
+            "id": "choice=0",
+            "hash": "6f4dffc8337674de",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "3+4"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "7"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+            },
+            "note": "3 + 4",
+            "by": "",
+            "date": ""
+          },
+          {
+            "n": 2,
+            "id": "choice=1",
+            "hash": "5570d8470a10755a",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "5+6"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "11"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+            },
+            "note": "5 + 6",
+            "by": "octocat",
+            "date": "2026-11-02"
+          }
+        ]
+      },
+      {
+        "before": [
+          {
+            "n": 1,
+            "id": "choice=0",
+            "hash": "6f4dffc8337674de",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "3+4"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "7"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+            },
+            "note": "3 + 4",
+            "by": "",
+            "date": ""
+          },
+          {
+            "n": 2,
+            "id": "choice=1",
+            "hash": "5570d8470a10755a",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "5+6"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "11"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+            },
+            "note": "5 + 6",
+            "by": "octocat",
+            "date": "2026-11-02"
+          }
+        ],
+        "after": [
+          {
+            "n": 1,
+            "id": "choice=0",
+            "hash": "6f4dffc8337674de",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "3+4"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "7"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+            },
+            "note": "3 + 4",
+            "by": "",
+            "date": ""
+          },
+          {
+            "n": 2,
+            "id": "choice=1",
+            "hash": "5570d8470a10755a",
+            "status": "approved",
+            "snapshot": {
+              "math": [
+                "5+6"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "11"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+            },
+            "note": "5 + 6",
+            "by": "octocat",
+            "date": "2026-11-02"
+          },
+          {
+            "n": 3,
+            "id": "choice=2",
+            "hash": "5571bce5e408c36b",
+            "status": "rejected",
+            "snapshot": {
+              "math": [
+                "1+0"
+              ],
+              "teacher": [
+                [
+                  "answer",
+                  "1"
+                ]
+              ],
+              "grading": {
+                "mode": "equivalent",
+                "tolerance": "0"
+              },
+              "variables": {
+                "a": "3",
+                "b": "4"
+              },
+              "checksum": "3c30e8ce3188e428e40b3b20c6f376f51e8afcf3f7a073d3b9a2b93f0e6d74d7"
+            },
+            "note": "1 + 0",
+            "by": "octocat",
+            "date": "2026-11-02",
+            "reason": "trivial: adds zero"
+          }
+        ]
+      }
+    ]
+  },
+  "records": [
+    {
+      "id": "choice=0",
+      "hash": "6f4dffc8337674de",
+      "note": "3 + 4",
+      "snapshot": {
+        "math": [
+          "3+4"
+        ],
+        "teacher": [
+          [
+            "answer",
+            "7"
+          ]
+        ],
+        "grading": {
+          "mode": "equivalent",
+          "tolerance": "0"
+        },
+        "variables": {
+          "a": "3",
+          "b": "4"
+        },
+        "checksum": "34b1006a884e61b97b54e9f099b8fd5b53521a194061ab6988db3f36ce72c9db"
+      },
+      "data": {
+        "options": {
+          "question": "Compute $3+4$ [[answer]]",
+          "solution": "3+4=7"
+        }
+      },
+      "tests": {
+        "passed": true,
+        "cases": [
+          {
+            "input": "7",
+            "verdict": "correct"
+          }
+        ]
+      }
+    },
+    {
+      "id": "choice=1",
+      "hash": "5570d8470a10755a",
+      "note": "5 + 6",
+      "snapshot": {
+        "math": [
+          "5+6"
+        ],
+        "teacher": [
+          [
+            "answer",
+            "11"
+          ]
+        ],
+        "grading": {
+          "mode": "equivalent",
+          "tolerance": "0"
+        },
+        "variables": {
+          "a": "3",
+          "b": "4"
+        },
+        "checksum": "076c7ebb565c94cdd7f2e04f78f9f87340acf8373bae6e7ca23a9259048c4826"
+      },
+      "data": {
+        "options": {
+          "question": "Compute $3+4$ [[answer]]",
+          "solution": "3+4=7"
+        }
+      },
+      "tests": {
+        "passed": true,
+        "cases": [
+          {
+            "input": "11",
+            "verdict": "correct"
+          }
+        ]
+      }
+    },
+    {
+      "id": "choice=2",
+      "hash": "5571bce5e408c36b",
+      "note": "1 + 0",
+      "snapshot": {
+        "math": [
+          "1+0"
+        ],
+        "teacher": [
+          [
+            "answer",
+            "1"
+          ]
+        ],
+        "grading": {
+          "mode": "equivalent",
+          "tolerance": "0"
+        },
+        "variables": {
+          "a": "3",
+          "b": "4"
+        },
+        "checksum": "3c30e8ce3188e428e40b3b20c6f376f51e8afcf3f7a073d3b9a2b93f0e6d74d7"
+      },
+      "data": {
+        "options": {
+          "question": "Compute $3+4$ [[answer]]",
+          "solution": "3+4=7"
+        }
+      },
+      "tests": {
+        "passed": true,
+        "cases": [
+          {
+            "input": "1",
+            "verdict": "correct"
+          }
+        ]
+      }
+    }
+  ],
+  "manifestDigest": "36abadbb35180f851595639046756d06d9de45d897eb57306f1da379e02c3b63",
+  "hashes": {
+    "choice=0": "6f4dffc8337674de",
+    "choice=1": "5570d8470a10755a",
+    "choice=2": "5571bce5e408c36b"
+  }
+}
