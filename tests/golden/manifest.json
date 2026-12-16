@@ -140,6 +140,13 @@
    "versions": [
     "0.6.0"
    ]
+  },
+  "SMALL-VALUES": {
+   "python": "3.13",
+   "version": "0.15.0",
+   "versions": [
+    "0.15.0"
+   ]
   }
  },
  "files": [

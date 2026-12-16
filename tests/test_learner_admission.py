@@ -1,4 +1,4 @@
-"""A-01 (M3 of the 26 Oct 2026 review): a learner's answer cannot run Python.
+"""A learner's answer cannot run Python.
 
 math-exercise parses answers with SymPy's parse_expr, which evaluates the
 text as Python. Before, admit() rejected only "__". AGPL-3.0-or-later.
@@ -36,9 +36,9 @@ class LearnerAdmissionTests(unittest.TestCase):
                     admit_text(text, 'x y')
 
     def test_text_that_only_tokenizes_once_stripped_is_refused(self):
-        # Audit of 20 Nov 2026, finding 1: parse_expr evaluates s.strip(); a
-        # leading or trailing control character made the raw text fail to
-        # tokenize, and the admission let it through.
+        # parse_expr evaluates s.strip(); a leading or trailing control
+        # character made the raw text fail to tokenize, and the admission
+        # let it through.
         payload = "eval('setattr(eval(chr(95)), 1, 1)')"
         for text in ["\x0b" + payload, "\x1c" + payload, payload + "\x1f", "\x0c\x0b" + payload,
                      payload + ", (", "(" + payload]:
@@ -60,6 +60,12 @@ class LearnerAdmissionTests(unittest.TestCase):
         self.assertIsNone(admit_text('2*var + input', 'var input'))
         with self.assertRaises(ValueError):
             admit_text('2*var', 'x')
+
+    def test_a_digit_separator_in_a_number_is_refused(self):
+        for text in ('1e1_000_000_000', '1_000', '1.0_5', '0x1_0'):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    admit_text(text)
 
     def test_check_and_custom_requests(self):
         with self.assertRaises(ValueError):

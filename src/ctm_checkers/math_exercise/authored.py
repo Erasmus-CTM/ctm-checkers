@@ -262,12 +262,15 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     return run_declarative(tests, grade, fields=fields, variables=local)
 
 
-_FENCE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[ \t]*\{([^}\n]*)\}[ \t]*$')
+_FENCE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[ \t]*(?:\{([^}\n]*)\}|(math-exercise))[ \t]*$')
 
 
 def _is_exercise_opening(attributes):
     """The filter's rule: the class math-exercise (any spelling of the attributes around it: `{.math-exercise}`,
-    `{#q .math-exercise}`, `{.exam .math-exercise key=value}`) or, on older pages, the bare `{math-exercise}`."""
+    `{#q .math-exercise}`, `{.exam .math-exercise key=value}`) or, on older pages, the bare `{math-exercise}`.
+    A fence with the bare word (```math-exercise) has no attributes: it is None, and it is an exercise too."""
+    if attributes is None:
+        return True
     words = attributes.split()
     return words == ['math-exercise'] or '.math-exercise' in words
 
@@ -295,8 +298,8 @@ def _exercise_blocks(text):
 
 
 def authored_questions(path):
-    # The block opens with ```{.math-exercise} (the class may come with other attributes, as in the filter) or, on older pages,
-    # ```{math-exercise}.
+    # The block opens with ```{.math-exercise} (the class may come with other attributes, as in the filter), the bare
+    # ```math-exercise or, on older pages, ```{math-exercise}.
     for block in _exercise_blocks(path.read_text()):
         options = {}
         question = []
