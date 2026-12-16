@@ -207,9 +207,22 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                     if base not in (0, 1, -1) else 0
             elif isinstance(e, sp.exp):
                 node = log_size(e.args[0])
+            elif type(e).__name__ == 'binomial' and all(a.is_number for a in e.args):
+                # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
+                n, k = [float(a.evalf(8)) for a in e.args]
+                m = min(abs(k), abs(n - k))
+                node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
+                for a in e.args:
+                    size(a)
+            elif type(e).__name__ in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
+                x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
+                node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
+                for a in e.args:
+                    size(a)
             elif type(e).__name__ in _GROWING and type(e).__name__ not in _FAST:
-                # (harmonic, bell, subfactorial, catalan, polygamma, rf, uppergamma, binomial take far longer than their size)
-                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
+                # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
+                limit = 10 ** 3 if type(e).__name__ in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
+                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
                 for a in e.args:
                     size(a)
             elif type(e).__name__ in _GROWING:
