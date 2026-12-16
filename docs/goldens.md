@@ -246,7 +246,7 @@ after the consolidation; the tables stay the reference.
 
 `tests/test_mutations.py` (CI sets `CTM_MUTATION_TESTS=1`) applies each
 mutation below to a copy of `src/ctm_checkers` and requires that the tables
-no longer reproduce: the two numeric mutations of the step-2 U1 design on
+no longer reproduce: the two numeric mutations of the step-2 U1 rules on
 the captured tables alone, every mutation on the suites recorded here. Rows
 that differ (captured tables: 1637 rows; recorded: `rounding`,
 `requests-supplement` and `namespace`, 1109 rows):
@@ -279,9 +279,7 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | `_math_response_json` writes 1e-7 as `0.0000001` (JSON.stringify: `1e-7`) | 0 | 1 |
 
 The last sixteen are caught by the supplementary requests (and the
-namespace probe) only: the examples never reach those rules. C1 found the last nine with no row at all (six in its first round, three in
-its second) and rows were added for them. One more mutation of its first
-round, the reject rule comparing expressions instead of their text, changes
+namespace probe) only: the examples never reach those rules. Rows were added for the last nine, which no row reached. One more mutation, the reject rule comparing expressions instead of their text, changes
 no verdict SymPy can produce here and is not listed.
 
 Mutations of the STACK engine must fail the STACK tables (the test stops at
@@ -382,8 +380,7 @@ and the tables, and the feedback variables had a grammar of their own
 The rows of `supplement` were added for the first seven and for the five
 input rules after the card's JSON: the tables recorded first reached no row
 of those rules (NumAbsolute's guard and NumRelative's bound only for exact
-numbers, as the compliance runner's fixtures do; the five input rules, found
-by the C3 work, only pytest or nothing reached). Only `questions-course`
+numbers, as the compliance runner's fixtures do; the five input rules, only pytest or nothing reached). Only `questions-course`
 reaches the last six: the basis checks of a STACK question (`assess_basis`
 through a PythonChecker, `nullspace_basis`, the colours), which no other
 STACK question meets with a dependent, zero or incomplete answer. Two

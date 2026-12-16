@@ -36,8 +36,10 @@ diff (docs/goldens.md).
     within 1e-10 of the key (`0.3333333333` for `1/3`, `0.0010000000001` for `1/1000`) and not beyond it (`0.1428571429` for `1/7`).
   - These exact values are bounded: a decimal number of more than 64 digits or with an exponent above 10000, or a digit separator in a
     number (`1_000`, refused at admission), is not read exactly, and then only the same expression is the same number; nothing is compared
-    in floating point. A power that would be a number of more than about 100,000 bits (`1.000001**1000000`, `2.0**1e20`,
-    `binomial(1e6, 5e5)`) is not built; the two values are compared at 30 digits instead.
+    in floating point. A power or call that would build a number of more than about 100,000 bits (`1.000001**1000000`, `2.0**1e20`,
+    `pow(1.000001, 10**6)`, `(1.000001**1000)**1000`, `exp(1e6*log(1.000001))`, `binomial(1e6, 5e5)`, `gamma(1e7)`) is not built, in
+    every mode, also when the plain parse would build it (`(1+1/10**6)**(10**6)` for the key `E` with a tolerance is read by its value); the
+    two values are compared at 30 digits instead. A power with a symbol in it is never built as a number.
   - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
     as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not. A percent tolerance on a key that holds an integral, sum or limit that SymPy cannot solve is decided in floating point at once, not by a 60-digit read.
   - A key that SymPy cannot evaluate (an integral or sum it cannot decide) gives the error "the key could not be evaluated", not "Cannot convert expression to float".
@@ -1523,7 +1525,7 @@ not change (H2).
 
 ## 0.4.0 (21 October 2026)
 
-Follow-ups of S-01 (0.3.0): its follow-ups in ctm-checkers (step-2 design
+S-01 (0.3.0), follow-ups in ctm-checkers (step-2 design
 §9; the first of the set S-01 follow-ups, S-02, S-13). A MINOR release: a
 question whose teacher's answer no student could enter now stops the build
 (a new author error), and the STACK tables gain rows. No verdict of an

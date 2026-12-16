@@ -101,6 +101,21 @@ def same_number(a, b, d, noise=_NOISE):
         return False
 
 
+def parse_checked(text, local):
+    """The parse of an answer or key: as usual, except that a text with a power that would build a number of very many digits
+    ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits."""
+    from .parsing import EXACT_TRANSFORMATIONS
+    try:
+        held = parse_expr(text, local_dict=held_back(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False)
+        if too_big_power(held):
+            held = exact_value(held)
+            if held is not None:
+                return held
+    except Exception:
+        pass
+    return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS)
+
+
 def _exact_pair(student, correct, local):
     """The answer and the key parsed again, unevaluated, with every decimal number as the rational it is written as (0.1
     is 1/10) and every decimal that SymPy holds as the rational it holds; None when they cannot be built exactly: a
@@ -119,7 +134,7 @@ def has_decimals(student, correct, a, b):
     """True if the answer or the key holds a decimal number: written (0.1, 1e-3) or made by N(...) or Float(...), whose
     15 digits cancel to a clean 0 in the usual parse (1e20*(N(sin(1))**2 + N(cos(1))**2 - 1) is 0 there)."""
     import re
-    return bool(a.atoms(Float) or b.atoms(Float) or re.search(r"\b(N|Float|evalf)\b", student + " " + correct))
+    return bool(a.atoms(Float) or b.atoms(Float) or re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", student + " " + correct))
 
 
 def agree(student, correct, a, b, local, noise=_NOISE):
@@ -139,6 +154,8 @@ def agree(student, correct, a, b, local, noise=_NOISE):
         a - b                       # a list, a tuple or a set: the TypeError that tells the author it is not a number
         return False                # a matrix: graded as before, wrong
     if not has_decimals(student, correct, a, b):
+        if too_big_power(a) or too_big_power(b):
+            return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
         return same_number(a, b, simplify(a - b), noise)
     pair = _exact_pair(student, correct, local)
     if pair is None:
@@ -185,7 +202,16 @@ def agree(student, correct, a, b, local, noise=_NOISE):
         if non_finite(value):
             return abs(complex(value)) < noise
         scale = _size(br) if br.is_number else min(coefficients, default=S.Zero)
-        return bool(abs(value) <= _allowed(noise, max(scale, written)))
+        if abs(value) <= _allowed(noise, max(scale, written)):
+            return True
+        # An exact 0 that SymPy does not reduce by itself (sin(1)**2 + cos(1)**2 - 1.0, log(2.5) + log(4) - log(10)) reads at 30
+        # digits as the cancellation noise of its terms: it is 0 when it is that small and simplify says so. (Not for terms
+        # of more than 1e50, where simplify takes seconds.)
+        terms = max((abs(t.evalf(15)) for t in Add.make_args(dr)), default=S.Zero)
+        if not (terms <= 10 ** 50 and abs(value) <= terms * Rational(1, 10 ** 20)):
+            return False
+        # (same_number: a difference that SymPy cannot prove zero or nonzero is read at 50 digits, as for exact answers)
+        return same_number(ar, br, simplify(dr), noise)
     except (OverflowError, TypeError, ValueError):
         return False
 
@@ -282,8 +308,8 @@ def check(request):
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
-            s_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in s_parts]
-            c_items = [parse_expr(p, local_dict=_local, transformations=TRANSFORMATIONS) for p in c_parts]
+            s_items = [parse_checked(p, _local) for p in s_parts]
+            c_items = [parse_checked(p, _local) for p in c_parts]
             unmatched = list(range(len(c_items)))
             matched = 0
             for index, si in enumerate(s_items):
@@ -306,8 +332,8 @@ def check(request):
             score = (max(0.0, matched - extra) / len(c_items)) if (request["partial_credit"] and c_items) else 0.0
             return {"status": "partial" if score > 0 else "wrong", "score": score}
 
-        _ms = parse_expr(request["student"], local_dict=_local, transformations=TRANSFORMATIONS)
-        _mc = parse_expr(request["correct"],  local_dict=_local, transformations=TRANSFORMATIONS)
+        _ms = parse_checked(request["student"], _local)
+        _mc = parse_checked(request["correct"], _local)
 
         if mode == "numeric":
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
@@ -336,7 +362,9 @@ def check(request):
             # An exact key and an exact answer that are the same number are right under any rule, though a float reads
             # their difference as noise: cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2 is 0, not 1e-17.
             if not ok and not (_ms.has(Integral, Sum, Limit) or _mc.has(Integral, Sum, Limit)) and es.is_finite and ec.is_finite:
-                if not has_decimals(request["student"], request["correct"], _ms, _mc):
+                if too_big_power(_ms) or too_big_power(_mc):
+                    ok = bool(_ms == _mc)
+                elif not has_decimals(request["student"], request["correct"], _ms, _mc):
                     ok = same_number(_ms, _mc, simplify(_ms - _mc))
                 elif not (request["tolerance"].strip() or request["decplaces"].strip() or request["sigfigs"].strip()):
                     # with no rule, the decimals' own noise counts as it does in the other modes: 0.1 + 0.2 - 0.3 is 0

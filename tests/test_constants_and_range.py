@@ -366,6 +366,40 @@ class ExactDecidingTests(unittest.TestCase):
         self.assertEqual(status('equivalent', '0.1428571429', '1/7'), 'wrong')
         self.assertEqual(status('equivalent', '0.3333333332', '1/3'), 'wrong')
 
+    def test_an_exact_zero_with_a_decimal_in_it_is_zero(self):
+        zeros = ['sin(1)**2 + cos(1)**2 - 1.0', 'sin(pi/7)**2 + cos(pi/7)**2 - 1.0', 'log(2.5) + log(4) - log(10)',
+                 '0.5*(cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2)', '1e20*(sin(1)**2 + cos(1)**2 - 1)',
+                 'N(10**20)*(sin(1)**2 + cos(1)**2 - 1)',
+                 'atan(0.5) + atan(2) - pi/2']      # (this one is not proved zero by SymPy: it is read at 50 digits)
+        for answer in zeros:
+            for mode in ('equivalent', 'set', 'numeric'):
+                with self.subTest(answer=answer, mode=mode):
+                    self.assertEqual(status(mode, answer, '0'), 'correct')
+        self.assertEqual(status('equivalent', 'sin(1)**2 + cos(1)**2 - 1', '0.0'), 'correct')
+        self.assertEqual(status('equivalent', '7 + 10**300*(sin(1)**2 + cos(1)**2 - 1.0)', '7'), 'wrong')
+        self.assertEqual(status('equivalent', '7 + 1e-3*(sin(1)**2 + cos(1)**2 - 1.0) + 0.5', '7'), 'wrong')
+
+    def test_calls_that_would_build_huge_numbers_are_read_in_time(self):
+        answers = ['pow(1.000001, 1000000)', 'Pow(1.000001, 1000000)', 'rf(1.5, 1e6)', 'ff(2.5, 1e6)', 'gamma(1e7)',
+                   'polygamma(1, 1e7)', 'uppergamma(1e6, 1)', 'lowergamma(1e6, 1)', '(1.000001**1000)**1000',
+                   'exp(1e6*log(1.000001))', 'root(1.000001, 1e-6)', '(1 + 1/10**6)**(10**6)', '1.000001**1000000']
+        cases = [('equivalent', a, '7', {}) for a in answers] + [('set', a, '7', {}) for a in answers[:3]]
+        done = statuses_within(110, cases)
+        self.assertNotIn('timeout', done)
+        self.assertTrue(all(d == 'wrong' for d in done), done)
+
+    def test_an_estimate_of_e_by_a_big_power_is_graded_by_value(self):
+        cases = [('numeric', '(1+1/1000000)**1000000', 'E', {'tolerance': '0.01'}),
+                 ('numeric', '(1+1/10**6)**(10**6)', 'E', {'tolerance': '1%'}),
+                 ('numeric', '(1+1/10**6)**(10**6)', 'E', {'tolerance': '0.0000001'}),
+                 ('numeric', '(1+1/1000)**1000', 'E', {'tolerance': '0.0001'}),
+                 ('equivalent', '(1+1/1000000)**1000000', 'E', {})]
+        self.assertEqual(statuses_within(100, cases), ['correct', 'correct', 'wrong', 'wrong', 'wrong'])
+
+    def test_a_power_with_a_symbol_is_never_built_as_a_number(self):
+        self.assertEqual(status('equivalent', 'x**1600/2', '0.5*x**1600', **VARS), 'correct')
+        self.assertEqual(status('equivalent', '(x + 1/2)**2000', '(x + 0.5)**2000', **VARS), 'correct')
+
     def test_sets_and_matrices_are_graded_as_they_were(self):
         self.assertEqual(status('equivalent', '{1, 2}', '{1, 3}'), 'wrong')
         self.assertEqual(status('equivalent', 'Matrix([[1.0]])', 'Matrix([[2.0]])'), 'wrong')

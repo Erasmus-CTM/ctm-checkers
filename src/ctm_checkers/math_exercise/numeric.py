@@ -121,43 +121,77 @@ def built(expression):
     return expression.func(*[built(a) for a in expression.args])
 
 
+_GROWING = ('factorial', 'factorial2', 'binomial', 'fibonacci', 'lucas', 'catalan', 'bell', 'harmonic', 'primorial',
+            'subfactorial', 'RisingFactorial', 'FallingFactorial', 'gamma', 'polygamma', 'uppergamma', 'lowergamma')
+
+
 def held_back(local):
-    """The names of the parse with the calls whose value grows without bound (binomial(1e6, 5e5), factorial(10**7)) changed to
-    stay unevaluated when an argument is a number above 10000; too_big_power then reads them at a fixed number of digits."""
+    """The names of the parse with the calls that would build a number of very many digits (binomial(1e6, 5e5), pow(1.000001,
+    1000000), rf(1.5, 1e6), gamma(1e7), exp(1e6*log(1.000001)), root(1.000001, 1e-6)) changed to stay unevaluated when they would;
+    too_big_power then reads them at a fixed number of digits."""
     import sympy as sp
     names = dict(local)
-    for name in ('factorial', 'factorial2', 'binomial', 'fibonacci', 'lucas', 'catalan', 'bell', 'harmonic', 'primorial',
-                 'subfactorial', 'RisingFactorial', 'FallingFactorial'):
-        if name not in names:
-            def guarded(*args, _call=getattr(sp, name)):
-                big = any(isinstance(a, sp.Basic) and a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in args)
-                return _call(*args, evaluate=False) if big else _call(*args)
-            names[name] = guarded
+
+    def held(call, *args, **more):
+        try:
+            unevaluated = call(*args, evaluate=False, **more)
+        except TypeError:
+            return call(*args, **more)
+        return unevaluated if too_big_power(unevaluated) else call(*args, **more)
+
+    for name in _GROWING + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root'):
+        if name in names:
+            continue
+        call = {'rf': sp.RisingFactorial, 'ff': sp.FallingFactorial, 'pow': sp.Pow}.get(name) or getattr(sp, name)
+        names[name] = (lambda *args, _call=call, **more: held(_call, *args, **more))
     return names
 
 
 def too_big_power(expression, bits=10 ** 5):
-    """True if the expression has a power that would be a number of more than about `bits` bits when built exactly
-    (1.000001**1000000 as a fraction, 2**(10**9)): such a power is read at a fixed number of digits instead."""
+    """True if the expression has a power, or a call, that would be a number of more than about `bits` bits when built exactly
+    (1.000001**1000000 as a fraction, 2**(10**9), exp(1e6*log(1.000001)), a power of a power: the sizes multiply): such an
+    expression is read at a fixed number of digits instead. A power with a symbol in it is never built as a number."""
     import sympy as sp
-    for call in expression.atoms(sp.factorial, sp.factorial2, sp.binomial, sp.fibonacci, sp.lucas, sp.catalan, sp.bell,
-                                 sp.harmonic, sp.primorial, sp.subfactorial, sp.RisingFactorial, sp.FallingFactorial):
-        if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in call.args):
-            return True
-    for power in expression.atoms(sp.Pow):
-        base, exponent = power.as_base_exp()
-        if not exponent.is_number or base in (0, 1, -1):
-            continue
+    worst = [0]
+
+    def size(e):
+        if e.free_symbols:
+            node = 0
+            if isinstance(e, sp.Pow) and e.args[1].is_number:
+                try:
+                    node = float('inf') if abs(e.args[1].evalf(5)) > 10 ** 4 else 0     # (x**1e9999: not even sampled)
+                except (TypeError, ValueError, OverflowError):
+                    node = float('inf')
+            for a in e.args:
+                size(a)
+            worst[0] = max(worst[0], node)
+            return 0
         try:
-            size = abs(exponent.evalf(5))
-            if not size.is_finite:
-                return True
-            width = (abs(base.p).bit_length() + base.q.bit_length()) if base.is_Rational else 64
-            if size * width > bits:
-                return True
-        except (TypeError, ValueError, OverflowError):
-            return True
-    return False
+            if e.is_Rational:
+                return abs(e.p).bit_length() + e.q.bit_length()
+            if isinstance(e, sp.Pow):
+                base, exponent = e.args
+                width, count = size(base), abs(exponent.evalf(5))
+                size(exponent)
+                node = float('inf') if not count.is_finite else max(width, 64 if not base.is_Rational else 0) * float(count) \
+                    if base not in (0, 1, -1) else 0
+            elif isinstance(e, sp.exp) and e.args[0].is_Mul and any(isinstance(f, sp.log) for f in e.args[0].args):
+                logs = [f for f in e.args[0].args if isinstance(f, sp.log)]
+                rest = sp.Mul(*[f for f in e.args[0].args if f not in logs])
+                node = size(logs[0].args[0]) * float(abs(rest.evalf(5))) if len(logs) == 1 else 0
+            elif type(e).__name__ in _GROWING:
+                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
+                for a in e.args:
+                    size(a)
+            else:
+                node = sum(size(a) for a in e.args)
+        except (TypeError, ValueError, OverflowError, AttributeError):
+            node = float('inf')
+        worst[0] = max(worst[0], node)
+        return node
+
+    size(expression)
+    return worst[0] > bits
 
 
 def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
@@ -183,7 +217,7 @@ def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
             if len(mantissa) > 64 or (exponent and abs(int(exponent)) > max_exponent):
                 return None
         from .parsing import EXACT_TRANSFORMATIONS
-        s, c = (exact_value(parse_expr(text, local_dict=dict(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False))
+        s, c = (exact_value(parse_expr(text, local_dict=held_back(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False))
                 for text in (student, correct))
         if s is None or c is None or too_big_power(s) or too_big_power(c):
             return None            # the floating-point comparison decides

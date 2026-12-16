@@ -1,9 +1,9 @@
 """The golden tables catch changes of the checks: each mutation below is
 applied to a copy of src/ctm_checkers, and the tables must no longer be
-reproduced. The two numeric mutations of the step-2 U1 design must fail on
+reproduced. The two numeric mutations of the step-2 U1 rules must fail on
 the tables captured from math-exercise's examples alone; every mutation must
-fail on the suites recorded here (the review of C1 found six rules that no
-row reached, its second round three more; rows were added for them). The
+fail on the suites recorded here (rows were added for nine rules that no
+row reached before). The
 STACK mutations must fail on the STACK tables (they stop at the first row
 that differs). docs/goldens.md lists how many rows each mutation changes."""
 import os
@@ -25,7 +25,7 @@ STACK = r'^stack/'
 
 # name: (module, text, replacement, occurrences, the tables that must fail on their own)
 MUTATIONS = {
-    # The step-2 U1 design.
+    # The step-2 U1 rules.
     'round-half-even': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (EXPORTED, RECORDED)),
     'tolerance-strict': ('math_exercise/checks.py', 'return abs(sv - cv) <= parse_tolerance(', 'return abs(sv - cv) < parse_tolerance(', 1,
                          (EXPORTED, RECORDED)),
