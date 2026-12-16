@@ -325,3 +325,39 @@ def test_maxima_library_continuation_uses_same_entry_and_named_assessment():
     request['node']['sans'] = 'missing'
     response = json.loads(call('stack.check', {'_ctm_request': json.dumps(request)}))
     assert not response['ok'] and response['errorDetail']['kind'] == 'author'
+
+
+def test_card_checker_invalid_message_reaches_the_input_ctm_stack_shows():
+    # ctm-stack's showGrade shows only per-input feedback, so the card-level message
+    # must sit on an input, as the PythonChecker path puts it.
+    text = 'Enter a symmetric matrix.'
+    q = question(source(repr({'valid': False, 'feedback': text})))
+    q['prts'] = []; q['questiontext'] = q['questiontext'].replace('[[feedback:prt1]]', '[[feedback:checker]]')
+    result = grade(q, {'ans': '3'})
+    assert result['status'] == 'invalid' and result['feedback'] == text
+    assert result['inputs']['ans']['valid'] is False
+    assert result['inputs']['ans']['feedback'] == text
+    assert 'assessment' not in result['inputs']['ans']
+
+
+def test_card_checker_invalid_message_with_several_inputs_goes_to_the_first_input():
+    text = 'The answers do not fit together.'
+    q = question(source(repr({'valid': False, 'feedback': text})))
+    q['prts'] = []; q['questiontext'] = q['questiontext'].replace('[[feedback:prt1]]', '[[feedback:checker]]')
+    second = deepcopy(q['inputs'][0]); second['name'] = 'ans2'
+    q['inputs'].append(second)
+    result = grade(q, {'ans': '3', 'ans2': '4'})
+    assert result['status'] == 'invalid'
+    assert result['inputs']['ans']['feedback'] == text
+    assert 'feedback' not in result['inputs']['ans2'] or result['inputs']['ans2']['feedback'] != text
+
+
+def test_python_checker_node_invalid_message_stays_on_its_input():
+    text = 'Not a valid matrix.'
+    q = question(source(repr({'valid': False, 'feedback': text})))
+    q['prts'][0]['nodes'][0]['test'] = 'PythonChecker'
+    q['prts'][0]['nodes'][0]['options'] = config('check')
+    q['prts'][0]['nodes'][0]['quiet'] = False
+    result = grade(q, {'ans': '3'})
+    assert result['status'] == 'invalid' and result['feedback'] == text
+    assert result['inputs']['ans']['valid'] is False and result['inputs']['ans']['feedback'] == text

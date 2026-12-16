@@ -749,6 +749,10 @@ def grade(question: dict, answers: Mapping[str, str], seed: int = 1, *, variant:
         if not result['valid']:
             for detail in input_results.values():
                 detail.pop('assessment', None)
+            # The card page shows feedback of an input, as for a PythonChecker node; the card-level
+            # checker names no input, so the message goes to the first input of the question.
+            if input_results:
+                input_results[next(iter(input_results))].update(valid=False, feedback=result['feedback'])
             return {'status': 'invalid', 'score': 0.0, 'inputs': input_results, 'prts': {}, 'feedback': result['feedback']}
         for name, assessment in result.get('assessment', {}).items():
             input_results[name]['assessment'] = assessment
