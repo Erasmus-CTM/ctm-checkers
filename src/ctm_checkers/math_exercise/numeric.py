@@ -59,7 +59,7 @@ def evaluated(e):
 
 def _decays_fast(e):
     """True when e is a single definite integral to infinity whose integrand is already far below 1/x
-    at a large point: such an integral converges, and the numerical evaluation reads it, so the
+    at three large points: such an integral converges, and the numerical evaluation reads it, so the
     (possibly very slow) symbolic integration is not started."""
     import sympy as sp
     if not isinstance(e, sp.Integral) or len(e.limits) != 1 or len(e.limits[0]) != 3:
@@ -72,8 +72,9 @@ def _decays_fast(e):
     else:
         return False
     try:
-        for point in (10 ** 3, 10 ** 6):
-            value = abs(complex(sp.N(e.function.subs(x, sign * point), 20)))
+        # points that are neither integers nor rational multiples of pi, where sin(pi*x) or cos(2*x) is not zero
+        for point in (1000.37, 10 ** 6 + 0.618, 10 ** 9 + 0.271):
+            value = abs(complex(sp.N(e.function.subs(x, sp.Float(sign * point, 30)), 20)))
             if not value * point ** 1.5 < 1e-3:
                 return False
     except Exception:
@@ -126,6 +127,8 @@ def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
         transformations = TRANSFORMATIONS + (rationalize,)
         s = evaluated_if_unbounded(parse_expr(student, local_dict=dict(local), transformations=transformations))
         c = evaluated_if_unbounded(parse_expr(correct, local_dict=dict(local), transformations=transformations))
+        if s.has(sp.Integral, sp.Sum, sp.Limit) or c.has(sp.Integral, sp.Sum, sp.Limit):
+            return None            # not solved in closed form: the floating-point comparison decides (a 60-digit read may run for minutes)
         if percent:
             tolerance = sp.Abs(c) * tolerance / 100
         if tolerance.is_negative or not (s.is_number and c.is_number):

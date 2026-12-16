@@ -51,7 +51,7 @@ def written_scale(*texts):
     """The size of the largest decimal number written in the texts, when they add or subtract numbers
     (0.1 + 0.2 - 0.3, 4.2 - 4.1 - 0.1), and 0.0 otherwise. Such a sum has rounding noise of the size of its
     terms, however small its value: that is the amount a value of 0 may carry. A product or a power
-    (9.11*10**(-31)) has noise only in proportion to its value, so it counts for nothing here."""
+    (9.11*10**(-31)) has noise only in proportion to its value, so it counts for nothing here. Only the key's text is passed to it, never the answer's: an answer that adds and subtracts a huge decimal (3 + 1.0e300 - 1.0e300) must not widen the comparison. (An author's key such as 1.0e15+0.3-1.0e15 does, and accepts 1.)"""
     import re
     largest = 0.0
     for text in texts:
@@ -179,7 +179,7 @@ def num_equal(sv, cv, request, exact=None):
         decided = exact() if exact else None
         return within_tolerance(sv, cv, request["tolerance"]) if decided is None else decided
     # a sum of decimal numbers that comes to 0 (0.1 + 0.2 - 0.3) carries noise of the size of its terms
-    return abs(sv - cv) <= max(1e-8 * abs(cv), 1e-15 * written_scale(request["student"], request["correct"]))
+    return abs(sv - cv) <= max(1e-8 * abs(cv), 1e-15 * written_scale(request["correct"]))
 
 
 def check(request):
@@ -205,7 +205,7 @@ def check(request):
                 found = None
                 for ci in unmatched:
                     d = simplify(si - ci)
-                    same = same_number(si, ci, d, noise=1e-8, written=written_scale(request["student"], request["correct"]))
+                    same = same_number(si, ci, d, noise=1e-8, written=written_scale(request["correct"]))
                     if not same and non_finite(d):
                         same = same_non_finite(si, ci)
                     if same:
@@ -249,7 +249,7 @@ def check(request):
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
         _d  = simplify(_ms - _mc)
-        _eq = same_number(_ms, _mc, _d, written=written_scale(request["student"], request["correct"]))
+        _eq = same_number(_ms, _mc, _d, written=written_scale(request["correct"]))
         if not _eq and non_finite(_d):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:

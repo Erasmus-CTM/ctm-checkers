@@ -80,7 +80,7 @@ class ExactConstantsTests(unittest.TestCase):
             for mode in ('equivalent', 'set', 'numeric'):
                 with self.subTest(key=key, mode=mode):
                     self.assertEqual(status(mode, '0', key), 'correct')
-                    self.assertEqual(status(mode, key, '0'), 'correct')
+                    self.assertEqual(status(mode, key, '0'), 'wrong')   # the noise belongs to the key, not to the answer
             with self.subTest(key=key, small='1e-9'):
                 self.assertEqual(status('equivalent', '1e-9', key), 'wrong')
                 self.assertEqual(status('numeric', '0.001', key), 'wrong')
@@ -102,6 +102,29 @@ class ExactConstantsTests(unittest.TestCase):
     def test_a_decimal_coefficient_that_is_only_noise_is_noise(self):
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.3*x', vars='x'), 'correct')
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.31*x', vars='x'), 'wrong')
+
+    def test_an_answer_cannot_widen_the_comparison_by_adding_and_subtracting_a_huge_decimal(self):
+        for mode in ('numeric', 'equivalent'):
+            for student, key in [('3 + 1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '(1/2)**40'),
+                                 ('3 + 1.0e20 - 1.0e20', 'pi'), ('0.1+0.2-0.3', '0')]:
+                with self.subTest(mode=mode, student=student, key=key):
+                    self.assertEqual(status(mode, student, key), 'wrong')
+        self.assertEqual(status('equivalent', '1.5*x + 1.0e20 - 1.0e20', 'x', vars='x'), 'wrong')
+        self.assertEqual(status('set', '3 + 1.0e20 - 1.0e20, 1', '7, 1'), 'wrong')
+
+    def test_appending_a_cancelling_decimal_never_makes_a_wrong_answer_correct(self):
+        # (For the key 0 no answer is listed: 1 + 1.0e20 - 1.0e20 is the float 0.0 before any check sees it.)
+        wrong = [('7', '3'), ('pi', '3.14'), ('(1/2)**40', '0'), ('x', '1.5*x'), ('0.3', '0.31'), ('1e-9', '0')]
+        for exponent in (0, 5, 15, 20, 100, 300):
+            for key, answer in wrong:
+                for mode in ('numeric', 'equivalent', 'set'):
+                    student = '%s + 1.0e%d - 1.0e%d' % (answer, exponent, exponent)
+                    with self.subTest(mode=mode, student=student, key=key):
+                        self.assertNotEqual(status(mode, student, key, vars='x'), 'correct')
+
+    def test_a_key_that_is_a_sum_of_decimals_accepts_its_noise(self):
+        self.assertEqual(status('equivalent', '0', '0.1 + 0.2 - 0.3'), 'correct')
+        self.assertEqual(status('equivalent', '1', '1.0e15 + 0.3 - 1.0e15'), 'correct')   # the author's choice: the noise of the key
 
 
 class NumericDefaultToleranceTests(unittest.TestCase):
@@ -161,6 +184,21 @@ class DivergentKeysInNumericModeTests(unittest.TestCase):
             cases += [('numeric', value, key, {'vars': 'x'}), ('numeric', value, key, {'vars': 'x', 'tolerance': '0.001'}),
                       ('numeric', value + ' + 0.1', key, {'vars': 'x'}), ('numeric', 'oo', key, {'vars': 'x'})]
         self.assertEqual(statuses_within(60, cases), ['correct', 'correct', 'wrong', 'wrong'] * len(keys))
+
+    def test_an_integrand_that_vanishes_at_whole_numbers_is_not_taken_for_one_that_decays(self):
+        cases = [('numeric', 'pi/2', 'Integral(sin(pi*x)/x, (x, 0, oo))', {'vars': 'x'}),
+                 ('numeric', 'oo', 'Integral(sin(pi*x)**2, (x, 0, oo))', {'vars': 'x'}),
+                 ('numeric', 'oo', 'Integral(sin(pi*x)**2/x, (x, 1, oo))', {'vars': 'x'}),
+                 ('numeric', '5', 'Integral(sin(pi*x)**2, (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'}),
+                 ('numeric', '5', 'Integral(cos(2*x)**2, (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'})]
+        self.assertEqual(statuses_within(120, cases), ['correct', 'correct', 'correct', 'wrong', 'wrong'])
+
+    def test_a_percent_tolerance_on_a_decaying_improper_integral_returns_quickly(self):
+        cases = [('numeric', '0.2888', 'Integral(exp(-x)*sin(pi*x), (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'}),
+                 ('numeric', '0.3', 'Integral(exp(-x)*sin(pi*x), (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'}),
+                 ('numeric', '1.645', 'Integral(x/(exp(x) - 1), (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'}),
+                 ('numeric', '1.7', 'Integral(x/(exp(x) - 1), (x, 0, oo))', {'vars': 'x', 'tolerance': '1%'})]
+        self.assertEqual(statuses_within(30, cases), ['correct', 'wrong', 'correct', 'wrong'])
 
 
 class BeyondTheRangeOfAFloatTests(unittest.TestCase):

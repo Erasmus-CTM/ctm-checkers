@@ -21,12 +21,14 @@ diff (docs/goldens.md).
     (in `set` mode 1e-8) times the size of the larger of the two values when that is below 1: `-1.602*10**(-19)` no longer accepts
     `1.602*10**(-19)`, and `0` no longer accepts `9.11*10**(-31)`. From size 1 up the allowance is still 1e-10 (1e-8), and never less than
     1e-14 of the value, so `6.022e23` and `6.022*10**23` are the same number (before, the allowance was below the resolution of a float).
-  - A sum of decimal numbers that comes to zero is zero: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1` accept `0`
-    and are accepted by it in `equivalent`, `set` and `numeric` mode. The allowance is then scaled by the largest decimal number written in
-    such a sum, not by its value (`5.5e-17`). A product or a power (`9.11*10**(-31)`) gets no such allowance. Likewise a decimal coefficient
+  - A key that is a sum of decimal numbers coming to zero accepts `0`: `0.1+0.2-0.3`, `2*0.3-3*0.2`, `1.1*3-3.3`, `0.7*3-2.1` and `4.2-4.1-0.1`
+    in `equivalent`, `set` and `numeric` mode. The allowance is scaled by the largest decimal number written in the key's sum, not by its
+    value (`5.5e-17`). Only the key counts: an answer that adds and subtracts a huge decimal (`3 + 1.0e300 - 1.0e300`) gets no allowance,
+    so `0.1+0.2-0.3` typed for the key `0` is wrong, and a key that is itself such a sum (`1.0e15+0.3-1.0e15`) accepts what its noise
+    allows (`1`). A product or a power (`9.11*10**(-31)`) gets no such allowance. Likewise a decimal coefficient
     that is only rounding noise next to a symbol that cancels: `0.1*x+0.2*x` is `0.3*x`.
   - `numeric` mode: an exact key and an exact answer that are the same number are right under any rule, though a float reads their difference
-    as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not.
+    as noise: `cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)+1/2` and `sqrt(2)+sqrt(3)-sqrt(5+2*sqrt(6))` are `0`, and `exp(-1000)` is not. A percent tolerance on a key that holds an integral, sum or limit that SymPy cannot solve is decided in floating point at once, not by a 60-digit read.
   - A number below the smallest normal float (`1e-322`) is compared in full, as the other tiny numbers are: `1.001e-322` is no longer
     accepted for `1e-322` with no rule.
   - `set` mode uses the same rule for each pair of items.
@@ -43,7 +45,7 @@ diff (docs/goldens.md).
   `tolerance: 5%` no longer keeps the page busy for minutes: a margin that is infinite, or that holds a `Sum`, `Integral` or `Limit` that SymPy
   cannot evaluate, is not evaluated to 60 digits, and the values decide in floating point. Convergent keys are graded as before, also those
   that SymPy cannot integrate in closed form (`Integral(x/(exp(x)-1), (x, 0, oo))` is `pi**2/6`; they are read numerically), and an integral
-  whose integrand falls off faster than `1/x**1.5` is not integrated symbolically first (`Integral(exp(-x)*sin(x)**10, (x, 0, oo))` took 37 s). Tests:
+  whose integrand, at three large points that are not whole numbers, falls off faster than `1/x**1.5` is not integrated symbolically first (`Integral(exp(-x)*sin(x)**10, (x, 0, oo))` took 37 s). Tests:
   `tests/test_constants_and_range.py`. No golden row changes.
 - **`numeric` mode, numbers beyond the range of a float.** (1) An absolute tolerance on a number of more than 15 digits that SymPy keeps
   finite but a float cannot hold (`1e400`, `10**400`) is compared exactly from the values as written, not from their 15-digit prints:
