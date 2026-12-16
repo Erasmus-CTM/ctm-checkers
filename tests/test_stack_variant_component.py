@@ -49,6 +49,34 @@ def test_required_default_review_generation_approval_and_fresh_prose(tmp_path):
         request(dict(p,action='generate',renderMode='review',baseHash=None))
 
 
+def test_agent_level_publishes_an_agents_approval_that_required_does_not_count(tmp_path):
+    p=payload(tmp_path)
+    generated=request(dict(p,action='generate',baseHash=None,renderMode='review'))
+    first=generated['records'][0]
+    decision={'id':first['id'],'hash':first['hash'],'status':'approved','agent':'Claude Opus 5.5 via Claude Code',
+        'reason':'the factors are small and no term cancels','date':'2026-12-16'}
+    with pytest.raises(ValueError,match='needs the agent'):
+        request(dict(p,action='decide',baseHash=generated['baseHash'],decision=dict(decision,reason='')))
+    decided=request(dict(p,action='decide',baseHash=generated['baseHash'],decision=decision,approval='agent'))
+    assert decided['deployableIds']==[first['id']]
+    entry=decided['manifest']['decisions'][0]
+    assert (entry['by'],entry['agent'],entry['reason'])==('agent','Claude Opus 5.5 via Claude Code','the factors are small and no term cancels')
+    assert request(dict(p,approval='agent'))['deployableIds']==[first['id']]
+    with pytest.raises(ValueError,match='only an agent'):request(dict(p,approval='required'))
+    with pytest.raises(ValueError,match='invalid approval'):request(dict(p,approval='robot'))
+    assert request(dict(p,approval='required',renderMode='review'))['records'][0]['status']=='approved'
+
+
+def test_the_agent_template_of_a_stack_card_has_the_question_variables_of_its_xml(tmp_path):
+    from ctm_variants.agent import template_from
+    p=payload(tmp_path)
+    template=template_from(p)
+    assert template['sourceFile']=='page.qmd' and '#| file: question.xml' in template['source']
+    assert 'rand' in template['questionvariables']
+    assert 'questionvariables' not in template_from(dict(p,options=dict(p['options'],file='../outside.xml')))
+    assert 'questionvariables' not in template_from(dict(p,options=dict(p['options'],question='No such question')))
+
+
 def test_legacy_seed_and_unavailable_backend_are_explicit_errors(tmp_path):
     p=payload(tmp_path)
     p['source']+='\n#| seed: 17';p['options'],p['question']=parse_source(p['source'])

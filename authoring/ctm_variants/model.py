@@ -13,6 +13,30 @@ class VariantError(ValueError):
     pass
 
 
+def is_agent(entry):
+    """True for a decision that an agent recorded.
+
+    The ``agent`` key is the marker; ``validate_entries`` requires it to come with
+    ``by: agent``, a nonempty name and a ``reason``. Every other record is a
+    person's decision, which includes all records written before agents existed
+    (they have no ``agent`` key, whatever free text their ``by`` field holds: a
+    name, a GitHub login, even "agent", or nothing).
+    """
+    return isinstance(entry, dict) and "agent" in entry
+
+
+def decided_by(entry):
+    return "agent" if is_agent(entry) else "person"
+
+
+def person_decision_stands(entry, content_hash):
+    """True when an agent may not replace this decision: a person decided this very
+    content, or a person rejected the variant (whatever its content is now). A
+    person's approval of older content is stale and may be replaced."""
+    return (isinstance(entry, dict) and not is_agent(entry)
+            and (entry["hash"] == content_hash or entry["status"] == "rejected"))
+
+
 def _stack_record(row):
     return (isinstance(row, dict) and isinstance(row.get('snapshot'), dict)
             and isinstance(row['snapshot'].get('grading'), dict)
@@ -110,7 +134,7 @@ def validate_entries(entries):
         raise VariantError("manifest entries must be a list")
     numbers, ids = set(), set()
     stack = bool(entries) and all(_stack_record(e) for e in entries)
-    allowed = {"n", "id", "hash", "status", "note", "snapshot", "by", "date", "reason"}
+    allowed = {"n", "id", "hash", "status", "note", "snapshot", "by", "date", "reason", "agent"}
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) - allowed:
             raise VariantError("unknown manifest entry keys")
@@ -126,9 +150,12 @@ def validate_entries(entries):
         ids.add(identity)
         if entry["status"] not in ("approved", "rejected"):
             raise VariantError("manifest status must be approved or rejected")
-        for name in ("note", "by", "date", "reason"):
+        for name in ("note", "by", "date", "reason", "agent"):
             if name in entry and not isinstance(entry[name], str):
                 raise VariantError(name + " must be text")
+        if "agent" in entry and (entry.get("by") != "agent" or not entry["agent"].strip()
+                                 or not entry.get("reason", "").strip()):
+            raise VariantError("an agent decision needs by: agent, the agent's name and a reason")
         validate_snapshot(entry["snapshot"])
         if entry["hash"] != content_hash(entry["snapshot"]):
             raise VariantError("variant hash differs from the approved snapshot")
@@ -199,18 +226,31 @@ def classify(entries, candidates, *, hash_first=None):
     return {"entries": results, "new": [copy.deepcopy(item) for item in candidates if item["id"] not in used]}
 
 
-def decide(entries, candidates, locator, status, *, by="", date="", reason=""):
-    """Update one decision from all candidates; never recycle a number."""
+def decide(entries, candidates, locator, status, *, by="", date="", reason="", agent=""):
+    """Update one decision from all candidates; never recycle a number.
+
+    ``agent`` names the model or tool of an agent decision. It requires a
+    reason, records ``by: agent``, and can never replace a person's decision of
+    the same content or a person's rejection (a person's decision wins).
+    """
     validate_entries(entries)
     by_id, unused = _candidates(candidates)
     if locator not in by_id:
         raise VariantError("decision locator is absent from the candidate set")
     if status not in ("approved", "rejected"):
         raise VariantError("decision must be approved or rejected")
-    for value in (by, date, reason):
+    for value in (by, date, reason, agent):
         if not isinstance(value, str):
             raise VariantError("decision metadata must be text")
+    if agent:
+        if by not in ("", "agent"):
+            raise VariantError("an agent decision cannot carry another by value")
+        if not agent.strip() or not reason.strip():
+            raise VariantError("an agent decision needs the agent's name and a reason")
+        by = "agent"
     item = by_id[locator]
+    if agent and status == "approved" and not (isinstance(item.get("tests"), dict) and item["tests"].get("passed") is True):
+        raise VariantError("an agent cannot approve a variant whose tests did not pass: " + locator)
     stack = item['snapshot']['grading'].get('component') == 'ctm-stack'
     if stack:
         rows = classify(entries, candidates)['entries']
@@ -226,11 +266,15 @@ def decide(entries, candidates, locator, status, *, by="", date="", reason=""):
         rows = classify(entries, candidates)["entries"]
         previous = next((row["entry"] for row in rows
                          if row["state"] == "moved" and row["candidate"]["id"] == locator), None)
+    if agent and previous is not None and person_decision_stands(previous, item["hash"]):
+        raise VariantError("a person's decision stands: an agent cannot change the decision on {}".format(locator))
     number = previous["n"] if previous else max([entry["n"] for entry in entries] + [0]) + 1
     updated = {"n": number, "id": locator, "hash": item["hash"], "status": status,
                "snapshot": copy.deepcopy(item["snapshot"]), "note": item.get("note", ""), "by": by, "date": date}
     if reason:
         updated["reason"] = reason
+    if agent:
+        updated["agent"] = agent
     result = [copy.deepcopy(entry) for entry in entries if previous is None or entry["n"] != previous["n"]]
     result.append(updated)
     result.sort(key=lambda entry: entry["n"])

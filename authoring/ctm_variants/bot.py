@@ -7,7 +7,7 @@ import base64
 import json
 import re
 
-from ctm_variants.model import VariantError, canonical
+from ctm_variants.model import VariantError, canonical, is_agent
 
 TOKEN = re.compile(r'<!-- ctm-variant:([A-Za-z0-9_-]+) -->')
 CHECKED = re.compile(r'^\s*- \[[xX]\] ', re.MULTILINE)
@@ -111,7 +111,7 @@ def plan(body, *, label, records, decisions, sender, permission, comment_author,
                     moved = [item for item in records if item['hash'] == old['hash']]
                     if len(moved) == 1 and sum(item['hash'] == old['hash'] for item in decisions) == 1:
                         row = moved[0]
-            if row is None and old and old['status'] == 'rejected' and old.get('reason', '') == reason:
+            if row is None and old and old['status'] == 'rejected' and old.get('reason', '') == reason and not is_agent(old):
                 retained_same = any(p['record']['id'] == old['id'] and p['record']['hash'] == old['hash'] for p in retained)
                 if retained_same:
                     continue  # An unchanged recorded retirement is an idempotent rerun.
@@ -138,7 +138,7 @@ def plan(body, *, label, records, decisions, sender, permission, comment_author,
                 if existing != item:
                     raise VariantError('conflicting approval/rejection commands')
                 continue
-            if old and old['hash'] == row['hash'] and old['status'] == 'rejected' and old.get('reason', '') == reason:
+            if old and old['hash'] == row['hash'] and old['status'] == 'rejected' and old.get('reason', '') == reason and not is_agent(old):
                 continue  # Whole-state reruns do not append another identical rejection.
             selected[row['id']] = item
             result.append(item)
@@ -222,7 +222,8 @@ def _select(identity, label, current, previous, seen, result, skipped, sender, *
     old = previous.get(identity['id'])
     if row is None or row['hash'] != identity['hash']:
         raise VariantError('checklist is stale; refresh before recording')
-    already = old and old['hash'] == row['hash'] and old['status'] == 'approved'
+    # An agent's approval does not make a person's tick a no-op: the person's decision replaces it.
+    already = old and old['hash'] == row['hash'] and old['status'] == 'approved' and not is_agent(old)
     if identity['n'] != (old['n'] if old else None) and not (already and identity['n'] is None):
         raise VariantError('checklist variant number differs')
     if type(row.get('tests')) is not dict or row['tests'].get('passed') is not True:

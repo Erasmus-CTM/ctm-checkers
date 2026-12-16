@@ -116,3 +116,29 @@ jobs:
           folder="_extensions/ctm-checkers"
           "$RUNNER_TEMP/venv/bin/python" -m pip install -q "$folder/$(jq -r .wheel $folder/checkers.json)" "$folder/$(jq -r .parts.stack.wheel $folder/checkers.json)"
           cd "$RUNNER_TEMP" && "$RUNNER_TEMP/venv/bin/python" -c "import ctm_checkers, ctm_checkers.math_exercise.checks as c, ctm_checkers.stack.engine as s; print(ctm_checkers.__version__, c.__file__, s.__file__)"
+
+  review-page:
+    # The JavaScript of the variant review page (bulk actions, agent marks) is covered by no Python test.
+    name: Review page in Chromium
+    # Playwright 1.52 supports Ubuntu 24.04, not the newer ubuntu-latest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Playwright and Chromium
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/playwright" playwright@1.52.0
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: The review page tests
+        env:
+          NODE_PATH: ${{ runner.temp }}/playwright/node_modules
+          QUARTO_PYTHON: python
+        run: |
+          node tests/variants-review-browser.cjs
+          node tests/variants-review-agent-browser.cjs

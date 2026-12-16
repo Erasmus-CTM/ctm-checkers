@@ -16,6 +16,8 @@ never carry it. See
 - [docs/api.md](docs/api.md): the page script and `browser.call`, the
   request, the Python API, the checker namespace, build-time use, packaging.
 - [docs/goldens.md](docs/goldens.md): the golden verdict tables.
+- [docs/agent-approval.md](docs/agent-approval.md): the `approval: agent` level and how an agent
+  approves or rejects generated variants.
 
 ## Layout
 
@@ -27,7 +29,7 @@ never carry it. See
 | `tests/` | tests (`pytest tests`; `tests/stack/` the STACK engine's, with its fixtures); `tests/golden/` the golden tables; `tests/pyodide/` the page scripts in Pyodide |
 | `tools/` | `build.py`, `golden.py` and `golden_stack.py`, `pyodide/verify.cjs`, `stack_native/` (native STACK comparison, compliance report, corpus replay), `pins.json` (the commits CI uses) |
 | `reports/stack-compliance/` | the Quarto project of the STACK compliance report (`.github/workflows/native-stack.yml`) |
-| `docs/` | [api.md](docs/api.md), [goldens.md](docs/goldens.md), `stack/` (native STACK images) |
+| `docs/` | [api.md](docs/api.md), [goldens.md](docs/goldens.md), [agent-approval.md](docs/agent-approval.md), `stack/` (native STACK images) |
 
 ## Development
 
