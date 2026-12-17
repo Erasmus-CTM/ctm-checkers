@@ -25,7 +25,7 @@ diff (docs/goldens.md).
     proportion to its size). A key that cannot be read to the places asked for (`exp(100000)` at `decplaces: 2`) gives the status
     `error` and the message "This answer cannot be checked", for every answer: it is a problem of the key, which a question test of
     the key shows. An answer that cannot be read where the key can is wrong. A number below half a unit of the last place rounds to 0
-    (`exp(-100000)` at `decplaces: 2`), and significant figures compare mantissa and exponent, so `exp(100000)` works at `sigfigs: 3`.
+    (`exp(-100000)` at `decplaces: 2`), and significant figures compare mantissa and exponent, so the key `exp(100000)` can be checked at `sigfigs: 3` against answers that SymPy can evaluate (a huge number typed in scientific form, such as `2.81e43429`, is above the bound of 10000 digits and cannot match).
   - **A zero key allows nothing but zero.** The allowance depends on the exact value of the key, not on the size of the decimals in it:
     for the keys `0.1+0.2-0.3` and `1000000.1-1000000.1` (both exactly 0), `1e-11` and `1e-8` are wrong (they were correct), and
     `0.1+0.2-0.3` is still correct for the key `0`. A key that is made with `N(...)`, `Float(...)` or `evalf` keeps the noise of its 15

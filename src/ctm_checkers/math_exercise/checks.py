@@ -317,7 +317,6 @@ def num_equal(sv, cv, request, exact=None):
 
 
 def exact_numeric(request, local):
-    import re
     """numeric mode read exactly: (verdict, real) where real says that neither number has an imaginary part that was written,
     and the verdict is True or False when the exact reading decides, None when it does not (an explicit tolerance, which the
     code below decides). None altogether when the numbers cannot be read exactly (a Sum, Integral or Limit that SymPy cannot
@@ -326,12 +325,14 @@ def exact_numeric(request, local):
     The default rule is 1e-8 of the key's size, boundary included; decplaces and sigfigs round the exact value (never a
     15-digit reading) and compare the rounded numbers, so a place counts from the decimal point however large the number is.
     Raises CannotCheck when the KEY cannot be read to the places asked for; an answer that cannot is wrong."""
+    import re
     pair = exact_numbers(request["student"], request["correct"], local, _MAX_EXPONENT, as_written=True)
     if pair is None or not all(e.is_finite is True for e in pair):
         return None
     s, c = pair
-    for e in (s, c):
-        imaginary = has_imaginary(e, request["correct"])
+    # (a key made with N(...) may carry the noise of its 15 digits; what the student wrote never does)
+    for e, text in ((s, ""), (c, request["correct"])):
+        imaginary = has_imaginary(e, text)
         if imaginary is None:
             return None
         if imaginary:

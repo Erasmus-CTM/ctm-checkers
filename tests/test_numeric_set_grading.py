@@ -194,6 +194,17 @@ class ImaginaryPartTests(unittest.TestCase):
             with self.subTest(key=key, answer=answer):
                 self.assertEqual(status(key, answer), 'wrong')
 
+    def test_a_key_made_with_n_does_not_loosen_a_written_imaginary_part(self):
+        self.assertEqual(status('N(4)', '4+1e-20*I'), 'wrong')
+        self.assertEqual(status('N(pi)', 'pi+1e-15*I'), 'wrong')
+        self.assertEqual(status('N(4)', '4'), 'correct')
+        self.assertEqual(status('N(pi)', 'pi'), 'correct')
+
+    def test_noise_below_1e_30_is_real_and_a_larger_part_is_not(self):
+        noisy = 'exp(I*pi/3)+exp(-I*pi/3)'
+        self.assertEqual(status('1', noisy + '+1e-20*I'), 'wrong')
+        self.assertEqual(status('1', noisy + '+1e-40*I'), 'correct')
+
     def test_a_written_imaginary_key_is_not_a_real_number(self):
         self.assertEqual(status('4+1e-10*I', '4'), 'wrong')
         self.assertEqual(status('2+3*I', '2+3*I'), 'wrong')          # numeric mode is for real numbers
