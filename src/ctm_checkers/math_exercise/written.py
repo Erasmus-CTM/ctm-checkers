@@ -100,27 +100,72 @@ def _args(node, kind):
             yield arg
 
 
-def shape(node):
+_HALF = "Pow(" + _MARK + "2,Integer:-1)"        # the exponent 1/2 as shape() writes it
+
+
+def _mul_factors(node):
+    """The factors of a product, with the sums or products inside it taken in, and a minus sign in a denominator taken out
+    (3/(-4) is -1 * 3 * 1/4, so -3/4 and 3/(-4) are written alike)."""
+    factors = []
+    for factor in _args(node, Mul):
+        base = factor.base if isinstance(factor, Pow) else None
+        if _negative_power(factor) == 1 and isinstance(base, Mul) and S.NegativeOne in base.args:
+            rest = [arg for arg in base.args if arg != S.NegativeOne]
+            if rest:
+                factors += [S.NegativeOne, Pow(rest[0] if len(rest) == 1 else Mul(*rest, evaluate=False), S.NegativeOne, evaluate=False)]
+                continue
+        factors.append(factor)
+    return factors
+
+
+def shape(node, plain=False):
     """A text that is the same for two expressions written alike: the same numbers as typed, the same operations, in any order of
     the terms of a sum and the factors of a product, however spaced or bracketed (2x and 2*x are the same). Also the same: exp(a) and
-    E**a, E and exp(1); and a 1 that is typed as a numerator in a product (1/2*x is x/2) or as a factor of -1 (-1*x is -x)."""
+    E**a, E and exp(1); sqrt(a) and a**(1/2); 1/a and a**(-1); -3/4 and 3/(-4); and a 1 that is typed as a numerator in a product
+    (1/2*x is x/2) or as a factor of -1 (-1*x is -x). With plain, a term 0 and a factor 1 are left out as well (x+0, 1*x)."""
     text = _number_text(node)
     if text is not None:
         return _MARK + text
     if node is S.Exp1:
         return "exp(" + _MARK + "1)"
-    if isinstance(node, Pow) and node.base is S.Exp1:
-        return "exp(" + shape(node.exp) + ")"
+    if isinstance(node, Pow):
+        if node.base is S.Exp1:
+            return "exp(" + shape(node.exp, plain) + ")"
+        inverse = _negative_power(node)
+        if inverse is not None:
+            inner = shape(node.base, plain)
+            return "Pow(" + (inner if inverse == 1 else "Pow(" + inner + "," + _MARK + str(inverse) + ")") + ",Integer:-1)"
+    if type(node).__name__ == "sqrt" and len(node.args) == 1:
+        return "Pow(" + shape(node.args[0], plain) + "," + _HALF + ")"
     if isinstance(node, Add):
-        return "Add(" + ",".join(sorted(shape(arg) for arg in _args(node, Add))) + ")"
+        terms = [shape(arg, plain) for arg in _args(node, Add)]
+        if plain:
+            terms = [term for term in terms if term != _MARK + "0"] or terms
+            if len(terms) == 1:
+                return terms[0]
+        return "Add(" + ",".join(sorted(terms)) + ")"
     if isinstance(node, Mul):
-        factors = list(_args(node, Mul))
-        if len(factors) > 1 and any(factor == S.NegativeOne or _negative_power(factor) is not None for factor in factors):
+        factors = _mul_factors(node)
+        if len(factors) > 1 and (plain or any(factor == S.NegativeOne or _negative_power(factor) is not None for factor in factors)):
             factors = [factor for factor in factors if _number_text(factor) != "1"] or factors
-        return "Mul(" + ",".join(sorted(shape(factor) for factor in factors)) + ")"
+        parts = sorted(shape(factor, plain) for factor in factors)
+        if len(factors) == 1 and (plain or _negative_power(factors[0]) is not None):
+            return parts[0]
+        return "Mul(" + ",".join(parts) + ")"
     if not node.args:
         return type(node).__name__ + ":" + str(node)
-    return type(node).__name__ + "(" + ",".join(shape(arg) for arg in node.args) + ")"
+    return type(node).__name__ + "(" + ",".join(shape(arg, plain) for arg in node.args) + ")"
+
+
+def same_trivially(a, b, local):
+    """True or False: a and b are written alike once a term 0 and a factor 1 are left out (x+0 and 1*x are x). None if one cannot be read."""
+    first, second = written(a, local), written(b, local)
+    if first is None or second is None:
+        return None
+    try:
+        return shape(first, True) == shape(second, True)
+    except Exception:
+        return None
 
 
 def same_written(a, b, local):
@@ -263,12 +308,15 @@ def _base_of(factor):
     return factor
 
 
-def not_in_lowest_terms(tree):
+def not_in_lowest_terms(tree, strict=False):
     """True if a fraction in the expression, as written, can be reduced: its numerator and denominator have a whole number in
     common (3/12, 2*x/(4*y), 6*x/9), or the same factor (x*(x+1)/(x*y), (x+1)**3000/(x+1)**2999), or a whole number or factor in common
     with a sum ((2*x+2)/4), or have a decimal number in them (2.5/10). A decimal number on its own (0.25) is not a fraction.
     The same written base above and below the line is found without writing anything out. A common factor is looked for
-    (sympy.gcd) only when numerator and denominator are small once written out; a larger one is left to the value-based rule."""
+    (sympy.gcd) only when numerator and denominator are small once written out; for a larger one the result is None (not decided) when
+    no fault is found, and the value-based rule decides. With strict, a quotient that is not one fraction is a fault as well: a fraction
+    of fractions ((3/5)/(4/5)) and a chain of divisions (x/2/y)."""
+    undecided = False
     for node in _nodes(tree):
         if not isinstance(node, Mul):
             continue
@@ -276,6 +324,9 @@ def not_in_lowest_terms(tree):
         if parts is None:
             continue
         above, below = parts
+        if strict and (sum(1 for factor in _args(node, Mul) if _negative_power(factor) is not None) > 1
+                       or any(_has_division(factor) for factor in above + below)):
+            return True
         top, top_decimal, top_rest = _whole_part(above)
         bottom, bottom_decimal, bottom_rest = _whole_part(below)
         if top_decimal or bottom_decimal or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):
@@ -284,15 +335,25 @@ def not_in_lowest_terms(tree):
             continue
         if {shape(_base_of(f)) for f in top_rest} & {shape(_base_of(f)) for f in bottom_rest}:
             return True
-        if _terms(Mul(*top_rest)) > _MOST_TERMS or _terms(Mul(*bottom_rest)) > _MOST_TERMS:
+        # a factor in common between numerator and denominator is a factor of one of the factors above and one of those below
+        # (the whole numbers as one factor each), so each pair is compared without writing out the powers
+        tops = [_base_of(f) for f in top_rest] + ([Integer(top)] if top > 1 else [])
+        bottoms = [_base_of(f) for f in bottom_rest] + ([Integer(bottom)] if bottom > 1 else [])
+        if any(_terms(f) > _MOST_TERMS for f in tops + bottoms):
+            undecided = True
             continue
-        try:
-            common = poly_gcd(_restore(Mul(top, *top_rest)), _restore(Mul(bottom, *bottom_rest)))
-        except Exception:
-            continue
-        if common.free_symbols or (common.is_number and abs(common) != 1):
-            return True
-    return False
+        for upper in tops:
+            for lower in bottoms:
+                if upper.is_Integer and lower.is_Integer:
+                    continue
+                try:
+                    common = poly_gcd(_restore(upper), _restore(lower))
+                except Exception:
+                    undecided = True
+                    continue
+                if common.free_symbols or (common.is_number and abs(common) != 1):
+                    return True
+    return None if undecided else False
 
 
 def exact_same(student, key, local):
@@ -307,29 +368,27 @@ def exact_same(student, key, local):
     try:
         if shape(typed) != shape(wanted):
             return False
-        return not not_in_lowest_terms(typed)
-    except Exception:
-        return None
-
-
-def has_unreduced_fraction(text, local):
-    """True or False for exact mode: a fraction with a common whole number or factor, anywhere in the answer. None if unreadable."""
-    tree = written(text, local)
-    try:
-        return None if tree is None else not_in_lowest_terms(tree)
+        return not_in_lowest_terms(typed) is not True
     except Exception:
         return None
 
 
 def form_problem(text, form, local):
-    """True if the answer as written is not in the form (lowest_terms or single_fraction); False if it is; None for another form or
-    an answer that cannot be read."""
+    """True if the answer as written is not in the form (lowest_terms or single_fraction); False if it is; None when the written form
+    does not decide (another form, an answer that cannot be read, a fraction too large to search for a common factor): the value-based
+    rule decides then. A sum with a fraction in it (1+1/4, 1/x+1/x) is neither one fraction nor in lowest terms; a division inside a
+    function or an exponent (exp(-x)) is not a written division."""
     if form not in ("lowest_terms", "single_fraction"):
         return None
     tree = written(text, local)
     if tree is None:
         return None
     try:
-        return not_in_lowest_terms(tree) if form == "lowest_terms" else sum_of_fractions(tree)
+        if form == "single_fraction":
+            return sum_of_fractions(tree)
+        if sum_of_fractions(tree):
+            return True
+        found = not_in_lowest_terms(tree, strict=True)
+        return None if found is None else found
     except Exception:
         return None

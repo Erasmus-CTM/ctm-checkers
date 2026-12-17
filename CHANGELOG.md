@@ -29,17 +29,20 @@ diff (docs/goldens.md).
   - `reject`: the rejected expression is matched as written (any order of the terms and factors, any spacing), no longer by its value, so
     `4*x` is correct for `reject: 2*x+2*x` and only `2*x+2*x` (and `x*2+2*x`) is refused.
   - The written form is read with every function left uncomputed (`integrate`, `diff`, `gcd`, `Integer(0)` are read, not run), so none of them
-    hides a form or takes time; `ln` is `log`, `abs` is `Abs`, and `exp(a)` is `E**a` (also `E` and `exp(1)`). A `1` typed as a numerator in
-    a product (`1/2*x` for `x/2`) or beside a minus sign (`-1*x` for `-x`) does not make another form. In exact mode an answer that cannot be
+    hides a form or takes time; `ln` is `log`, `abs` is `Abs`, and `exp(a)` is `E**a` (also `E` and `exp(1)`). These pairs are the same notation: `sqrt(x)` and
+    `x^(1/2)`, `1/x` and `x^(-1)` (also `2^(-1)` and `1/2`), `-3/4` and `3/(-4)`. A `1` typed as a numerator in
+    a product (`1/2*x` for `x/2`) or beside a minus sign (`-1*x` for `-x`) does not make another form. Everything else stays another form:
+    `x+x` for `2*x`, `x*x` for `x^2`, `0.50` for `0.5`, `x2` for `2*x`. In exact mode an answer that cannot be
     read this way is not the required form when the key can be read.
   - `lowest_terms` also finds a whole number or factor that a numerator or denominator shares with a sum (`(2*x+2)/4` for `(x+1)/2`), and the
-    same base above and below the line (`(x+1)**3000/(x+1)**2999`) without writing it out. A common factor is searched for only when numerator
-    and denominator are small once written out (at most 64 terms); a larger fraction is left to the earlier value-based rule, so no
-    answer takes long.
+    same base above and below the line (`(x+1)**3000/(x+1)**2999`) without writing it out. It refuses what is not one fraction: a fraction of
+    fractions (`(3/5)/(4/5)` for `3/4`), a chain of divisions (`x/2/y` for `x/(2*y)`) and a mixed number written as a sum (`1+1/4` for `5/4`).
+    The written reading decides; SymPy's `cancel` is used only for a factor that is too large to compare (more than 64 terms once written
+    out), so `(x+1)**2/(x+2)` is accepted.
   - `single_fraction` no longer asks for SymPy's `together` form when the written form decides, so `(x+1)/2`, `(5*x+3)/6`, `-(x+1)/2` and
-    `(3*x+1)/(x^2+x)` are accepted; a division inside a function or an exponent (`(sin(x/2)+1)/x`) is not a sum of fractions.
-  - `reject` also refuses the trivial rewrites it refused before (`(1+x)*(1+x)` and `(x+1)(x+1)` for `(x+1)**2`, `+0`, `*1`), except an answer
-    that has the key's own value; so `4*x` is correct for `reject: 2*x+2*x`.
+    `(3*x+1)/(x^2+x)` are accepted; a division inside a function or an exponent (`(sin(x/2)+1)/x`, `(exp(-x)+1)/x`) is not a written division, so it is not a sum of fractions.
+  - `reject` also refuses the trivial rewrites it refused before (`(1+x)*(1+x)` and `(x+1)(x+1)` for `(x+1)**2`), and the rejected expression with
+    a term `0` or a factor `1` added (`2*x+2*x+0`), but never an answer written like the key; so `4*x` is correct for `reject: 2*x+2*x`.
   - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) grade each key as an answer to itself: a key that
     `reject` refuses (equivalent and exact mode) or that exact mode does not accept as written (`6/8`) is reported. Other modes are not read.
 

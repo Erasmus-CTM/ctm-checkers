@@ -96,7 +96,7 @@ class LowestTermsTests(unittest.TestCase):
     def test_symbolic_fractions(self):
         v = dict(vars='x y', form='lowest_terms')
         self.assertEqual(status('x/(2*y)', 'x/(2*y)', **v), 'correct')
-        self.assertEqual(status('x/(2*y)', 'x/y/2', **v), 'correct')
+        self.assertEqual(status('x/(2*y)', 'x/y/2', **v), 'not_form')
         self.assertEqual(status('x/(2*y)', '2*x/(4*y)', **v), 'not_form')
         self.assertEqual(status('x/(2*y)', '(2*x)/(4*y)', **v), 'not_form')
         self.assertEqual(status('x/(2*y)', '3*x/(6*y)', **v), 'not_form')
@@ -201,7 +201,7 @@ class NotationTests(unittest.TestCase):
                 self.assertEqual(self.same(key, answer), 'correct')
 
     def test_a_typed_one_elsewhere_is_still_another_form(self):
-        for key, answer in [('3.14', '1*3.14'), ('1/x', 'x^(-1)'), ('1/2', '2^(-1)'), ('x', '1*x'), ('x/2', 'x*2/4'), ('x/2', '2/x')]:
+        for key, answer in [('3.14', '1*3.14'), ('x', '1*x'), ('2*x', 'x+x'), ('x^2', 'x*x'), ('0.5', '0.50'), ('2*x', 'x2'), ('1/x^2', 'x^(-3)'), ('x/2', 'x*2/4'), ('x/2', '2/x')]:
             with self.subTest(key=key, answer=answer):
                 self.assertNotEqual(self.same(key, answer), 'correct')
 
@@ -310,6 +310,68 @@ class RejectTrivialRewriteTests(unittest.TestCase):
             self.assertEqual(status('4*x', answer, **r), 'correct')
         for answer in ('2*x+2*x', 'x*2+2*x'):
             self.assertEqual(status('4*x', answer, **r), 'rejected')
+
+
+class DecisionTests(unittest.TestCase):
+    """The teachers' decisions on exact notation, lowest terms, single fractions and reject."""
+
+    def exact(self, key, answer):
+        return status(key, answer, mode='exact', vars='x y')
+
+    def test_these_pairs_are_the_same_notation_in_exact_mode(self):
+        pairs = [('sqrt(x)', 'x^(1/2)'), ('x^(1/2)', 'sqrt(x)'), ('sqrt(x)', 'x**(1/2)'), ('1/x', 'x^(-1)'), ('x^(-1)', '1/x'),
+                 ('1/2', '2^(-1)'), ('2/x', '2*x^(-1)'), ('1/x^2', 'x^(-2)'), ('x/2', '1/2*x'), ('-3/4', '3/(-4)'), ('3/(-4)', '-3/4'),
+                 ('-3/4', '(-3)/4'), ('-3/4', '-(3/4)'), ('-x/2', 'x/(-2)'), ('-x/y', 'x/(-y)'), ('sqrt(x)/2', 'x^(1/2)/2')]
+        for key, answer in pairs:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(self.exact(key, answer), 'correct')
+
+    def test_these_stay_other_forms_in_exact_mode(self):
+        pairs = [('sqrt(x)', 'x^0.5'), ('sqrt(x)', 'x^(2/4)'), ('2*x', 'x+x'), ('x^2', 'x*x'), ('0.5', '0.50'), ('2*x', 'x2'), ('1/x', 'x^(-2)'),
+                 ('-3/4', '-6/8'), ('-3/4', '3/4'), ('5*x', '2*x+3*x'), ('sqrt(x)', 'sqrt(x)+0')]
+        for key, answer in pairs:
+            with self.subTest(key=key, answer=answer):
+                self.assertNotEqual(self.exact(key, answer), 'correct')
+        self.assertEqual(self.exact('sqrt(x)', 'x^(3/2)'), 'wrong')
+
+    def test_lowest_terms_refuses_what_is_not_one_fraction(self):
+        v = dict(vars='x y', form='lowest_terms')
+        for key, answer in [('3/4', '(3/5)/(4/5)'), ('x/(2*y)', 'x/2/y'), ('x/(2*y)', '(x/2)/y'), ('5/4', '1+1/4'), ('5/4', '1/4+1'),
+                            ('x/(2*y)', '1/2*x/y'), ('3/4', '3/(4/1)'), ('3/4', '1/(4/3)'), ('1/(1+1/x)', '1/(1+1/x)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **v), 'not_form')
+
+    def test_lowest_terms_accepts_a_reduced_fraction_of_any_size_of_power(self):
+        v = dict(vars='x y', form='lowest_terms')
+        for fraction in ('(x+1)^2/(x+2)', '(x+1)^20/(x+2)', 'x/(x+2)^20', '(x^2+1)/(x+1)', '1/2*x', 'x/2', '(1/2)(x+1)', '5/4', '0.25',
+                         '(x+1)^3/(y+2)^2', '-x/2', 'x/(-2)', '-(x+1)/2', 'sqrt(2)/2', '1/sqrt(2)'):
+            with self.subTest(fraction=fraction):
+                self.assertEqual(status(fraction, fraction, **v), 'correct')
+
+    def test_lowest_terms_still_refuses_a_common_factor(self):
+        v = dict(vars='x y', form='lowest_terms')
+        for key, answer in [('(x+1)^2/(x+2)', '(x+1)^2*(x+3)/((x+2)*(x+3))'), ('x+1', '(x^2-1)/(x-1)'), ('(x+1)/(x+2)', '(x+1)^2/((x+1)*(x+2))'),
+                            ('1/4', '2/8'), ('x/2', '2*x/4')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **v), 'not_form')
+
+    def test_a_division_in_a_function_is_not_a_written_division(self):
+        v = dict(vars='x', form='single_fraction')
+        for fraction in ('(exp(-x)+1)/x', '(E^(-x)+1)/x', 'exp(-x)/x', '(exp(-x)+exp(-2*x))/(1+x)'):
+            with self.subTest(fraction=fraction):
+                self.assertEqual(status(fraction, fraction, **v), 'correct')
+        self.assertEqual(status('(exp(-x)+1)/x', 'exp(-x)/x+1/x', **v), 'not_form')
+        self.assertEqual(status('(exp(-x)+1)/x', '(exp(-x)+1)/x', form='single_fraction', vars='x'), 'correct')
+
+    def test_reject_refuses_trivial_rewrites_but_never_the_key(self):
+        r = dict(vars='x', reject='2*x+2*x')
+        for answer in ('2*x+2*x+0', '0+2*x+2*x', '1*(2*x+2*x)', '(2*x+2*x)*1', '2*x+2*x'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('4*x', answer, **r), 'rejected')
+        for answer in ('4*x', '4x', 'x*4', 'x+3*x', '4*x+0', '1*4*x', '5*x-x'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('4*x', answer, **r), 'correct' if answer != '5*x-x' else 'correct')
+        self.assertEqual(status('4*x', '3*x', **r), 'wrong')
 
 
 class AuthorCheckTests(unittest.TestCase):
