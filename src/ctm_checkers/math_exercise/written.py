@@ -11,7 +11,7 @@ Every function returns None when the written text cannot be read this way; the c
 from math import gcd
 import tokenize
 
-from sympy import Add, Basic, Integer, Mul, Pow, S, Symbol, gcd as poly_gcd
+from sympy import Add, Basic, Function, Integer, Mul, Pow, S, Symbol, gcd as poly_gcd
 from sympy.parsing.sympy_parser import (
     auto_symbol, convert_xor, factorial_notation, implicit_multiplication_application, lambda_notation, parse_expr,
     repeated_decimals,
@@ -49,10 +49,32 @@ def _normal_number(text):
     return mantissa + ("e" + str(int(exponent)) if exponent else "")
 
 
+_ALIASES = {"ln": "log", "abs": "Abs"}
+_FUNCTIONS = None
+_OPERATORS = ("Add", "Mul", "Pow", "Mod", "Or", "And", "Xor", "Not", "Eq", "Ne", "Gt", "Lt", "Ge", "Le")
+
+
+def _functions():
+    """Every function and class that an answer may call (SymPy's, and abs, min, max, pow, round, sum, divmod) as a function
+    that computes nothing: sin(x) stays sin(x), integrate(...) is not integrated, Integer(0) is not 0. ln is log and abs is Abs."""
+    global _FUNCTIONS
+    if _FUNCTIONS is None:
+        namespace = {}
+        exec("from sympy import *", namespace)          # SymPy's own namespace; no learner text
+        names = {name: value for name, value in namespace.items()
+                 if not name.startswith("_") and callable(value) and not isinstance(value, Basic)}
+        names.update({name: None for name in ("abs", "min", "max", "pow", "round", "sum", "divmod")})
+        for name in _OPERATORS:         # parse_expr(evaluate=False) writes + * ** % == and the like as calls of these
+            names.pop(name, None)
+        _FUNCTIONS = {name: Function(_ALIASES.get(name, name)) for name in names}
+    return _FUNCTIONS
+
+
 def written(text, local):
-    """The expression as typed, with nothing combined and each number as a symbol of its own text; None if it cannot be read."""
+    """The expression as typed, with nothing combined or computed and each number as a symbol of its own text; None if it cannot be read."""
     try:
-        names = dict(local)
+        names = dict(_functions())
+        names.update(local)
         names["_lit"] = lambda number: Symbol(_MARK + _normal_number(number))
         tree = parse_expr(str(text), local_dict=names, transformations=_TRANSFORMATIONS, evaluate=False)
     except Exception:
@@ -80,12 +102,22 @@ def _args(node, kind):
 
 def shape(node):
     """A text that is the same for two expressions written alike: the same numbers as typed, the same operations, in any order of
-    the terms of a sum and the factors of a product, however spaced or bracketed (2x and 2*x are the same)."""
+    the terms of a sum and the factors of a product, however spaced or bracketed (2x and 2*x are the same). Also the same: exp(a) and
+    E**a, E and exp(1); and a 1 that is typed as a numerator in a product (1/2*x is x/2) or as a factor of -1 (-1*x is -x)."""
     text = _number_text(node)
     if text is not None:
         return _MARK + text
-    if isinstance(node, (Add, Mul)):
-        return type(node).__name__ + "(" + ",".join(sorted(shape(arg) for arg in _args(node, type(node)))) + ")"
+    if node is S.Exp1:
+        return "exp(" + _MARK + "1)"
+    if isinstance(node, Pow) and node.base is S.Exp1:
+        return "exp(" + shape(node.exp) + ")"
+    if isinstance(node, Add):
+        return "Add(" + ",".join(sorted(shape(arg) for arg in _args(node, Add))) + ")"
+    if isinstance(node, Mul):
+        factors = list(_args(node, Mul))
+        if len(factors) > 1 and any(factor == S.NegativeOne or _negative_power(factor) is not None for factor in factors):
+            factors = [factor for factor in factors if _number_text(factor) != "1"] or factors
+        return "Mul(" + ",".join(sorted(shape(factor) for factor in factors)) + ")"
     if not node.args:
         return type(node).__name__ + ":" + str(node)
     return type(node).__name__ + "(" + ",".join(shape(arg) for arg in node.args) + ")"
@@ -120,7 +152,12 @@ def _negative_power(node):
 
 
 def _has_division(node):
-    return _negative_power(node) is not None or any(_has_division(arg) for arg in node.args)
+    """A division among the terms and factors, or in a base: not inside a function's argument or an exponent."""
+    if _negative_power(node) is not None:
+        return True
+    if isinstance(node, (Add, Mul)):
+        return any(_has_division(arg) for arg in node.args)
+    return isinstance(node, Pow) and _has_division(node.base)
 
 
 def _nodes(node):
@@ -129,10 +166,20 @@ def _nodes(node):
         yield from _nodes(arg)
 
 
+def _structure(node):
+    """The sums, products and powers of the expression, not what is inside a function's argument or an exponent."""
+    yield node
+    if isinstance(node, (Add, Mul)):
+        for arg in node.args:
+            yield from _structure(arg)
+    elif isinstance(node, Pow):
+        yield from _structure(node.base)
+
+
 def sum_of_fractions(tree):
     """True if a sum in the expression has a fraction among its terms (1/x + 1/x, 1/2 + x, (1/x + 1)/y), or a fraction has a fraction
-    as its denominator: the expression is then not one fraction."""
-    for node in _nodes(tree):
+    as its denominator: the expression is then not one fraction. A division inside a function (sin(x/2)) or an exponent does not count."""
+    for node in _structure(tree):
         if isinstance(node, Add) and any(_has_division(arg) for arg in node.args):
             return True
         if _negative_power(node) is not None and _has_division(node.base):
@@ -183,10 +230,45 @@ def _whole_part(factors):
     return product, decimal, rest
 
 
+_MOST_TERMS = 64
+
+
+def _terms(node):
+    """About how many terms the product of a numerator or denominator has once it is written out; more than _MOST_TERMS is not counted."""
+    if isinstance(node, Add):
+        count = sum(_terms(arg) for arg in node.args)
+    elif isinstance(node, Mul):
+        count = 1
+        for arg in node.args:
+            count *= _terms(arg)
+            if count > _MOST_TERMS:
+                break
+    elif isinstance(node, Pow):
+        count = _terms(node.base)
+        exponent = node.exp
+        power = int(_number_text(exponent)) if _is_integer_text(_number_text(exponent)) else (int(exponent) if isinstance(exponent, Integer) else 1)
+        if count > 1 and power > 1:
+            count = count ** power if power <= 6 else _MOST_TERMS + 1
+    else:
+        count = 1
+    return min(count, _MOST_TERMS + 1)
+
+
+def _base_of(factor):
+    """A factor as its base: x**3 is x. (A power of a whole number of a sum is the sum.)"""
+    if isinstance(factor, Pow):
+        exponent = factor.exp
+        if isinstance(exponent, Integer) or _is_integer_text(_number_text(exponent)):
+            return factor.base
+    return factor
+
+
 def not_in_lowest_terms(tree):
     """True if a fraction in the expression, as written, can be reduced: its numerator and denominator have a whole number in
-    common (3/12, 2*x/(4*y), 6*x/9), or an expression in common (x*(x+1)/(x*y)), or have a decimal number in them (2.5/10).
-    A decimal number on its own (0.25) is not a fraction."""
+    common (3/12, 2*x/(4*y), 6*x/9), or the same factor (x*(x+1)/(x*y), (x+1)**3000/(x+1)**2999), or a whole number or factor in common
+    with a sum ((2*x+2)/4), or have a decimal number in them (2.5/10). A decimal number on its own (0.25) is not a fraction.
+    The same written base above and below the line is found without writing anything out. A common factor is looked for
+    (sympy.gcd) only when numerator and denominator are small once written out; a larger one is left to the value-based rule."""
     for node in _nodes(tree):
         if not isinstance(node, Mul):
             continue
@@ -198,14 +280,36 @@ def not_in_lowest_terms(tree):
         bottom, bottom_decimal, bottom_rest = _whole_part(below)
         if top_decimal or bottom_decimal or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):
             return True
-        if top_rest and bottom_rest:
-            try:
-                common = poly_gcd(_restore(Mul(*top_rest)), _restore(Mul(*bottom_rest)))
-            except Exception:
-                continue
-            if common.free_symbols:
-                return True
+        if not (top_rest or bottom_rest):
+            continue
+        if {shape(_base_of(f)) for f in top_rest} & {shape(_base_of(f)) for f in bottom_rest}:
+            return True
+        if _terms(Mul(*top_rest)) > _MOST_TERMS or _terms(Mul(*bottom_rest)) > _MOST_TERMS:
+            continue
+        try:
+            common = poly_gcd(_restore(Mul(top, *top_rest)), _restore(Mul(bottom, *bottom_rest)))
+        except Exception:
+            continue
+        if common.free_symbols or (common.is_number and abs(common) != 1):
+            return True
     return False
+
+
+def exact_same(student, key, local):
+    """For exact mode: True if the answer is written like the key and has no fraction that can be reduced; False if not, also when the
+    key can be read and the answer cannot; None if the key cannot be read (the earlier comparison then decides)."""
+    wanted = written(key, local)
+    if wanted is None:
+        return None
+    typed = written(student, local)
+    if typed is None:
+        return False
+    try:
+        if shape(typed) != shape(wanted):
+            return False
+        return not not_in_lowest_terms(typed)
+    except Exception:
+        return None
 
 
 def has_unreduced_fraction(text, local):

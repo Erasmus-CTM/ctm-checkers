@@ -36,7 +36,7 @@ MUTATIONS = {
     'basis-independence': ('matrix.py', 'independence = rank / valid_count if valid_count else 0.0', 'independence = 1.0', 1,
                            (RECORDED, STACK)),
     'set-extra-items': ('math_exercise/checks.py', 'max(0.0, matched - extra)', 'max(0.0, matched)', 1, (RECORDED,)),
-    'exact-unreduced': ('math_exercise/checks.py', 'if not alike or unreduced:', 'if not alike:', 1,
+    'exact-unreduced': ('math_exercise/written.py', 'return not not_in_lowest_terms(typed)', 'return True', 1,
                         (RECORDED,)),
     'status-threshold': ('core/result.py', 'score >= 1.0 - 1e-9', 'score >= 1.0', 1, (RECORDED,)),
     'namespace-floor-gcd': ('core/namespace.py', 'log10=math.log10, floor=math.floor, gcd=math.gcd', 'log10=math.log10', 1, (RECORDED,)),

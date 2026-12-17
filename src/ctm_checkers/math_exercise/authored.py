@@ -145,22 +145,46 @@ def _teacher_fields(question):
 
 
 def refused_keys(options, keys):
-    """The author's own answers that the `reject` option would refuse: a key written the way the rejected expression is written
-    (`reject: 2*x+2*x` for the key `2*x+2*x`) is refused to every student, so it is reported to the author instead."""
-    reject = str(options.get("reject", "")).strip()
-    if not reject or options.get("mode", "equivalent") in ("string", "string_ci", "set", "custom"):
+    """The author's own answers that the page would refuse, as (key, status) pairs: each key is graded as an answer to itself, with
+    the question's options. Only `reject` (in equivalent and exact mode, the modes that use it) and exact mode's written form are
+    reported: a key refused by `reject` is refused to every student, and a key that exact mode does not accept as written
+    (6/8, 1/4+2/4) is an answer that no student can type. Other modes are not read."""
+    mode = options.get("mode", "equivalent")
+    if mode not in ("equivalent", "exact"):
         return []
-    from .parsing import build_locals
-    from .written import same_written
-    local = build_locals(options.get("vars", ""))
-    return [key for key in keys if isinstance(key, str) and key.strip() and same_written(key, reject, local)]
+    reject = str(options.get("reject", "")).strip()
+    if mode == "equivalent" and not reject:
+        return []
+    from . import check
+    refused = []
+    for key in keys:
+        if not isinstance(key, str) or not key.strip():
+            continue
+        request = {"student": key.strip(), "correct": key.strip(), "mode": mode, "partial_credit": False, "form_credit": 0.5}
+        request.update({name: str(options.get(name, "")) for name in ("vars", "reject", "form")})
+        request.update(tolerance="", decplaces="", sigfigs="")
+        if mode == "exact" or not request["form"].strip():
+            request["form"] = ""        # (a form that the key itself does not have is not this check)
+        try:
+            found = check(request)["status"]
+        except Exception:
+            continue
+        if found == "rejected" or (mode == "exact" and found == "not_exact"):
+            refused.append((key.strip(), found))
+    return refused
 
 
 def _require_unrefused_keys(options, keys):
     refused = refused_keys(options, keys)
-    if refused:
+    if not refused:
+        return
+    key, found = refused[0]
+    if found == "rejected":
         raise ValueError("reject: {} is written the same way as the answer you gave ({}), so the page would refuse your own answer. "
-                         "Change `reject` to the unfinished expression only, or change the answer.".format(options["reject"].strip(), refused[0].strip()))
+                         "Change `reject` to the unfinished expression only, or change the answer.".format(str(options["reject"]).strip(), key))
+    raise ValueError("mode: exact does not accept the answer you gave ({}), because exact mode asks for the answer written exactly as the key, "
+                     "and that is written in a form it refuses (a fraction that is not reduced, "
+                     "such as 6/8 or 2*x/4). Write the key as you want students to type it.".format(key))
 
 
 def run_question(options, base, *, variables=None, teacher=None, variant=None):

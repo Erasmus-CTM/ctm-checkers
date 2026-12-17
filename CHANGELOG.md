@@ -10,9 +10,11 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
-- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; three golden rows change
-  (`math_exercise/requests-math-exercise` `80b3ac1fb916fb8e` and `b32a48571f82ff7b`, `lowest_terms`, key `2/3`, answers `(84)/126` and `84/(126)`;
-  `math_exercise/requests-supplement` `564d7333c4e257aa`, `lowest_terms`, key `1/2`, answer `x/(2*x)`: correct 1.0 before, not_form 0.0 now). The new rules are tested in `tests/test_written_form.py`.**
+- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; five golden rows change
+  (`math_exercise/requests-math-exercise` `80b3ac1fb916fb8e` and `b32a48571f82ff7b`, `lowest_terms`, key `2/3`, answers `(84)/126` and `84/(126)`, and
+  `math_exercise/requests-supplement` `564d7333c4e257aa`, `lowest_terms`, key `1/2`, answer `x/(2*x)`: correct 1.0 before, not_form 0.0 now;
+  `math_exercise/requests-math-exercise` `8bb1a5ddb89e4cdd` and `e4234dfee09f4392`, `single_fraction`, answers `(2x+2y)/(2xy)` and `(2x+1)/(x^2+x)`, each one fraction:
+  not_form 0.0 before, correct 1.0 now). The new rules are tested in `tests/test_written_form.py`.**
   These rules read SymPy's parse, which has already combined `3.1+0.04` into `3.14`, `(3)/(12)` into `1/4` and `1/x+1/x` into `2/x`. The value is
   still compared on that parse. The form is now read from a second parse that combines nothing and keeps every number as typed
   (`math_exercise/written.py`).
@@ -26,8 +28,20 @@ diff (docs/goldens.md).
   - `single_fraction`: `1/x+1/x` for `2/x`, `1/2+1/3` for `5/6` and `1+1/x` for `(x+1)/x` have a sum with a fraction in it: `not_form`.
   - `reject`: the rejected expression is matched as written (any order of the terms and factors, any spacing), no longer by its value, so
     `4*x` is correct for `reject: 2*x+2*x` and only `2*x+2*x` (and `x*2+2*x`) is refused.
-  - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) report a `reject` that is written like the author's own answer,
-    which no student could give.
+  - The written form is read with every function left uncomputed (`integrate`, `diff`, `gcd`, `Integer(0)` are read, not run), so none of them
+    hides a form or takes time; `ln` is `log`, `abs` is `Abs`, and `exp(a)` is `E**a` (also `E` and `exp(1)`). A `1` typed as a numerator in
+    a product (`1/2*x` for `x/2`) or beside a minus sign (`-1*x` for `-x`) does not make another form. In exact mode an answer that cannot be
+    read this way is not the required form when the key can be read.
+  - `lowest_terms` also finds a whole number or factor that a numerator or denominator shares with a sum (`(2*x+2)/4` for `(x+1)/2`), and the
+    same base above and below the line (`(x+1)**3000/(x+1)**2999`) without writing it out. A common factor is searched for only when numerator
+    and denominator are small once written out (at most 64 terms); a larger fraction is left to the earlier value-based rule, so no
+    answer takes long.
+  - `single_fraction` no longer asks for SymPy's `together` form when the written form decides, so `(x+1)/2`, `(5*x+3)/6`, `-(x+1)/2` and
+    `(3*x+1)/(x^2+x)` are accepted; a division inside a function or an exponent (`(sin(x/2)+1)/x`) is not a sum of fractions.
+  - `reject` also refuses the trivial rewrites it refused before (`(1+x)*(1+x)` and `(x+1)(x+1)` for `(x+1)**2`, `+0`, `*1`), except an answer
+    that has the key's own value; so `4*x` is correct for `reject: 2*x+2*x`.
+  - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) grade each key as an answer to itself: a key that
+    `reject` refuses (equivalent and exact mode) or that exact mode does not accept as written (`6/8`) is reported. Other modes are not read.
 
 ## 0.15.0 (Unreleased)
 

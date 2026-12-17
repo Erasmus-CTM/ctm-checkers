@@ -49,7 +49,7 @@ class ExactModeTests(unittest.TestCase):
         self.assertEqual(status('1/4+3/4', '3/4+1/4', mode='exact'), 'correct')
 
     def test_another_written_form_of_the_same_value_is_refused(self):
-        cases = [('3/4', '0.75'), ('3/4', '6/8'), ('2*x', 'x+x'), ('x/2', '(1/2)*x'), ('1000', '1e3'), ('5*x', '2*x+3*x'),
+        cases = [('3/4', '0.75'), ('3/4', '6/8'), ('2*x', 'x+x'), ('1000', '1e3'), ('5*x', '2*x+3*x'),
                  ('3/4', '3/4+0'), ('0.50', '0.5'), ('0.5', '0.50')]
         for key, answer in cases:
             with self.subTest(key=key, answer=answer):
@@ -180,6 +180,138 @@ class WrittenReadingTests(unittest.TestCase):
         self.assertIsNone(same_written('3 +', '3', {}))
 
 
+class NotationTests(unittest.TestCase):
+    """Spellings that are the same notation in exact mode, and the ones that are not."""
+
+    def same(self, key, answer, **options):
+        return status(key, answer, mode='exact', vars=options.pop('vars', 'x'), **options)
+
+    def test_e_to_a_and_exp(self):
+        for key, answer in [('exp(x)', 'E^x'), ('E^x', 'exp(x)'), ('exp(2)', 'E^2'), ('E', 'exp(1)'), ('exp(1)', 'E'), ('exp(-x)', 'E**(-x)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(self.same(key, answer), 'correct')
+        self.assertEqual(self.same('exp(x)', 'E^(2*x)'), 'wrong')
+        self.assertEqual(self.same('exp(2)', 'E^3'), 'wrong')
+
+    def test_a_typed_one_in_a_quotient_or_sign(self):
+        for key, answer in [('x/2', '1/2*x'), ('x/2', '(1/2)x'), ('x/2', 'x*1/2'), ('x/2', '(1/2)(x)'), ('pi/4', '1/4*pi'),
+                            ('pi/4', '(1/4)pi'), ('x^3/3', '1/3*x^3'), ('sqrt(2)/2', 'sqrt(2)*1/2'), ('-x', '-1*x'), ('-x', '(-1)x'),
+                            ('-x', '-x'), ('1/2', '1/2'), ('1/x', '1/x')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(self.same(key, answer), 'correct')
+
+    def test_a_typed_one_elsewhere_is_still_another_form(self):
+        for key, answer in [('3.14', '1*3.14'), ('1/x', 'x^(-1)'), ('1/2', '2^(-1)'), ('x', '1*x'), ('x/2', 'x*2/4'), ('x/2', '2/x')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertNotEqual(self.same(key, answer), 'correct')
+
+    def test_calls_are_read_and_not_computed(self):
+        # none of these may run (integrate, diff, gcd), and none may stand for a number (Integer(0), Rational(0, 1), Float(...))
+        for answer in ('3.1+0.04+Integer(0)', '3.1+0.04+Rational(0,1)', '3.1400*Integer(1)', 'Float(3.1400)', 'Float(3.14)', 'N(3.14)'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('3.14', answer, mode='exact'), 'not_exact')
+        self.assertEqual(self.same('2*x', 'x+x+Integer(0)'), 'not_exact')
+        self.assertEqual(self.same('2*x', 'diff(x^2, x)'), 'not_exact')
+        self.assertEqual(self.same('6', 'gcd(12, 18)'), 'not_exact')
+        self.assertEqual(self.same('sin(x)', 'sin(x)'), 'correct')
+        self.assertEqual(self.same('ln(x)', 'log(x)'), 'correct')
+        self.assertEqual(self.same('abs(x)', 'Abs(x)'), 'correct')
+        self.assertEqual(self.same('integrate(x, x)', 'integrate(x, x)'), 'correct')
+        self.assertEqual(self.same('x^2/2', 'integrate(x, x)'), 'not_exact')
+
+    def test_an_unreadable_answer_is_not_the_form_when_the_key_is_readable(self):
+        self.assertEqual(status('3.14', '3.14+0j', mode='exact'), 'not_exact')
+
+
+class SizeTests(unittest.TestCase):
+    """A short answer with a large power must not make the form check slow, and must still be graded."""
+
+    def timed(self, key, answer, limit=2.0, **options):
+        import time
+        start = time.time()
+        got = status(key, answer, **options)
+        self.assertLess(time.time() - start, limit, (key, answer, options))
+        return got
+
+    def test_the_same_base_above_and_below(self):
+        v = dict(vars='x', form='lowest_terms')
+        self.assertEqual(self.timed('x+1', '(x+1)^3000/(x+1)^2999', **v), 'not_form')
+        self.assertEqual(self.timed('x+1', '(x+1)^1000/(x+1)^999', **v), 'not_form')
+        self.assertEqual(self.timed('x+1', '(x+1)^200/(x+1)^199', **v), 'not_form')
+        self.assertEqual(self.timed('x+1', '(x+1)^3000/(x+1)^2999', mode='exact', vars='x'), 'not_exact')
+
+    def test_several_variables(self):
+        v = dict(vars='x y z w')
+        self.assertEqual(self.timed('x+y+z+1', '(x+y+z+1)^60/(x+y+z+1)^59', form='lowest_terms', **v), 'not_form')
+        self.assertEqual(self.timed('x+y+z+w+1', '(x+y+z+w+1)^30/(x+y+z+w+1)^29', mode='exact', **v), 'not_exact')
+        self.assertEqual(self.timed('x+y+z+w+1', '(x+y+z+w+1)^30/(x+y+z+w+1)^29', form='lowest_terms', **v), 'not_form')
+
+    def test_many_variables(self):
+        names = ' '.join('x%d' % n for n in range(200))
+        total = '+'.join('x%d' % n for n in range(200))
+        self.assertEqual(self.timed('1', '(%s)/(%s)' % (total, total), form='lowest_terms', vars=names, limit=5.0), 'not_form')
+
+    def test_a_large_power_in_a_reduced_fraction_is_correct_in_exact_mode(self):
+        self.assertEqual(self.timed('(x+1)^20/(x+2)^20', '(x+1)^20/(x+2)^20', mode='exact', vars='x'), 'correct')
+
+
+class SumFactorTests(unittest.TestCase):
+    def test_a_whole_number_or_factor_shared_with_a_sum(self):
+        v = dict(vars='x', form='lowest_terms')
+        for answer in ('(2*x+2)/4', '(2x+2)/4', '(x+x)/4'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('(x+1)/2' if answer != '(x+x)/4' else 'x/2', answer, **v), 'not_form')
+        self.assertEqual(status('(x+1)/3', '(2x+2)/6', **v), 'not_form')
+        self.assertEqual(status('(x+1)/2', '(x+1)/2', **v), 'correct')
+        self.assertEqual(status('(2*x+3)/4', '(2*x+3)/4', **v), 'correct')
+        self.assertEqual(status('(3*x+1)/(x^2+x)', '(3*x+1)/(x^2+x)', **v), 'correct')
+        self.assertEqual(status('1/(x+1)', '2/(2*x+2)', **v), 'not_form')
+
+
+class MoreSingleFractionTests(unittest.TestCase):
+    def test_correct_single_fractions_are_accepted(self):
+        v = dict(vars='x', form='single_fraction')
+        for fraction in ('(x+1)/2', '(x+2)/2', '(5*x+3)/6', '-(x+1)/2', '(1-x)/2', '(3*x+1)/(x^2+x)', '(x-1)/(3*x+6)'):
+            with self.subTest(fraction=fraction):
+                self.assertEqual(status(fraction, fraction, **v), 'correct')
+
+    def test_a_division_in_a_function_or_an_exponent_is_not_a_sum_of_fractions(self):
+        v = dict(vars='x', form='single_fraction')
+        for fraction in ('(sin(x/2)+1)/x', '(exp(1/x)+1)/x', '(x^(1/2)+1)/x'):
+            with self.subTest(fraction=fraction):
+                self.assertEqual(status(fraction, fraction, **v), 'correct')
+
+    def test_sums_of_fractions_are_still_refused(self):
+        v = dict(vars='x', form='single_fraction')
+        self.assertEqual(status('(5*x+3)/6', 'x/2+x/3+1/2', **v), 'not_form')
+        self.assertEqual(status('(x+1)/x', '1+1/x', **v), 'not_form')
+        self.assertEqual(status('(x+1)/x', '(1+1/x)', **v), 'not_form')
+
+
+class RejectTrivialRewriteTests(unittest.TestCase):
+    def test_rewrites_of_the_rejected_expression_are_still_refused(self):
+        r = dict(vars='x', reject='(x+1)^2')
+        for answer in ('(x+1)^2', '(1+x)*(1+x)', '(x+1)(x+1)', '(x+1)^2+0', '1*(x+1)^2', '(x+1)^2*1', '(x+1)*(x+1)'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('x^2+2*x+1', answer, **r), 'rejected')
+        self.assertEqual(status('x^2+2*x+1', 'x^2+2*x+1', **r), 'correct')
+        self.assertEqual(status('x^2+2*x+1', 'x^2+2x+1', **r), 'correct')
+
+    def test_the_documented_example_with_rewrites(self):
+        r = dict(vars='x', reject='(x^2-1)/(x-1)')
+        for answer in ('(x^2-1)/(x-1)+0', '1*(x^2-1)/(x-1)', '(x^2-1)/(x-1)*1', '(x^2-1)*(x-1)^(-1)', '(x*x-1)/(x-1)'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('x+1', answer, **r), 'rejected')
+        self.assertEqual(status('x+1', 'x+1', **r), 'correct')
+
+    def test_the_key_is_never_refused_by_the_value_rule(self):
+        r = dict(vars='x', reject='2*x+2*x')
+        for answer in ('4*x', '4x', 'x*4'):
+            self.assertEqual(status('4*x', answer, **r), 'correct')
+        for answer in ('2*x+2*x', 'x*2+2*x'):
+            self.assertEqual(status('4*x', answer, **r), 'rejected')
+
+
 class AuthorCheckTests(unittest.TestCase):
     """A reject that matches the author's own answer is reported when the questions are tested."""
 
@@ -229,6 +361,35 @@ Simplify $2x+2x$: _[%s]
         code, errors, _ = self.run_page(body % ('2*x+2*x', '2*x+2*x'))
         self.assertEqual(code, 1)
         self.assertIn('would refuse your own answer', errors)
+
+    def test_reject_is_not_read_in_modes_that_ignore_it(self):
+        body = """```{.math-exercise}
+#| label: measured
+#| mode: numeric
+#| reject: 0.5
+Enter the value: _[0.5]
+```
+"""
+        self.assertEqual(check({**BASE, 'mode': 'numeric', 'reject': '0.5', 'correct': '0.5', 'student': '0.5'})['status'], 'correct')
+        code, errors, _ = self.run_page(body)
+        self.assertEqual((code, errors), (0, ''))
+
+    def test_an_exact_key_that_exact_mode_refuses_is_reported(self):
+        page = """```{.math-exercise}
+#| label: fraction
+#| mode: exact
+Write three quarters: _[%s]
+```
+"""
+        code, errors, _ = self.run_page(page % '6/8')
+        self.assertEqual(code, 1)
+        self.assertIn('mode: exact does not accept the answer you gave (6/8)', errors)
+        for key in ('1/4+2/4', '2*x/4'):
+            code, errors, _ = self.run_page(page % key)
+            self.assertEqual(code, 1, key)
+        for key in ('3/4', '0.75', '3.14', 'x/2'):
+            code, errors, _ = self.run_page(page % key)
+            self.assertEqual((code, errors), (0, ''), key)
 
 
 if __name__ == '__main__':
