@@ -6,6 +6,22 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.21.0 (Unreleased)
+
+Depends on 0.16.0 (the `ctm_checkers.basis` module); the version number is provisional until merge.
+
+### Grading changes
+
+- **STACK-BASIS-FEEDBACK: the feedback of the STACK `basis` predicate names the rows or columns it means and does not rely on colour; 40 golden rows of `stack/questions-course` change in
+  their `feedback` text only (scores, statuses and verdicts are the same).** It said "Remove or replace the red columns" and named no column. It now writes
+  the same sentences as the `#| checker:` function of 0.16.0 (BASIS-FEEDBACK), by calling `ctm_checkers.basis.assess_basis` and not by a copy of its text: for example
+  "Column 2 is not in the null space. Remove or replace it. Then add independent columns until the family spans the whole null space.", or "Columns 1 and 2 belong to the null space,
+  but together they are linearly dependent." A zero vector is told apart from a vector outside the space, and a student matrix whose columns (or rows) have the wrong number of
+  entries is told "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." (before: every column "zero or outside"). `ctm_checkers.matrix.assess_basis`
+  is not changed (its body is still the pinned original); only the `basis` predicate calls the new function, and
+  `tests/test_golden_tables.py` records that difference: the first statement of `basis` is the import and its call passes `vector_length=int(ambient)`.
+  Tests: `tests/stack/test_python_basis.py`, `tests/test_basis.py`.
+
 ## 0.16.0 (Unreleased)
 
 ### Grading changes

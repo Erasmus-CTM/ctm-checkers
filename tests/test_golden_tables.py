@@ -278,6 +278,24 @@ def test_stack_inputs_are_stack_sympys():
                 original = ast.parse(path.read_text())
                 shared = ast.parse((golden.ROOT / 'src/ctm_checkers/matrix.py').read_text())
                 functions = {n.name: ast.dump(n) for n in shared.body if isinstance(n, ast.FunctionDef)}
+                # One deliberate change of the `basis` predicate (its feedback names the rows or columns and
+                # gives no colour): it imports assess_basis from ctm_checkers.basis in its first statement and
+                # passes vector_length=int(ambient) to it. Nothing else of its body differs from the original.
+                current = next(n for n in shared.body if isinstance(n, ast.FunctionDef) and n.name == 'basis')
+                imported, *rest = current.body
+                assert ast.dump(imported) == ast.dump(ast.parse('from .basis import assess_basis').body[0])
+                class WithoutVectorLength(ast.NodeTransformer):
+                    removed = 0
+                    def visit_keyword(self, node):
+                        if node.arg == 'vector_length':
+                            assert ast.dump(node.value) == ast.dump(ast.parse('int(ambient)', mode='eval').body)
+                            self.removed += 1
+                            return None
+                        return node
+                remover = WithoutVectorLength()
+                current.body = [remover.visit(n) for n in rest]
+                assert remover.removed == 1
+                functions['basis'] = ast.dump(current)
                 for node in original.body:
                     if isinstance(node, ast.FunctionDef):
                         assert functions[node.name] == ast.dump(node), node.name

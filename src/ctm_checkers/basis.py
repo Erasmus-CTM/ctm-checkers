@@ -3,10 +3,9 @@
 `assess_basis` here gives the score and the status of every vector exactly as
 `ctm_checkers.matrix.assess_basis` does (it calls it), and writes feedback that
 names the rows or columns it means ("Columns 1 and 3 ..."), so that a student
-does not have to tell colours apart. The STACK `basis` predicate keeps the
-wording of `ctm_checkers.matrix.assess_basis`; its feedback changes in a
-separate change, because STACK's and math-exercise's golden rows do not change
-in one pull request.
+does not have to tell colours apart. The STACK `basis` predicate
+(`ctm_checkers.matrix.basis`) writes its feedback with this function too, so
+the two have one wording.
 """
 from sympy import Matrix
 

@@ -154,6 +154,13 @@
    "versions": [
     "0.15.0"
    ]
+  },
+  "STACK-BASIS-FEEDBACK": {
+   "python": "3.13",
+   "version": "0.21.0",
+   "versions": [
+    "0.21.0"
+   ]
   }
  },
  "files": [
