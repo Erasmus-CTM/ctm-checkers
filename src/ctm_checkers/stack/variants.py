@@ -16,7 +16,7 @@ from .engine import (_environment, _input_uses_written_form, _qtest_answer,
                      _source, assignments, evaluate, grade, instantiate, run_question_tests)
 from .stack_data import STACK_COMMIT
 from .expressions import parse
-from .engine import _definitions
+from .engine import _definitions, _assumptions, _walk
 
 
 class SeedRejected(ValueError):
@@ -96,6 +96,10 @@ def seed_record(question, seed, *, identity=None):
     grading = {key: copy.deepcopy(value) for key, value in question.items()
         if key not in {'name','variables','questiontext','generalfeedback','specificfeedback','questionnote','deployedseeds','inputs','prts','qtests','authored_tests'}}
     grading.update(component='ctm-stack', backend='sympy', stackRevision=STACK_COMMIT)
+    # A custom checker can inspect the whole variables mapping, including
+    # by iteration. Mirror the values exposed by check.wire_request.
+    if question.get('checker') and env:
+        grading['checkerVariables'] = [[name, _source(value)] for name, value in env.items()]
     grading['inputs'] = []
     for inp in question['inputs']:
         item={key:copy.deepcopy(value) for key,value in inp.items() if key not in {'boxsize','syntaxhint','showvalidation'}}
@@ -103,11 +107,17 @@ def seed_record(question, seed, *, identity=None):
     grading['prts'] = []
     symbolic = {**env, **{i['name']:sp.Symbol(i['name']) for i in question['inputs']}}
     for prt in question['prts']:
-        penv = assignments(prt.get('feedbackvariables',''), symbolic)
+        penv = assignments(prt.get('feedbackvariables',''), symbolic, assumptions=_assumptions(question))
         item={key:copy.deepcopy(value) for key,value in prt.items() if key not in {'nodes','feedbackvariables'}}
         item['nodes']=[]
         for node in prt['nodes']:
             resolved=copy.deepcopy(node)
+            # A literal option already appears in the node. A named option
+            # can change the grade without any change to its written text.
+            option = node.get('options', '')
+            if option and node['test'] in {'NumAbsolute', 'NumRelative', 'NumDecPlaces', 'FacForm'}:
+                if any(n.kind == 'name' and n.value in penv for n in _walk(parse(option))):
+                    resolved['resolvedOption'] = _source(evaluate(option, penv, assumptions=_assumptions(question)))
             for key in ('student','teacher'):
                 resolved[key]=_qtest_answer(question,node[key],penv,preserve_form=node['test']=='EqualComAss')
             for branch in ('true','false'):

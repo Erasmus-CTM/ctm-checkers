@@ -346,3 +346,58 @@ def test_backend_cannot_mutate_the_current_declaration_through_load_question(tmp
     p['options'],p['question']=parse_source(p['source'])
     with pytest.raises(ValueError,match='bound to the current candidate/declarations'):
         request(dict(p,renderMode='review'),backend=MutatingStub())
+
+
+def test_option_variable_changes_grading_identity():
+    from tempfile import TemporaryDirectory
+    import xml.etree.ElementTree as ET
+    from ctm_checkers.stack.variants import seed_record
+    from ctm_checkers.stack.engine import grade
+    from ctm_variants.model import classify, decide
+
+    source=XML.with_name('numerical-measurement.xml')
+    answers={'perimeter':'24.20','area':'17.5','reported':'17.50'}
+    failed=[]
+    for scope in ('feedback','question','checker'):
+        results=[]
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'question.xml'
+            for allowance in ('0.25','0.15'):
+                xml=ET.parse(source)
+                tree=xml.find('question/prt')
+                if scope!='checker':tree.find('node/testoptions').text='tolerance'
+                if scope=='feedback':
+                    node=tree.find('feedbackvariables/text')
+                else:
+                    node=xml.find('question/questionvariables/text')
+                node.text=(node.text or '')+'\ntolerance:'+allowance+';'
+                xml.write(path,encoding='utf-8',xml_declaration=True)
+                question=import_xml(path)[0]
+                if scope=='checker':
+                    question['checker']='def check(response, symbols):\n    return bool(abs(response["answers"]["perimeter"]-24) <= response["variables"]["tolerance"])'
+                    question['checker_value']=1
+                record=seed_record(question,1)
+                if not results:
+                    # In-memory history for this isolated fixture only.
+                    history=decide([], [record], record['id'], 'approved', agent='test-fixture', reason='Regression baseline')
+                grade_record=grade(question,answers,seed=1)
+                results.append((record['hash'],grade_record['score']))
+        state=classify(history,[record])['entries'][0]['state']
+        assert [r[1] for r in results]==[1.0,0.5 if scope=='checker' else 0.7]
+        if results[0][0]==results[1][0] or state!="changed": failed.append(scope)
+    assert not failed, failed
+
+
+def test_custom_checker_can_observe_variable_order():
+    from ctm_checkers.stack.variants import seed_record
+    from ctm_checkers.stack.engine import grade
+    q = import_xml(XML.with_name('numerical-measurement.xml'))[0]
+    q['checker'] = ('def check(response, symbols):\n'
+                    '    return bool(abs(response["answers"]["perimeter"] - 24) <= list(response["variables"].values())[0]/30)')
+    q['checker_value'] = 1
+    answers = {'perimeter': '24.20', 'area': '17.5', 'reported': '17.50'}
+    old = seed_record(q, 1)
+    assert grade(q, answers, seed=1)['score'] == 1
+    q['variables'] = q['variables'].replace('p:7;\nq:5;', 'q:5;\np:7;')
+    assert grade(q, answers, seed=1)['score'] == 0.5
+    assert seed_record(q, 1)['hash'] != old['hash']

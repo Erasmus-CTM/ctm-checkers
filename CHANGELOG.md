@@ -31,6 +31,8 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **STACK with SymPy requires a new approval when a grading variable changes.** The record now includes resolved variable options for numerical and factorisation tests, and the variables a custom Python checker can read. Existing approvals for those affected questions may need renewal. Scores and golden rows are unchanged. See `tests/test_stack_variant_component.py`.
+
 - With `check_domain`, cancelling a factor such as `1-sin(x)`, `1+cos(x)` or `(exp(x)-2)^2` can lose a point of the domain.
   The scan now tests those zeros even though the factor never changes sign. The original expressions decide the verdict at each point.
   Tests in `tests/test_assumptions_domain_exact_value.py` cover both directions and nearby expressions that have no gap. No golden rows change.
