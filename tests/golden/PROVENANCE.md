@@ -114,3 +114,4 @@ those of the table.
 - S-11: ctm-checkers 0.10.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 7, `stack/probes.jsonl` 4, `stack/questions-library.jsonl` 2, `stack/supplement.jsonl` 28.
 - S-13: ctm-checkers 0.6.0 (Python 3.12); rows naming it: `stack/compliance.jsonl` 3, `stack/probe-questions.jsonl` 40, `stack/probes.jsonl` 2, `stack/questions-course.jsonl` 32, `stack/questions-helm.jsonl` 28, `stack/questions-library.jsonl` 127, `stack/questions-project.jsonl` 177, `stack/supplement.jsonl` 109.
 - SMALL-VALUES: ctm-checkers 0.15.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
+- WRITTEN-FORM: ctm-checkers 0.16.0 (Python 3.13); rows naming it: `math_exercise/requests-math-exercise.jsonl` 2, `math_exercise/requests-supplement.jsonl` 1.

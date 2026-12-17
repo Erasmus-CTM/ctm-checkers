@@ -6,11 +6,13 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
-## 0.15.0 (Unreleased)
+## 0.16.0 (Unreleased)
 
 ### Grading changes
 
-- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; no golden row changes (the new rules are tested in `tests/test_written_form.py`).**
+- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; three golden rows change
+  (`math_exercise/requests-math-exercise` `80b3ac1fb916fb8e` and `b32a48571f82ff7b`, `lowest_terms`, key `2/3`, answers `(84)/126` and `84/(126)`;
+  `math_exercise/requests-supplement` `564d7333c4e257aa`, `lowest_terms`, key `1/2`, answer `x/(2*x)`: correct 1.0 before, not_form 0.0 now). The new rules are tested in `tests/test_written_form.py`.**
   These rules read SymPy's parse, which has already combined `3.1+0.04` into `3.14`, `(3)/(12)` into `1/4` and `1/x+1/x` into `2/x`. The value is
   still compared on that parse. The form is now read from a second parse that combines nothing and keeps every number as typed
   (`math_exercise/written.py`).
@@ -26,6 +28,10 @@ diff (docs/goldens.md).
     `4*x` is correct for `reject: 2*x+2*x` and only `2*x+2*x` (and `x*2+2*x`) is refused.
   - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) report a `reject` that is written like the author's own answer,
     which no student could give.
+
+## 0.15.0 (Unreleased)
+
+### Grading changes
 
 - **SMALL-VALUES: small exact numbers and constants are no longer the same as zero or as each other; one golden row changes
   (`math_exercise/requests-supplement` `3681105d367c1848`, `numeric` mode, no rule, key `0`, answer `5e-9`: correct 1.0 before, wrong 0.0 now).**
