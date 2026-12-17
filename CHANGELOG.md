@@ -29,6 +29,12 @@ diff (docs/goldens.md).
   Tests: `tests/test_assumptions_domain_exact_value.py` (correct and incorrect answers, SymPy 1.13.3; it also pins how `x^0.5` and `sqrt(x)` are graded in each mode).
 
 
+### Grading changes
+
+- With `check_domain`, cancelling a factor such as `1-sin(x)`, `1+cos(x)` or `(exp(x)-2)^2` can lose a point of the domain.
+  The scan now tests those zeros even though the factor never changes sign. The original expressions decide the verdict at each point.
+  Tests in `tests/test_assumptions_domain_exact_value.py` cover both directions and nearby expressions that have no gap. No golden rows change.
+
 ## 0.20.0 (Unreleased)
 
 ### Fixes

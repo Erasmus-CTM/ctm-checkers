@@ -344,9 +344,9 @@ def test_check_domain_finds_the_zeros_of_a_base_that_is_not_a_polynomial():
     assert grade('1/(exp(x)-x-2)', '1/(exp(x)-x-2)', check_domain=True) == 'correct'
 
 
-def test_check_domain_misses_a_zero_where_the_sign_does_not_change():
-    # (the limit of the check, written in the documentation: a zero of a base that is not a rational function is found by a sign change)
-    assert grade('x+1', '(x+1)*(cos(x-1/3)-1)/(cos(x-1/3)-1)', check_domain=True) == 'correct'
+def test_check_domain_finds_a_shifted_cosine_extremum():
+    # At x = 1/3 the denominator is zero even though it never changes sign.
+    assert grade('x+1', '(x+1)*(cos(x-1/3)-1)/(cos(x-1/3)-1)', check_domain=True) == "wrong"
 
 
 # ---- the work is bounded ----------------------------------------------------------------------------------------------------------------
@@ -512,3 +512,24 @@ def test_declarative_tests_pass_the_three_options_to_the_builtin_checker(tmp_pat
         ],
     }
     assert all(result['passed'] for result in run_question(options, tmp_path))
+
+
+@pytest.mark.parametrize('factor', [
+    '1-sin(x)', '1+sin(x)', 'cos(x)-1', '1+cos(x)', '2-2*sin(3*x+1)', '(exp(x)-2)^2', '(1+cos(x))^4',
+])
+def test_domain_contact_without_sign_change(factor):
+    with_gap = f'x*({factor})/({factor})'
+    assert grade('x', with_gap, 'real') == 'correct'
+    for key, answer in [('x', with_gap), (with_gap, 'x')]:
+        assert grade(key, answer, 'real', check_domain=True) == 'wrong'
+    assert grade(with_gap, with_gap, 'real', check_domain=True) == 'correct'
+
+
+@pytest.mark.parametrize('factor', ['1001-1000*sin(x)', '2+cos(x)', '(exp(x)+2)^2'])
+def test_domain_contact_near_misses(factor):
+    assert grade('x', f'x*({factor})/({factor})', 'real', check_domain=True) == 'correct'
+
+
+def test_domain_contact_on_integer_lattice():
+    assert grade('x', 'x*(1-cos(x-37))/(1-cos(x-37))', 'integer', check_domain=True) == 'wrong'
+    assert grade('x', 'x*(1+cos(x))/(1+cos(x))', 'integer', check_domain=True) == 'correct'
