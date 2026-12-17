@@ -122,6 +122,7 @@ def built(expression):
 
 
 # calls whose value is an integer that grows with the argument (n! has about n*log2(n) bits)
+_FAST = ('factorial', 'factorial2', 'gamma', 'fibonacci', 'lucas')       # those that SymPy builds in about the time of their size
 _GROWING = ('factorial', 'factorial2', 'binomial', 'fibonacci', 'lucas', 'catalan', 'bell', 'harmonic', 'primorial',
             'subfactorial', 'RisingFactorial', 'FallingFactorial', 'gamma', 'polygamma', 'uppergamma', 'lowergamma')
 # calls that take long for a large argument, however small their value
@@ -129,6 +130,7 @@ _SLOW = ('zeta', 'bernoulli', 'euler', 'tribonacci', 'partition', 'npartitions',
          'divisor_sigma', 'mobius', 'genocchi', 'andre', 'stirling', 'legendre', 'chebyshevt', 'chebyshevu', 'hermite', 'laguerre')
 DECIMAL_FREE_BITS = 10 ** 7        # an integer or fraction as big as this is built in about a second
 DECIMAL_BITS = 10 ** 5
+CHEAP_CALL_BITS = 4 * 10 ** 5       # binomial, rf and ff take longer than their size: 1.6 s at 6.7e5 bits, 20 s at 2e6
 
 
 def held_back(local, bits=DECIMAL_BITS):
@@ -167,6 +169,10 @@ def too_big_power(expression, bits=DECIMAL_BITS):
     def log_size(arg):
         """The bits that exp(arg) would build: those of r**k for each k*log(r) in the sum arg."""
         total = 0
+        try:
+            arg = sp.expand_mul(arg)        # (1e6*(log(r) + 1) is 1e6*log(r) + 1e6)
+        except (TypeError, ValueError, OverflowError):
+            pass
         for term in sp.Add.make_args(arg):
             factors = sp.Mul.make_args(term)
             logs = [f for f in factors if isinstance(f, sp.log)]
@@ -202,6 +208,26 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                     if base not in (0, 1, -1) else 0
             elif isinstance(e, sp.exp):
                 node = log_size(e.args[0])
+            elif type(e).__name__ == 'binomial' and all(a.is_number for a in e.args):
+                # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
+                n, k = [float(a.evalf(8)) for a in e.args]
+                m = min(abs(k), abs(n - k))
+                node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
+                node = float('inf') if node > CHEAP_CALL_BITS else node
+                for a in e.args:
+                    size(a)
+            elif type(e).__name__ in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
+                x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
+                node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
+                node = float('inf') if node > CHEAP_CALL_BITS else node
+                for a in e.args:
+                    size(a)
+            elif type(e).__name__ in _GROWING and type(e).__name__ not in _FAST:
+                # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
+                limit = 10 ** 3 if type(e).__name__ in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
+                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
+                for a in e.args:
+                    size(a)
             elif type(e).__name__ in _GROWING:
                 n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
                 node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)

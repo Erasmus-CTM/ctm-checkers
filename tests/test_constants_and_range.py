@@ -427,6 +427,27 @@ class ExactDecidingTests(unittest.TestCase):
         self.assertNotIn('timeout', done)
         self.assertTrue(all(d in ('wrong', 'error') for d in done), done)
 
+    def test_calls_that_cost_more_than_their_size_are_held_back(self):
+        answers = ['harmonic(300000)', 'bell(20000)', 'subfactorial(300000)', 'catalan(300000)', 'polygamma(0, 300000)',
+                   'rf(3, 400000)', 'uppergamma(300000, 1)', 'binomial(300000, 150000)', 'bell(9999)', 'lowergamma(9999, 1)',
+                   'binomial(10**100, 9999)', 'ff(10**100, 9999)', 'binomial(10**20, 9999)', 'exp(1e6*(log(1.000001) + 1))',
+                   'E**(1e6*(log(1.000001) + 1))']
+        done = statuses_within(110, [('equivalent', a, '7', {}) for a in answers])
+        self.assertNotIn('timeout', done)
+        self.assertTrue(all(d == 'wrong' for d in done), done)
+        self.assertEqual(statuses_within(60, [('equivalent', 'factorial(20000)', '20000*factorial(19999)', {})]), ['correct'])
+
+    def test_small_calls_with_one_large_argument_are_compared_by_value(self):
+        pairs = [('binomial(20000, 2)', '199990000'), ('199990000', 'binomial(20000, 2)'), ('binomial(20000, 2)', '20000*19999/2'),
+                 ('binomial(20000, 2)', 'binomial(20000, 19998)'), ('binomial(10001, 3)', '166666665000'),
+                 ('binomial(100000, 1)', '100000'), ('binomial(10**6, 9999)', 'binomial(10**6, 10**6 - 9999)'), ('binomial(12000, 12000)', '1'), ('binomial(9999, 2)', '49985001'),
+                 ('binomial(20000,2)*binomial(30000,1)/binomial(50000,3)', '119994000/416641667'),
+                 ('binomial(15000, 5)/binomial(20000, 5)', '421678151249/1777244493332'),
+                 ('rf(10001, 2)', '10001*10002'), ('ff(20000, 2)', '20000*19999'), ('catalan(5)', '42')]
+        cases = [(mode, answer, key, {}) for mode in ('equivalent', 'exact', 'set') for key, answer in pairs]
+        self.assertEqual(statuses_within(110, cases), ['correct'] * len(cases))
+        # (harmonic(20000) - harmonic(19999) is held back on its argument: it takes 30 to 50 seconds to build)
+
     def test_sets_and_matrices_are_graded_as_they_were(self):
         self.assertEqual(status('equivalent', '{1, 2}', '{1, 3}'), 'wrong')
         self.assertEqual(status('equivalent', 'Matrix([[1.0]])', 'Matrix([[2.0]])'), 'wrong')
