@@ -189,10 +189,12 @@ def test_the_install_code(tmp_path, install_folder):
     # The call text works although learner code rebound __import__, globals and builtins, and takes the request out.
     assert report['result'] == {'status': 'correct', 'score': 1.0} and report['request'] is False
     # Learner code removed it: installing again works.
+    # (the payload is read from a file: as an argument of the command it would be limited to 128 KB by the system)
+    (tmp_path / 'payload.json').write_text(json.dumps(payload))
     again = install(payload, tmp_path, extra=(
         'import sys\nfor n in [n for n in sys.modules if n.startswith("ctm_checkers")]: del sys.modules[n]\n'
         'sys.path.remove(ctm_checkers.__file__.rsplit("/ctm_checkers/", 1)[0])\n'
-        '_ctm_checkers_payload = ' + repr(json.dumps(payload)) + '\n' + build.INSTALL + '\n'
+        'import io as _tio\n_ctm_checkers_payload = _tio.open("payload.json").read()\n' + build.INSTALL + '\n'
         'import ctm_checkers.browser\nprint(ctm_checkers.browser.__file__)\n'))
     assert again.returncode == 0, again.stderr
     damaged = install(dict(payload, data=base64.b64encode(data[:-1] + b'x').decode()), tmp_path)

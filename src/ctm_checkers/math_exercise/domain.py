@@ -10,7 +10,7 @@ the real zeros of every denominator, of every root and logarithm argument, and o
 expression is defined at a point when every step of it is a finite real number there (so sqrt(x)**2 is not defined for negative x).
 
 Where the zeros are found: a rational function (a fraction of polynomials) exactly, up to degree 24, on the whole real line; any
-other base (sin(x) - 1/3, exp(x/10) - 50) by a scan for sign changes, closely between -30 and 30, then more coarsely out to 300, and
+other base or polynomial of higher degree (sin(x) - 1/3, exp(x/10) - 50) by a scan for sign changes, closely between -30 and 30, then more coarsely out to 300, and
 for a base with exp or log out to 3000. The check can only reject answers that differ at a point it tried: a zero outside the scan,
 a zero where the base only touches 0 without changing sign (sin(x) - 1), two zeros closer than the scan step, and a base of more than
 150 operations are not seen. Of the bases it takes first those found in only one of the two expressions, at most 12. The work is
@@ -285,12 +285,31 @@ def _decimal(number):
     return ("%.*f" % (digits, number)).rstrip("0").rstrip(".") if digits else "%.0f" % number
 
 
+def _exact_text(rational):
+    """A rational as a student writes it: 1/2, -7/13, but a short decimal that was written as one (3.14, 0.05) as that decimal."""
+    q = rational.q
+    if q > 10:
+        rest = q
+        for factor in (2, 5):
+            while rest % factor == 0:
+                rest //= factor
+        if rest == 1:
+            places = 0
+            while (rational * 10 ** places).q != 1:
+                places += 1
+            if places <= 4:
+                return ("%.*f" % (places, float(rational)))
+    return str(rational)
+
+
 def show_value(value):
     """A point for a student to read. Exact when it is simple: a whole number or a fraction of small size (1, -2, 1/2, -7/13), a
     multiple of pi (π/2, -π, 3π/2). Anything else is a decimal, written with a leading "≈" (the page then writes `x ≈ 1.414`)."""
     from fractions import Fraction
-    if isinstance(value, Integer) or (isinstance(value, Rational) and value.q <= 1000 and abs(value.p) <= 10 ** 9):
+    if isinstance(value, Integer):
         return str(value)
+    if isinstance(value, Rational) and value.q <= 1000 and abs(value.p) <= 10 ** 9:
+        return _exact_text(value)
     try:
         number = float(value)
         high = Rational(value.evalf(40)) if isinstance(value, Expr) else None
@@ -300,7 +319,7 @@ def show_value(value):
         from sympy import pi
         small = Fraction(int(high.p), int(high.q)).limit_denominator(1000)
         if abs(high - Rational(small.numerator, small.denominator)) < 1e-25 * max(1, abs(number)):
-            return str(Rational(small.numerator, small.denominator))
+            return _exact_text(Rational(small.numerator, small.denominator))
         ratio = high / Rational(pi.evalf(40))
         multiple = Fraction(int(ratio.p), int(ratio.q)).limit_denominator(12)
         if multiple != 0 and abs(multiple) <= 24 and abs(ratio - Rational(multiple.numerator, multiple.denominator)) < 1e-25:

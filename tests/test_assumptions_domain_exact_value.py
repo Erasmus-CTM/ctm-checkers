@@ -435,3 +435,9 @@ def test_a_gap_far_from_zero_is_found_for_exp_and_log_and_for_sums(base, where):
 def test_the_bases_that_only_one_side_has_come_first():
     shared = '+'.join('(x-%d)/(x-%d)' % (k, k) for k in range(2, 14))
     assert domain('x+' + shared, 'x+' + shared + '+(x-30)/(x-30)-1')['point'] == [['x', '30']]
+
+
+@pytest.mark.parametrize('base,text', [('x-157/50', '3.14'), ('x-1/2', '1/2'), ('x-1/4', '1/4'), ('20*x-1', '0.05'), ('x-7/13', '7/13'), ('x+3/80', '-0.0375'), ('x-1/32', '1/32')])
+def test_a_short_decimal_is_shown_as_a_decimal_and_a_simple_fraction_as_a_fraction(base, text):
+    key = '(x+1)*(%s)/(%s)' % (base, base)
+    assert domain('x+1', key)['point'][0][1] == text
