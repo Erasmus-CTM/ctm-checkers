@@ -45,7 +45,7 @@ _HTML_RAW = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)", re.I)
 
 
 def _blocks(text):
-    """Yield (line number, component, options) of the question blocks in a page.
+    """Yield (line number, component, options, block lines) of the question blocks in a page.
 
     A block shown as an example inside a longer fence, inside an HTML comment or inside a raw HTML block
     (``<pre>``, ``<script>``, ``<style>``, ``<textarea>``) is not a question of the page and is skipped.
@@ -79,7 +79,7 @@ def _blocks(text):
             end += 1
         component = "math-exercise" if _MATH.match(info) else "ctm-stack" if _STACK.match(info) else None
         if component:
-            yield index + 1, component, _options(lines[index + 1:end])
+            yield index + 1, component, _options(lines[index + 1:end]), lines[index + 1:end]
         index = end + 1
 
 
@@ -215,15 +215,20 @@ def pages(project_root, also=()):
     return sorted(result)
 
 
-def uses(project_root, label, also=()):
-    """Every question of the project that keeps a variant history under ``label``.
+def _same_question(component, options, lines, page):
+    """What makes two blocks the same question: the same text for a math exercise, the same XML question and checks for a STACK card.
 
-    A math exercise has a history only when it generates variables; every STACK
-    question has one. Only the files that Quarto builds count (see ``pages``).
-    Returns a sorted list of (file, component, line), with the file as a path
-    relative to the project.
+    The same card may stand on several pages (one page per language, say): they share one history, and that is right,
+    because it is one question. Only different questions with one label are a clash.
     """
-    root = Path(project_root).resolve()
+    if component == "math-exercise":
+        return " ".join(" ".join(lines).split())
+    xml = os.path.normpath(str(page.parent / options.get("file", ""))) if options.get("file") else ""
+    return json.dumps([xml, options.get("question"), options.get("cas"), options.get("checker"), options.get("checker-value"),
+                       options.get("tests"), " ".join(" ".join(line for line in lines if not line.startswith("#|")).split())])
+
+
+def _uses(root, label, also=()):
     found = []
     for path in pages(root, also):
         try:
@@ -232,10 +237,21 @@ def uses(project_root, label, also=()):
             continue
         if label not in text:
             continue
-        for line, component, options in _blocks(text):
+        for line, component, options, lines in _blocks(text):
             if options.get("label") == label and (component == "ctm-stack" or "variables" in options):
-                found.append((path.relative_to(root).as_posix(), component, line))
+                found.append((path.relative_to(root).as_posix(), component, line, _same_question(component, options, lines, path)))
     return sorted(found)
+
+
+def uses(project_root, label, also=()):
+    """Every question of the project that keeps a variant history under ``label``.
+
+    A math exercise has a history only when it generates variables; every STACK
+    question has one. Only the files that Quarto builds count (see ``pages``).
+    Returns a sorted list of (file, component, line), with the file as a path
+    relative to the project.
+    """
+    return [item[:3] for item in _uses(Path(project_root).resolve(), label, also)]
 
 
 def relative(project_root, file):
@@ -273,9 +289,13 @@ def guard(project_root, label, *, file, component, manifest=None):
     here = relative(root, file)
     history = Path(manifest) if manifest else Path("_variants") / (label + ".yml")
     shown = relative(root, history) if history.is_absolute() else history.as_posix()
-    places = uses(root, label, also=[here])
-    if len(places) > 1:
-        raise _clash(label, [_place(*item) for item in places], shown)
+    found = _uses(root, label, also=[here])
+    places = [item[:3] for item in found]
+    different = {}
+    for item in found:
+        different.setdefault(item[3], item[:3])
+    if len(different) > 1:
+        raise _clash(label, [_place(*item) for item in different.values()], shown)
     home = places[0][0] if places else here
     owner = _recorded_owner(history if history.is_absolute() else root / history)
     # A history saved for another file that still has this label (a file the scan above cannot read, such as a

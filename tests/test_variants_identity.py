@@ -15,6 +15,7 @@ from ctm_variants.stack_component import parse_source, request
 XML = Path(__file__).resolve().parents[1] / "examples/stack/polynomial-expansion.xml"
 STACK_BLOCK = "```{.stack-question}\n#| label: %s\n#| file: question.xml\n#| question: Expand a product (form-sensitive)\n#| review: true\n```\n"
 MATH_BLOCK = "```{math-exercise}\n#| label: %s\n#| variables: |\n#|   a = pick([1, 2, 3])\n#| field-labels: Answer\nFind _[{@a@}].\n```\n"
+MATH_OTHER = MATH_BLOCK.replace("pick([1, 2, 3])", "pick([4, 5, 6])")
 MATH_POOL = "```{math-exercise}\n#| label: %s\n#| field-labels: Answer\nFind _[2].\n```\n"
 
 
@@ -36,10 +37,24 @@ def test_two_pages_with_one_label_are_found_and_named(tmp_path):
     assert "_variants/triangle.yml" in message
 
 
-def test_the_same_label_twice_on_one_page_is_a_clash_too(tmp_path):
-    page(tmp_path, "a.qmd", MATH_BLOCK % "t", MATH_BLOCK % "t")
+def test_two_different_questions_with_one_label_on_one_page_are_a_clash_too(tmp_path):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "t", MATH_OTHER % "t")
     with pytest.raises(VariantError, match="more than one question"):
         identity.guard(tmp_path, "t", file="a.qmd", component="math-exercise")
+
+
+def test_the_same_question_on_several_pages_is_one_question(tmp_path):
+    # One page per language, or a copy of a page: the same card and the same exercise share one history, and that is right.
+    for name in ("de.qmd", "lessons/nb.qmd"):
+        page(tmp_path, name, MATH_BLOCK % "m", STACK_BLOCK.replace("file: question.xml", "file: " + ("../" if "/" in name else "") + "question.xml") % "s")
+    for label, component in (("m", "math-exercise"), ("s", "ctm-stack")):
+        assert len(identity.uses(tmp_path, label)) == 2
+        assert identity.guard(tmp_path, label, file="lessons/nb.qmd", component=component) == "de.qmd"
+        assert identity.guard(tmp_path, label, file="de.qmd", component=component) == "de.qmd"
+    # The same label on a card that asks another question, or checks with another checker, is a different question.
+    page(tmp_path, "other.qmd", STACK_BLOCK.replace("Expand a product (form-sensitive)", "Another question") % "s")
+    with pytest.raises(VariantError, match="more than one question"):
+        identity.guard(tmp_path, "s", file="de.qmd", component="ctm-stack")
 
 
 def test_unique_labels_pass_and_return_the_page_path(tmp_path):
@@ -99,7 +114,7 @@ def test_a_profile_file_adds_its_pages_and_a_list_in_the_page_form_works_without
 
 def test_book_chapters_are_pages(tmp_path):
     page(tmp_path, "one.qmd", MATH_BLOCK % "ch")
-    page(tmp_path, "two.qmd", MATH_BLOCK % "ch")
+    page(tmp_path, "two.qmd", MATH_OTHER % "ch")
     page(tmp_path, "notes.qmd", MATH_BLOCK % "ch")
     (tmp_path / "_quarto.yml").write_text("project:\n  type: book\nbook:\n  chapters:\n    - index.qmd\n    - part: Part\n      chapters:\n        - one.qmd\n        - two.qmd\n")
     assert [item[0] for item in identity.uses(tmp_path, "ch")] == ["one.qmd", "two.qmd"]

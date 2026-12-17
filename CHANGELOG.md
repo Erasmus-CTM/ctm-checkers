@@ -106,7 +106,7 @@ diff (docs/goldens.md).
   `project: render:` lists in `_quarto.yml` or a profile file, the chapters of a book, or with no list every `.qmd` file outside folders that start
   with `_` or `.`, and the files they `{{< include >}}`. A handwritten exercise without `variables:`, an example inside a longer fence, and a
   folder of drafts or test pages that the project does not render are not questions; one question in an included file used by several pages
-  counts once. A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
+  counts once, and the same question on several pages (one page per language, say) is one question that shares one history, as it should. A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
   uses the label. A history saved before this keeps its approvals, builds as before, and gets its `owner` the next time it is saved: no manual
   migration. The STACK component calls it; math-exercise calls it from its own wrapper. Tests: `tests/test_variants_identity.py`.
 
