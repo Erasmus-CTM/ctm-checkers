@@ -225,7 +225,8 @@ ctm_checkers.math_exercise.round_places(x, d), sigfigs_round(x, n), parse_tolera
 ctm_checkers.math_exercise.authored_questions(path), run_question(options, base)
 ctm_checkers.math_exercise.authored.main(argv)     # question-tests.py's command line; returns the exit status
 ctm_checkers.core.result.normalize_result(value), STATUSES
-ctm_checkers.matrix.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space")
+ctm_checkers.matrix.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space")   # scores; the STACK basis predicate
+ctm_checkers.basis.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space", vector_length=None)   # the name a #| checker: sees; feedback names rows and columns
 ctm_checkers.graph.graph_from_response(response, *, directed=False)
 ctm_checkers.testing.run_tests(check, symbols, tests, *, namespace, base)   # check=None: the namespace's check after the tests ran
 ```

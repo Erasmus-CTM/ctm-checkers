@@ -102,9 +102,11 @@ ctm-checkers' own code (`tools/golden.py update`), and the rows it added; a row 
 keeps its earlier result as `legacy` and names the change in `changes`. Inputs and licences are
 those of the table.
 
+- BASIS-FEEDBACK: ctm-checkers 0.16.0 (Python 3.13); rows naming it: `math_exercise/authored-math-exercise.jsonl` 5, `math_exercise/custom-probes-math-exercise.jsonl` 147, `math_exercise/requests-supplement.jsonl` 1.
 - C6: ctm-checkers 0.11.0 (Python 3.12); rows naming it: `stack/compliance.jsonl` 7, `stack/probe-questions.jsonl` 30, `stack/probes.jsonl` 2, `stack/questions-course.jsonl` 52, `stack/questions-helm.jsonl` 44, `stack/questions-library.jsonl` 93, `stack/questions-project.jsonl` 422, `stack/regressions.jsonl` 8, `stack/supplement.jsonl` 35.
 - GR-INF: ctm-checkers 0.14.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
 - H1: ctm-checkers 0.12.0 (Python 3.12); rows naming it: `stack/questions-course.jsonl` 4, `stack/questions-project.jsonl` 55.
+- NUMERIC-EXACT: ctm-checkers 0.17.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
 - PHP-1: ctm-checkers 0.13.0 (Python 3.13); rows naming it: `stack/probe-questions.jsonl` 6, `stack/questions-helm.jsonl` 4, `stack/questions-library.jsonl` 20, `stack/questions-project.jsonl` 18, `stack/supplement.jsonl` 8.
 - S-01: ctm-checkers 0.3.0, 0.4.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 12, `stack/questions-course.jsonl` 16, `stack/questions-helm.jsonl` 64, `stack/questions-library.jsonl` 140, `stack/questions-project.jsonl` 127, `stack/supplement.jsonl` 18.
 - S-02: ctm-checkers 0.5.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 18, `stack/probes.jsonl` 3, `stack/questions-library.jsonl` 4, `stack/questions-project.jsonl` 8, `stack/supplement.jsonl` 51.
@@ -114,4 +116,4 @@ those of the table.
 - S-11: ctm-checkers 0.10.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 7, `stack/probes.jsonl` 4, `stack/questions-library.jsonl` 2, `stack/supplement.jsonl` 28.
 - S-13: ctm-checkers 0.6.0 (Python 3.12); rows naming it: `stack/compliance.jsonl` 3, `stack/probe-questions.jsonl` 40, `stack/probes.jsonl` 2, `stack/questions-course.jsonl` 32, `stack/questions-helm.jsonl` 28, `stack/questions-library.jsonl` 127, `stack/questions-project.jsonl` 177, `stack/supplement.jsonl` 109.
 - SMALL-VALUES: ctm-checkers 0.15.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
-- WRITTEN-FORM: ctm-checkers 0.16.0 (Python 3.13); rows naming it: `math_exercise/requests-math-exercise.jsonl` 4, `math_exercise/requests-supplement.jsonl` 1.
+- WRITTEN-FORM: ctm-checkers 0.18.0 (Python 3.13); rows naming it: `math_exercise/requests-math-exercise.jsonl` 4, `math_exercise/requests-supplement.jsonl` 1.

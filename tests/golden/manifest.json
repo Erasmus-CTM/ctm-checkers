@@ -63,6 +63,13 @@
   "umbrella": "10f8c9d01d519e81e61ec99fdf2cc78333824d24"
  },
  "changes": {
+  "BASIS-FEEDBACK": {
+   "python": "3.13",
+   "version": "0.16.0",
+   "versions": [
+    "0.16.0"
+   ]
+  },
   "C6": {
    "python": "3.12",
    "version": "0.11.0",
@@ -82,6 +89,13 @@
    "version": "0.12.0",
    "versions": [
     "0.12.0"
+   ]
+  },
+  "NUMERIC-EXACT": {
+   "python": "3.13",
+   "version": "0.17.0",
+   "versions": [
+    "0.17.0"
    ]
   },
   "PHP-1": {
@@ -150,9 +164,9 @@
   },
   "WRITTEN-FORM": {
    "python": "3.13",
-   "version": "0.16.0",
+   "version": "0.18.0",
    "versions": [
-    "0.16.0"
+    "0.18.0"
    ]
   }
  },

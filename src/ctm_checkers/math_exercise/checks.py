@@ -9,7 +9,7 @@ from math import isfinite
 
 from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
-from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
+from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
 from .written import written, exact_same, form_problem, same_trivially, same_written
 
@@ -289,7 +289,11 @@ def big_num_equal(es, ec, request, local=None):
         if not (isfinite(sv) and isfinite(cv)):
             return None
         if request["decplaces"].strip():
-            return format(sv, ".15g") == format(cv, ".15g")     # as round_places reads a value: at 15 digits
+            # A place counted from the decimal point cannot be read from a 15-digit value of this size. Two numbers that
+            # differ by more than a place, and by more than the 15 digits can blur, are not the same to that place.
+            if abs(es - ec) > max(Rational(1, 10) ** int(request["decplaces"]), max(abs(es), abs(ec)) / 10 ** 12):
+                return False
+            raise CannotCheck("the number cannot be read to the decimal places asked for")
         return num_equal(sv, cv, request)
     except Exception:
         return None
@@ -298,6 +302,10 @@ def big_num_equal(es, ec, request, local=None):
 def num_equal(sv, cv, request, exact=None):
     if request["decplaces"].strip():
         n = int(request["decplaces"])
+        if max(abs(sv), abs(cv)) * 10.0 ** max(n, 0) >= 1e12:
+            if abs(sv - cv) > max(10.0 ** -n, max(abs(sv), abs(cv)) * 1e-12):
+                return False            # further apart than a place, and than the 15 digits can blur
+            raise CannotCheck("the number cannot be read to the decimal places asked for")
         return round_places(sv, n) == round_places(cv, n)
     if request["sigfigs"].strip():
         n = int(request["sigfigs"])
@@ -305,8 +313,93 @@ def num_equal(sv, cv, request, exact=None):
     if request["tolerance"].strip():
         decided = exact() if exact else None
         return within_tolerance(sv, cv, request["tolerance"]) if decided is None else decided
-    # a sum of decimal numbers that comes to 0 (0.1 + 0.2 - 0.3) carries noise of the size of its terms
-    return abs(sv - cv) <= max(1e-8 * abs(cv), 1e-15 * written_scale(request["correct"]))
+    # (reached only for a number that has no exact reading, such as an integral that SymPy cannot solve)
+    return abs(sv - cv) <= 1e-8 * abs(cv)
+
+
+def exact_numeric(request, local):
+    """numeric mode read exactly: (verdict, real) where real says that neither number has an imaginary part that was written,
+    and the verdict is True or False when the exact reading decides, None when it does not (an explicit tolerance, which the
+    code below decides). None altogether when the numbers cannot be read exactly (a Sum, Integral or Limit that SymPy cannot
+    solve, a power of very many digits, a value that is not finite): the floating-point rules decide those.
+
+    The default rule is 1e-8 of the key's size, boundary included; decplaces and sigfigs round the exact value (never a
+    15-digit reading) and compare the rounded numbers, so a place counts from the decimal point however large the number is.
+    Raises CannotCheck when the KEY cannot be read to the places asked for; an answer that cannot is wrong."""
+    import re
+    pair = exact_numbers(request["student"], request["correct"], local, _MAX_EXPONENT, as_written=True)
+    if pair is None or not all(e.is_finite is True for e in pair):
+        return None
+    s, c = pair
+    # (a key made with N(...) may carry the noise of its 15 digits; what the student wrote never does)
+    for e, text in ((s, ""), (c, request["correct"])):
+        imaginary = has_imaginary(e, text)
+        if imaginary is None:
+            return None
+        if imaginary:
+            return False, False
+    for rule, kind in (("decplaces", "places"), ("sigfigs", "figures")):
+        if request[rule].strip():
+            n = int(request[rule])
+            key = rounded_number(c, kind, n)          # a key that cannot be read is the author's problem: CannotCheck
+            try:
+                answer = rounded_number(s, kind, n)
+            except CannotCheck:
+                return False, True                  # an answer that cannot be read to the key's places is not the key
+            if answer != key and re.search(r"\b(N|Float|evalf)\b", request["correct"]):
+                return None                         # a key made with N(...) is read as before: its noise may cancel to 0
+            return answer == key, True
+    if request["tolerance"].strip():
+        return None, True
+    ok = default_within(pair)
+    if ok is False and not (s.is_Rational and c.is_Rational):
+        # An identity that SymPy does not reduce (sin(1)**2 + cos(1)**2 - 1 is 0) reads at 30 digits as no digit at all (a zero
+        # of no precision): then simplify and the 50-digit read decide. (Not for terms of more than 1e50, where simplify takes
+        # seconds, and not for a difference that the 30 digits resolved: that is the difference.)
+        difference = s - c
+        value = difference.evalf(30)
+        terms = max((abs(t.evalf(15)) for t in Add.make_args(difference)), default=S.Zero)
+        if getattr(value, "_prec", 100) < 10 and terms <= 10 ** 50:
+            ok = same_number(s, c, simplify(difference))
+    return ok, True
+
+
+def maximum_matching(left, right, adjacent):
+    """The size of a largest set of pairs (i, j), i below left and j below right, each i and each j in at most one pair, with
+    adjacent(i, j) true for every pair (augmenting paths, found breadth first; adjacent is asked only where it is needed)."""
+    partner_of_right = [None] * right
+    matched = 0
+    for start in range(left):
+        # an item of the key that nobody has taken: the usual case, and the only comparisons that a plain order needs
+        free = next((j for j in range(right) if partner_of_right[j] is None and adjacent(start, j)), None)
+        if free is not None:
+            partner_of_right[free] = start
+            matched += 1
+            continue
+        reached_by = {}                 # item j of the right: the item of the left that came to it
+        queue, seen = [start], {start}
+        end = None
+        while queue and end is None:
+            i = queue.pop(0)
+            for j in range(right):
+                if j in reached_by or not adjacent(i, j):
+                    continue
+                reached_by[j] = i
+                if partner_of_right[j] is None:
+                    end = j
+                    break
+                if partner_of_right[j] not in seen:
+                    seen.add(partner_of_right[j])
+                    queue.append(partner_of_right[j])
+        if end is not None:
+            matched += 1
+            j = end
+            while j is not None:         # turn the path round: each item of the left takes the item it reached
+                i = reached_by[j]
+                previous = next((q for q in range(right) if partner_of_right[q] == i), None)
+                partner_of_right[j] = i
+                j = previous if i != start else None
+    return matched
 
 
 def check(request):
@@ -327,21 +420,20 @@ def check(request):
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
             s_items = [parse_checked(p, _local) for p in s_parts]
             c_items = [parse_checked(p, _local) for p in c_parts]
-            unmatched = list(range(len(c_items)))
-            matched = 0
-            for index, si in enumerate(s_items):
-                found = None
-                for position in unmatched:
-                    ci = c_items[position]
+            known = {}
+
+            def same_item(index, position):
+                if (index, position) not in known:
+                    si, ci = s_items[index], c_items[position]
                     same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8)
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
-                    if same:
-                        found = position
-                        break
-                if found is not None:
-                    unmatched.remove(found)
-                    matched += 1
+                    known[(index, position)] = bool(same)
+                return known[(index, position)]
+
+            # The largest set of answers that can be paired with different items of the key: it does not depend on the order
+            # in which the answers were typed, and the full and the partial marks are both counted from it.
+            matched = maximum_matching(len(s_items), len(c_items), same_item)
             exact = matched == len(c_items) == len(s_items)
             if exact:
                 return {"status": "correct", "score": 1.0}
@@ -365,17 +457,37 @@ def check(request):
                 sv = complex(es)
             except (TypeError, ValueError):
                 return {"status": "error", "message": "the answer could not be evaluated"}
+            try:
+                decided = exact_numeric(request, _local)
+            except CannotCheck as problem:
+                return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
+            ok = None
+            if decided is not None:
+                ok, real = decided
+                if not real:
+                    return {"status": "wrong", "score": 0.0}
+                if ok:
+                    return {"status": "correct", "score": 1.0}
+                # (a False is checked below against the rules for a number that SymPy writes in another way, as before)
             if not (cmath.isfinite(sv) and cmath.isfinite(cv)) or _tiny(es, sv) or _tiny(ec, cv):
-                # oo, -oo, a number beyond the range of a float (1e400) or below it (1e-400): compare in SymPy,
-                # which keeps them apart (a float comparison of inf with 1 or 1e308, or of 0 with 1e-400, accepts them).
-                ok = big_num_equal(es, ec, request, _local)
                 if ok is None:
-                    ok = bool(es == ec) and not es.has(S.NaN)
+                    # oo, -oo, a number beyond the range of a float (1e400) or below it (1e-400): compare in SymPy,
+                    # which keeps them apart (a float comparison of inf with 1 or 1e308, or of 0 with 1e-400, accepts them).
+                    try:
+                        ok = big_num_equal(es, ec, request, _local)
+                    except CannotCheck as problem:
+                        return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
+                    if ok is None:
+                        ok = bool(es == ec) and not es.has(S.NaN)
                 return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
-            if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):
-                return {"status": "wrong", "score": 0.0}
-            ok = num_equal(sv.real, cv.real, request, exact=lambda: exact_within_tolerance(
-                request["student"], request["correct"], request["tolerance"], _local))
+            if ok is None:
+                if decided is None and (abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv))):
+                    return {"status": "wrong", "score": 0.0}
+                try:
+                    ok = num_equal(sv.real, cv.real, request, exact=lambda: exact_within_tolerance(
+                        request["student"], request["correct"], request["tolerance"], _local, max_exponent=_MAX_EXPONENT))
+                except CannotCheck as problem:
+                    return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
             # An exact key and an exact answer that are the same number are right under any rule, though a float reads
             # their difference as noise: cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) + 1/2 is 0, not 1e-17.
             if not ok and not (_ms.has(Integral, Sum, Limit) or _mc.has(Integral, Sum, Limit)) and es.is_finite and ec.is_finite:
@@ -384,8 +496,11 @@ def check(request):
                 elif not has_decimals(request["student"], request["correct"], _ms, _mc):
                     ok = same_number(_ms, _mc, simplify(_ms - _mc))
                 elif not (request["tolerance"].strip() or request["decplaces"].strip() or request["sigfigs"].strip()):
-                    # with no rule, the decimals' own noise counts as it does in the other modes: 0.1 + 0.2 - 0.3 is 0
-                    ok = agree(request["student"], request["correct"], _ms, _mc, _local)
+                    # A decimal that the KEY makes with N(...), Float(...) or evalf has the noise of its 15 digits, so 0 is a key of
+                    # N(sin(1))**2 + N(cos(1))**2 - 1 (a student's N(...) loosens nothing). A decimal that is written has none: 0.1 + 0.2 - 0.3 is exactly 0.
+                    import re
+                    if re.search(r"\b(N|Float|evalf)\b", request["correct"]):
+                        ok = abs(sv.real - cv.real) <= 1e-8 * abs(cv.real) or agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
         _eq = agree(request["student"], request["correct"], _ms, _mc, _local)

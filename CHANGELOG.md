@@ -6,7 +6,7 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
-## 0.16.0 (Unreleased)
+## 0.18.0 (Unreleased)
 
 ### Grading changes
 
@@ -50,6 +50,55 @@ diff (docs/goldens.md).
     `((x+1)^7+1)/(x+2)`; and an exact-mode or lowest_terms key made of hundreds of linear factors takes several seconds to compare.
   - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) grade each key as an answer to itself: a key that
     `reject` refuses (equivalent and exact mode), that `form` does not accept (`x+1/2` for `lowest_terms`) or that exact mode does not accept as written (`6/8`) is reported. Other modes are not read.
+
+## 0.17.0 (Unreleased)
+
+### Grading changes
+
+- **NUMERIC-EXACT: `numeric` mode grades the exact value of what was typed, and `set` mode no longer depends on the order of the answers; one golden row changes
+  (`math_exercise/requests-supplement` `aa9ac731ecc9c07c`, `numeric` mode, no rule, key `1`, answer `1 + 1e-10*I`: correct 1.0 before, wrong 0.0 now).**
+  - **Default tolerance.** With no `tolerance`, `decplaces` or `sigfigs`, the answer may differ from the key by 1e-8 of the key's size,
+    boundary included on both sides, read on the exact values as an explicit tolerance is: for the key `1`, `0.99999999` and
+    `1.00000001` are correct and `1.00000001000000001` is wrong (`0.99999999` was wrong and `1.00000001000000001` correct, in binary floating point).
+  - **Decimal places and significant figures** round the exact value, half away from zero, never a 15-digit reading: for the key
+    `5.394999999999999`, `5.39` is correct at `decplaces: 2` and at `sigfigs: 3` (it was wrong). A number such as `sqrt(2)` is read at
+    many digits first, and the reading is repeated at a higher precision to be sure of the rounding. A decimal that `N(...)` or
+    `Float(...)` made is rounded by the digits it prints (`N(2.675)` rounds to 2.68 at `decplaces: 2`, as `2.675` does). A number typed
+    with more than 64 digits is read in full (pi to 100 places at `decplaces: 100`).
+  - **Decimal places of large numbers count from the decimal point.** For the key `1e20` at `decplaces: 0`, `100000000000000000001` is
+    wrong; for the key `1e400` at `decplaces: 2`, `1.000000000000001e400` is wrong (both were correct, the number was compared in
+    proportion to its size). A key that cannot be read to the places asked for (`exp(100000)` at `decplaces: 2`) gives the status
+    `error` and the message "This answer cannot be checked", for every answer: it is a problem of the key, which a question test of
+    the key shows. An answer that cannot be read where the key can is wrong. A number below half a unit of the last place rounds to 0
+    (`exp(-100000)` at `decplaces: 2`), and significant figures compare mantissa and exponent, so the key `exp(100000)` can be checked at `sigfigs: 3` against answers that SymPy can evaluate (a huge number typed in scientific form, such as `2.81e43429`, is above the bound of 10000 digits and cannot match).
+  - **A zero key allows nothing but zero.** The allowance depends on the exact value of the key, not on the size of the decimals in it:
+    for the keys `0.1+0.2-0.3` and `1000000.1-1000000.1` (both exactly 0), `1e-11` and `1e-8` are wrong (they were correct), and
+    `0.1+0.2-0.3` is still correct for the key `0`. A key that is made with `N(...)`, `Float(...)` or `evalf` keeps the noise of its 15
+    digits, as before (`N(sin(1))**2 + N(cos(1))**2 - 1` is 0); an `N(...)` in the student's answer loosens nothing.
+  - **An imaginary part that was written is not accepted in `numeric` mode.** `4 + 1e-10*I` for the key `4` is wrong, whatever the rule,
+    and so are `4 + 1e-31*I`, `sqrt(2) + 1e-100*I` and `10**40 + I`: when SymPy knows that the number is not real, the imaginary part was
+    written, however small it is. Only a number that SymPy cannot place (a real value reached through complex steps such as
+    `exp(I*pi/3) + exp(-I*pi/3)`) is read at 50 digits, and its imaginary part counts as noise below 1e-30 (1e-14 when the key is made with
+    `N(...)`). `numeric` mode is for real numbers: a key or an answer with a nonzero imaginary part is wrong, as before. The default
+    (`equivalent`) mode is not changed here.
+  - **`set` mode does not depend on the order of the answers.** (Each item is still compared as before, with the allowance of
+    `set` mode.) Each answer is paired with a different item of the key by a largest possible pairing, and the full and the partial
+    marks are both counted from it. For the key `1,1.000000015`, `1.000000007,1` and `1,1.000000007` are both correct (the first was
+    wrong). Answers in the key's order still need one comparison each.
+
+## 0.16.0 (Unreleased)
+
+### Grading changes
+
+- **BASIS-FEEDBACK: the feedback of `assess_basis` in `#| checker:` code (`ctm_checkers.basis.assess_basis`) names the rows or columns it means, and does not rely on colour; 153 golden rows change in
+  their `feedback` text only (`math_exercise/custom-probes-math-exercise` 147, `authored-math-exercise` 5, `requests-supplement` 1; scores, statuses
+  and verdicts are the same).** The feedback said "Remove or replace the red columns" and named no column, so a student who cannot tell the
+  colours apart had nothing to go on. It now says, for example, "Column 2 is the zero vector. Remove or replace it." or "Column 3 is not in the plane. Remove it." (a zero vector and a vector outside the space are told apart; "Remove it" when the other vectors already span the space) or "Columns 1, 3
+  and 4 belong to the plane, but together they are linearly dependent." Numbers count from 1; the sentences give no count of the basis and no
+  colour. A new optional `vector_length` says how many entries each vector needs; a basis of the wrong size is then marked wrong and told
+  "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." `ctm_checkers.matrix.assess_basis` and the STACK `basis` predicate that
+  uses it keep their earlier wording for now, so no STACK golden row changes here (H2); their wording follows in a change of its own.
+  Tests: `tests/test_basis.py`.
 
 ## 0.15.0 (Unreleased)
 

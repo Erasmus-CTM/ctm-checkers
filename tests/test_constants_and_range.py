@@ -183,8 +183,9 @@ class NumericDefaultToleranceTests(unittest.TestCase):
 
     def test_a_tiny_imaginary_part_is_not_ignored_next_to_a_tiny_value(self):
         self.assertEqual(status('numeric', '1e-19*I', '0'), 'wrong')
-        self.assertEqual(status('numeric', '1 + 1e-12*I', '1'), 'correct')
+        self.assertEqual(status('numeric', '1 + 1e-12*I', '1'), 'wrong')       # an imaginary part that was written is never noise
         self.assertEqual(status('numeric', '1 + 1e-6*I', '1'), 'wrong')
+        self.assertEqual(status('numeric', 'exp(I*pi) + 1', '0'), 'correct')     # the noise of a real value is
 
 
 class DivergentKeysInNumericModeTests(unittest.TestCase):
