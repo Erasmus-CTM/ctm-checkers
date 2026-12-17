@@ -245,11 +245,13 @@ def test_source_provenance_and_independent_nullspace_mathematics():
     module = module.read_bytes() if module.is_file() else __import__("pkgutil").get_data("ctm_checkers", "matrix.py")
     function = module[module.index(b"def assess_basis"):module.index(b"\n\n# STACK library predicates")]
     # The one line ctm-checkers adds (a leading "the"/"a" of space_name is dropped, so the feedback
-    # does not say "the the plane") is not part of the vendored function.
+    # does not say "the the plane") is not part of the vendored function. The hash pins the text of the
+    # helper as it is now: the feedback names rows and columns (BASIS-FEEDBACK), so it no longer equals
+    # the text that was vendored; the scoring and status code are the vendored code.
     normalization = b"    space_name = _bare_noun(space_name)\n"
     assert function.count(normalization) == 1
     function = function.replace(normalization, b"")
-    assert hashlib.sha256(function).hexdigest() == "761a028366bfc3de7264d24beef0d6dfd85331977e489c8d8a8260120ab72e53"
+    assert hashlib.sha256(function).hexdigest() == "2852514a81acec177a0b72e72f802d0e7cc392c0760929c189d16afa73fa6d65"
 
 
 def test_large_matrix_entries_fail_the_supplied_checker_domain():

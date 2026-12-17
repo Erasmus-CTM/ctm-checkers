@@ -2,9 +2,9 @@
  "name": "ctm-checkers",
  "version": "0.15.0.dev0",
  "api": "1.1",
- "dependency": "0.15.0.dev0+148de32f",
+ "dependency": "0.15.0.dev0+da1a0e0d",
  "wheel": "ctm_checkers-0.15.0.dev0-py3-none-any.whl",
- "sha256": "148de32f0e8d6831a9a318ec87f4fdcf05a7d0ab8d09130fc9c7b1c89a5d5efc",
+ "sha256": "da1a0e0de5f8e64f13da0821b547adcb849c9c97072b9a6748f86f6f47bbd03a",
  "script": "ctm-checkers.js",
  "parts": {
   "stack": {

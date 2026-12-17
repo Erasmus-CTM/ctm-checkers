@@ -17,13 +17,32 @@ def _bare_noun(space_name):
     return _LEADING_ARTICLE.sub("", str(space_name), count=1).strip() or str(space_name)
 
 
-def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space"):
+def _names(singular, numbers, capital=True):
+    """'Column 2', 'Columns 2 and 4' or 'Columns 1, 2 and 4' (numbers counted from 1)."""
+    labels = [str(number) for number in numbers]
+    if not labels:
+        return ""
+    noun = singular.capitalize() if capital else singular
+    if len(labels) == 1:
+        return f"{noun} {labels[0]}"
+    return f"{noun}s {', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space", vector_length=None):
     """Assess a row- or column-basis submission without privileging vector order.
 
     ``belongs(vector)`` decides only whether a nonzero vector belongs to the
     target space.  This helper owns rank, dependence, scoring, assessment
     colors, and standard feedback so individual checkers do not duplicate them.
+    The feedback names the rows or columns it means ("Columns 1 and 3 ...").
+    ``vector_length``, when given, is the number of entries every vector
+    needs; a basis of the wrong size then gets feedback that says so.
     """
+    return _assess_basis(matrix, axis=axis, target_dimension=target_dimension, belongs=belongs, name=name,
+                         space_name=space_name, vector_length=vector_length, named=True)
+
+
+def _assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name, vector_length, named):
     space_name = _bare_noun(space_name)
     if axis not in ("rows", "columns"):
         raise ValueError("Basis assessment axis must be rows or columns")
@@ -46,11 +65,14 @@ def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="s
             "assessment": {name: {axis: statuses}},
         }
 
+    def has_wrong_size(vector):
+        return vector_length is not None and (vector.shape[0] if axis == "columns" else vector.shape[1]) != int(vector_length)
+
     locally_valid = []
     valid_vectors = []
     for vector in vectors:
         zero = vector == zeros(*vector.shape)
-        valid = (not zero) and bool(belongs(vector))
+        valid = (not zero) and not has_wrong_size(vector) and bool(belongs(vector))
         locally_valid.append(valid)
         if valid:
             valid_vectors.append(vector)
@@ -77,30 +99,74 @@ def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="s
 
     invalid_count = count - valid_count
     plural = singular + "s"
+    if not named:
+        return {"score": score, "show_score": False, "assessment": {name: {axis: statuses}},
+                "feedback": _colour_feedback(score, count, invalid_count, dependent, rank, target_dimension,
+                                             singular, plural, space_name)}
+    # Feedback names the rows or columns it means, so a student does not have to read colours.
+    invalid_names = _names(singular, [i for i, valid in enumerate(locally_valid, 1) if not valid])
+    valid_names = _names(singular, [i for i, valid in enumerate(locally_valid, 1) if valid])
+    invalid_inline = _names(singular, [i for i, valid in enumerate(locally_valid, 1) if not valid], capital=False)
+    valid_inline = _names(singular, [i for i, valid in enumerate(locally_valid, 1) if valid], capital=False)
+    valid_verb = "belongs" if valid_count == 1 else "belong"
+    invalid_verb = "is" if invalid_count == 1 else "are"
+    those = "it" if invalid_count == 1 else "them"
+    wrong_size = bool(count) and has_wrong_size(vectors[0])
     if score >= 1.0 - 1e-9:
         feedback = ""
     elif count == 0:
         feedback = f"Add one or more basis {plural} for the {space_name}."
+    elif wrong_size:
+        have = vectors[0].shape[0] if axis == "columns" else vectors[0].shape[1]
+        other = "rows" if axis == "columns" else "columns"
+        feedback = (f"Each {singular} needs {int(vector_length)} entries, but yours have {have}. "
+                    f"Change the number of {other} so that each {singular} has {int(vector_length)} entries.")
     elif invalid_count and dependent:
-        feedback = (f"The red {plural} are zero or outside the {space_name}. "
-                    f"The yellow {plural} belong to the {space_name}, but together they are linearly dependent. "
-                    f"Remove or replace the red {plural}, choose an independent subset of the yellow {plural}, "
+        feedback = (f"{invalid_names} {invalid_verb} zero or outside the {space_name}. "
+                    f"{valid_names} {valid_verb} to the {space_name}, but together they are linearly dependent. "
+                    f"Remove or replace {invalid_inline}, choose an independent subset of {valid_inline}, "
                     f"and check that the result spans the whole {space_name}.")
     elif invalid_count:
-        feedback = f"Remove or replace the red {plural}; each is zero or outside the {space_name}."
+        feedback = f"{invalid_names} {invalid_verb} zero or outside the {space_name}. Remove or replace {those}."
         if rank < target_dimension:
             feedback += f" Then add independent {plural} until the family spans the whole {space_name}."
     elif dependent and rank == target_dimension:
-        feedback = (f"Every yellow {singular} belongs to the {space_name}, but the family is linearly dependent. "
-                    f"Remove one or more yellow {plural} until an independent basis remains.")
+        feedback = (f"{valid_names} {valid_verb} to the {space_name}, but together they are linearly dependent. "
+                    f"Remove one or more of them until an independent basis remains.")
     elif dependent:
-        feedback = (f"Every yellow {singular} belongs to the {space_name}, but the family is linearly dependent. "
+        feedback = (f"{valid_names} {valid_verb} to the {space_name}, but together they are linearly dependent. "
                     f"Choose an independent subset, then add independent {plural} until it spans the whole {space_name}.")
     else:
-        feedback = (f"The green {plural} are valid and independent. "
+        feedback = (f"{valid_names} {'is' if valid_count == 1 else 'are'} valid and independent. "
                     f"Add more independent {plural} until they span the whole {space_name}.")
 
     return {"score": score, "show_score": False, "feedback": feedback, "assessment": {name: {axis: statuses}}}
+
+
+def _colour_feedback(score, count, invalid_count, dependent, rank, target_dimension, singular, plural, space_name):
+    # The wording the STACK predicate still uses; its golden rows change in a separate change (H2).
+    if score >= 1.0 - 1e-9:
+        return ""
+    if count == 0:
+        return f"Add one or more basis {plural} for the {space_name}."
+    if invalid_count and dependent:
+        return (f"The red {plural} are zero or outside the {space_name}. "
+                f"The yellow {plural} belong to the {space_name}, but together they are linearly dependent. "
+                f"Remove or replace the red {plural}, choose an independent subset of the yellow {plural}, "
+                f"and check that the result spans the whole {space_name}.")
+    if invalid_count:
+        feedback = f"Remove or replace the red {plural}; each is zero or outside the {space_name}."
+        if rank < target_dimension:
+            feedback += f" Then add independent {plural} until the family spans the whole {space_name}."
+        return feedback
+    if dependent and rank == target_dimension:
+        return (f"Every yellow {singular} belongs to the {space_name}, but the family is linearly dependent. "
+                f"Remove one or more yellow {plural} until an independent basis remains.")
+    if dependent:
+        return (f"Every yellow {singular} belongs to the {space_name}, but the family is linearly dependent. "
+                f"Choose an independent subset, then add independent {plural} until it spans the whole {space_name}.")
+    return (f"The green {plural} are valid and independent. "
+            f"Add more independent {plural} until they span the whole {space_name}.")
 
 
 # STACK library predicates. Scoring remains with the response tree.
@@ -145,14 +211,15 @@ def basis(student, teacher, options):
     except ValueError as exc:
         return {"valid": False, "correct": False, "feedback": str(exc)}
     submitted_ambient = submitted.rows if axis == "columns" else submitted.cols
-    result = assess_basis(submitted, axis=axis, target_dimension=int(dimension),
-                          name="answer", space_name=space_name,
-                          belongs=lambda vector: submitted_ambient == ambient and belongs(vector))
+    result = _assess_basis(submitted, axis=axis, target_dimension=int(dimension),
+                           name="answer", space_name=space_name, vector_length=None, named=False,
+                           belongs=lambda vector: submitted_ambient == ambient and belongs(vector))
     statuses = result["assessment"]["answer"][axis]
     count = submitted.cols if axis == "columns" else submitted.rows
+    feedback = result["feedback"]
     return {"valid": True,
             "correct": count == dimension and all(status == "correct" for status in statuses),
-            "feedback": result["feedback"], "assessment": {axis: statuses}}
+            "feedback": feedback, "assessment": {axis: statuses}}
 
 
 def matrix_property(student, teacher, options):
