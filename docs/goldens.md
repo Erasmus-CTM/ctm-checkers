@@ -275,7 +275,6 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | `inf` no longer `oo` | 0 | 2 |
 | `[` and `{` no longer protect commas in set answers | 0 | 3 |
 | undirected graphs: `[1, 2]` and `[2, 1]` not a duplicate | 0 | 1 |
-| numeric mode: imaginary parts up to 1e-3 accepted instead of 1e-9 | 0 | 1 |
 | graph node identifiers: booleans accepted as integers | 0 | 1 |
 | `_math_response_json` writes 1e-7 as `0.0000001` (JSON.stringify: `1e-7`) | 0 | 1 |
 

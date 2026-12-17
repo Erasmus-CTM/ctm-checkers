@@ -150,9 +150,34 @@ class ZeroKeyTests(unittest.TestCase):
         self.assertEqual(status('1e-10', '0'), 'wrong')
 
     def test_decimals_made_by_n_keep_the_noise_of_their_digits(self):
-        self.assertEqual(status('0', 'N(sin(1))**2+N(cos(1))**2-1'), 'correct')
         self.assertEqual(status('N(sin(1))**2+N(cos(1))**2-1', '0'), 'correct')
+        self.assertEqual(status('N(sin(1))**2+N(cos(1))**2-1', '0', sigfigs='2'), 'correct')
         self.assertEqual(status('0', 'N(sin(1))**2+N(cos(1))**2-0.9999'), 'wrong')
+
+    def test_only_the_key_may_use_n_to_loosen_the_check(self):
+        self.assertEqual(status('0.1+0.2-0.3', 'N(1e-11)'), 'wrong')
+        self.assertEqual(status('0.1+0.2-0.3', '1e-11+0*N(1)'), 'wrong')
+        self.assertEqual(status('4', '4+N(1e-15)*I'), 'wrong')
+        self.assertEqual(status('4', '4+1e-15*I'), 'wrong')
+
+
+class WrittenDecimalTests(unittest.TestCase):
+    """A decimal that N(), Float() or evalf made is rounded by its decimal digits, as a typed one is."""
+
+    def test_keys_and_answers_made_by_n_round_half_up(self):
+        for key, answer, rule in (('N(2.675)', '2.68', {'decplaces': '2'}), ('Float(2.675)', '2.68', {'decplaces': '2'}),
+                                  ('N(1.005)', '1.01', {'decplaces': '2'}), ('N(5.395)', '5.40', {'sigfigs': '3'}),
+                                  ('2.675', 'N(2.675)', {'decplaces': '2'}), ('N(2.675)', 'N(2.675)', {'decplaces': '2'})):
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **rule), 'correct')
+        for key, answer, rule in (('N(2.675)', '2.67', {'decplaces': '2'}), ('N(1.005)', '1.00', {'decplaces': '2'}),
+                                  ('N(5.395)', '5.39', {'sigfigs': '3'}), ('2.675', 'N(2.674)', {'decplaces': '2'})):
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **rule), 'wrong')
+
+    def test_n_with_a_precision(self):
+        self.assertEqual(status('N(pi, 5)', '3.1416'), 'correct')
+        self.assertEqual(status('N(pi, 5)', '3.1417'), 'wrong')
 
 
 class ImaginaryPartTests(unittest.TestCase):
@@ -163,6 +188,12 @@ class ImaginaryPartTests(unittest.TestCase):
                 self.assertEqual(status('4', answer, tolerance='0.5'), 'wrong')
                 self.assertEqual(status('4', answer, decplaces='2'), 'wrong')
 
+    def test_a_written_imaginary_part_is_refused_next_to_a_large_real_part_and_below_noise(self):
+        for key, answer in (('10**40', '10**40+I'), ('10**40', '10**40+10**9*I'), ('4', '4+1e-31*I'), ('4', '4+I*10**-40'),
+                            ('1e-40', '1e-40+1e-60*I'), ('sqrt(2)', 'sqrt(2)+1e-100*I')):
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer), 'wrong')
+
     def test_a_written_imaginary_key_is_not_a_real_number(self):
         self.assertEqual(status('4+1e-10*I', '4'), 'wrong')
         self.assertEqual(status('2+3*I', '2+3*I'), 'wrong')          # numeric mode is for real numbers
@@ -170,12 +201,60 @@ class ImaginaryPartTests(unittest.TestCase):
     def test_evaluation_noise_of_a_real_value_is_accepted(self):
         self.assertEqual(status('0', 'exp(I*pi)+1'), 'correct')
         self.assertEqual(status('4', 're(4+3*I)'), 'correct')
+        self.assertEqual(status('1', 'exp(I*pi/3)+exp(-I*pi/3)'), 'correct')
+        self.assertEqual(status('1', '(1+I)**2/(2*I)'), 'correct')
+        self.assertEqual(status('1', 'exp(I*pi/7)**14*0+1'), 'correct')
+        self.assertEqual(status('1', 'log(-1)/(I*pi)'), 'correct')
+        self.assertEqual(status('1', 'N(exp(I*pi/3)+exp(-I*pi/3))'), 'correct')
         self.assertEqual(status('1', '(1+I)*(1-I)/2'), 'correct')
         self.assertEqual(status('0.5', 'cos(pi/3)+0*I'), 'correct')
 
     def test_real_value_reached_through_complex_steps(self):
         self.assertEqual(status('-8', '(-8)**(1/3)*exp(-I*pi/3)*0+(-8)'), 'correct')
         self.assertEqual(status('2', 'abs(2*exp(I*0.3))'), 'correct')
+
+
+class UnreadableNumberTests(unittest.TestCase):
+    def test_an_answer_that_cannot_be_read_is_wrong_when_the_key_can(self):
+        for answer in ('exp(100000)', 'exp(-100000)', '10**20000'):
+            for rule in ({'decplaces': '2'}, {'sigfigs': '3'}):
+                with self.subTest(answer=answer, rule=rule):
+                    self.assertEqual(status('3.14', answer, **rule), 'wrong')
+
+    def test_a_key_that_cannot_be_read_gives_the_error_status(self):
+        for answer in ('exp(100000)', '3.14'):
+            result = grade('exp(100000)', answer, decplaces='2')
+            self.assertEqual(result['status'], 'error')
+            self.assertIn('cannot be checked', result['message'])
+            self.assertNotIn('too large', result['message'])
+
+    def test_significant_figures_compare_mantissa_and_exponent(self):
+        self.assertEqual(status('exp(100000)', 'exp(100000)', sigfigs='3'), 'correct')
+        self.assertEqual(status('exp(100000)', 'exp(100000)*1.0001', sigfigs='3'), 'correct')
+        self.assertEqual(status('exp(100000)', 'exp(100000)*1.01', sigfigs='3'), 'wrong')
+        self.assertEqual(status('exp(100000)', 'exp(100001)', sigfigs='3'), 'wrong')
+        self.assertEqual(status('exp(-100000)', 'exp(-100000)', sigfigs='3'), 'correct')
+        self.assertEqual(status('exp(-100000)', 'exp(-100000)*1.0001', sigfigs='3'), 'correct')
+        self.assertEqual(status('exp(-100000)', 'exp(-100000)*2', sigfigs='3'), 'wrong')
+        self.assertEqual(status('9.996', '10.0', sigfigs='3'), 'correct')
+        self.assertEqual(status('10**20000', '10**20000', sigfigs='3'), 'correct')
+        self.assertEqual(status('exp(100000)', '3.14', sigfigs='3'), 'wrong')
+
+    def test_a_tiny_key_rounds_to_zero(self):
+        self.assertEqual(status('exp(-100000)', 'exp(-100000)', decplaces='2'), 'correct')
+        self.assertEqual(status('exp(-100000)', '0.00', decplaces='2'), 'correct')
+        self.assertEqual(status('exp(-100000)', '0.01', decplaces='2'), 'wrong')
+        self.assertEqual(status('0.004', 'exp(-100000)', decplaces='2'), 'correct')
+
+    def test_long_typed_numbers(self):
+        digits = '3.' + '1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679'
+        rounded = digits[:-2] + '80'            # the 101st figure of pi is 8: pi to 100 places ends ...0680
+        self.assertEqual(status('pi', rounded, decplaces='100'), 'correct')
+        self.assertEqual(status('pi', digits, decplaces='100'), 'wrong')
+        self.assertEqual(status('pi', digits, decplaces='99'), 'correct')
+        self.assertEqual(status('1', '1.' + '0' * 65 + '1', decplaces='12'), 'correct')
+        self.assertEqual(status('1', '1.' + '0' * 65 + '1', decplaces='70'), 'wrong')
+        self.assertEqual(status('1', '1.' + '0' * 65 + '1', sigfigs='12'), 'correct')
 
 
 class SetOrderTests(unittest.TestCase):
@@ -214,6 +293,22 @@ class SetOrderTests(unittest.TestCase):
         self.assertEqual(status('1,2,2', '1,2', 'set'), 'wrong')
         self.assertEqual(status('1,2,2', '2,1,2', 'set'), 'correct')
         self.assertEqual(status('1,1', '1,2', 'set'), 'wrong')
+
+    def test_a_plain_order_needs_one_comparison_per_item(self):
+        import ctm_checkers.math_exercise.checks as checks
+        calls = []
+        original = checks.agree
+        checks.agree = lambda *args, **kwargs: (calls.append(1), original(*args, **kwargs))[1]
+        try:
+            items = [str(k) for k in range(1, 41)]
+            self.assertEqual(status(','.join(items), ','.join(items), 'set'), 'correct')
+            self.assertLessEqual(len(calls), 40)
+            calls.clear()
+            wrong_last = items[:-1] + ['99']
+            self.assertEqual(status(','.join(items), ','.join(wrong_last), 'set'), 'wrong')
+            self.assertLessEqual(len(calls), 40 + 40 + 5)
+        finally:
+            checks.agree = original
 
     def test_the_matching_helper_finds_the_largest_pairing(self):
         close = {(0, 0), (0, 1), (1, 0)}

@@ -26,7 +26,7 @@ STACK = r'^stack/'
 # name: (module, text, replacement, occurrences, the tables that must fail on their own)
 MUTATIONS = {
     # The step-2 U1 rules.
-    'round-half-even': ('math_exercise/numeric.py', 'sp.floor(sp.Abs(value)*scale + sp.Rational(1, 2))',
+    'round-half-down': ('math_exercise/numeric.py', 'sp.floor(sp.Abs(value)*scale + sp.Rational(1, 2))',
                         'sp.floor(sp.Abs(value)*scale + sp.Rational(1, 2) - sp.Rational(1, 10**60))', 1, (EXPORTED, RECORDED)),
     'round-half-even-float': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (RECORDED,)),
     'tolerance-strict': ('math_exercise/numeric.py', 'return bool(margin <= 0)', 'return bool(margin < 0)', 1, (EXPORTED, RECORDED)),
@@ -58,7 +58,6 @@ MUTATIONS = {
     'graph-duplicate-edges': ('graph.py', 'key = (source, target) if directed else tuple(sorted((source, target)))', 'key = (source, target)', 1,
                               (RECORDED,)),
     # Three more rules that no row reached.
-    'imaginary-threshold': ('math_exercise/numeric.py', 'else 1e-30', 'else 1e-6', 1, (RECORDED,)),
     'graph-boolean-ids': ('graph.py', 'if type(node_id) is not int or node_id in known:', 'if not isinstance(node_id, int) or node_id in known:', 1,
                           (RECORDED,)),
     'js-number-small-exponent': ('math_exercise/custom.py', 'if -6 < n <= 0:', 'if -7 < n <= 0:', 1, (RECORDED,)),

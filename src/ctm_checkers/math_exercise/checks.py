@@ -288,8 +288,11 @@ def big_num_equal(es, ec, request, local=None):
         if not (isfinite(sv) and isfinite(cv)):
             return None
         if request["decplaces"].strip():
-            # A place counted from the decimal point cannot be read from a 15-digit value of this size.
-            raise CannotCheck("the number is too large to be checked to the decimal places asked for")
+            # A place counted from the decimal point cannot be read from a 15-digit value of this size. Two numbers that
+            # differ by more than a place, and by more than the 15 digits can blur, are not the same to that place.
+            if abs(es - ec) > max(Rational(1, 10) ** int(request["decplaces"]), max(abs(es), abs(ec)) / 10 ** 12):
+                return False
+            raise CannotCheck("the number cannot be read to the decimal places asked for")
         return num_equal(sv, cv, request)
     except Exception:
         return None
@@ -299,7 +302,9 @@ def num_equal(sv, cv, request, exact=None):
     if request["decplaces"].strip():
         n = int(request["decplaces"])
         if max(abs(sv), abs(cv)) * 10.0 ** max(n, 0) >= 1e12:
-            raise CannotCheck("the number is too large to be checked to the decimal places asked for")
+            if abs(sv - cv) > max(10.0 ** -n, max(abs(sv), abs(cv)) * 1e-12):
+                return False            # further apart than a place, and than the 15 digits can blur
+            raise CannotCheck("the number cannot be read to the decimal places asked for")
         return round_places(sv, n) == round_places(cv, n)
     if request["sigfigs"].strip():
         n = int(request["sigfigs"])
@@ -312,6 +317,7 @@ def num_equal(sv, cv, request, exact=None):
 
 
 def exact_numeric(request, local):
+    import re
     """numeric mode read exactly: (verdict, real) where real says that neither number has an imaginary part that was written,
     and the verdict is True or False when the exact reading decides, None when it does not (an explicit tolerance, which the
     code below decides). None altogether when the numbers cannot be read exactly (a Sum, Integral or Limit that SymPy cannot
@@ -319,23 +325,28 @@ def exact_numeric(request, local):
 
     The default rule is 1e-8 of the key's size, boundary included; decplaces and sigfigs round the exact value (never a
     15-digit reading) and compare the rounded numbers, so a place counts from the decimal point however large the number is.
-    Raises CannotCheck when a number cannot be read to the places asked for."""
-    pair = exact_numbers(request["student"], request["correct"], local, _MAX_EXPONENT)
+    Raises CannotCheck when the KEY cannot be read to the places asked for; an answer that cannot is wrong."""
+    pair = exact_numbers(request["student"], request["correct"], local, _MAX_EXPONENT, as_written=True)
     if pair is None or not all(e.is_finite is True for e in pair):
         return None
     s, c = pair
-    for e, text in ((s, request["student"]), (c, request["correct"])):
-        imaginary = has_imaginary(e, text)
+    for e in (s, c):
+        imaginary = has_imaginary(e, request["correct"])
         if imaginary is None:
             return None
         if imaginary:
             return False, False
-    if request["decplaces"].strip():
-        n = int(request["decplaces"])
-        return rounded_number(s, "places", n) == rounded_number(c, "places", n), True
-    if request["sigfigs"].strip():
-        n = int(request["sigfigs"])
-        return rounded_number(s, "figures", n) == rounded_number(c, "figures", n), True
+    for rule, kind in (("decplaces", "places"), ("sigfigs", "figures")):
+        if request[rule].strip():
+            n = int(request[rule])
+            key = rounded_number(c, kind, n)          # a key that cannot be read is the author's problem: CannotCheck
+            try:
+                answer = rounded_number(s, kind, n)
+            except CannotCheck:
+                return False, True                  # an answer that cannot be read to the key's places is not the key
+            if answer != key and re.search(r"\b(N|Float|evalf)\b", request["correct"]):
+                return None                         # a key made with N(...) is read as before: its noise may cancel to 0
+            return answer == key, True
     if request["tolerance"].strip():
         return None, True
     ok = default_within(pair)
@@ -357,6 +368,12 @@ def maximum_matching(left, right, adjacent):
     partner_of_right = [None] * right
     matched = 0
     for start in range(left):
+        # an item of the key that nobody has taken: the usual case, and the only comparisons that a plain order needs
+        free = next((j for j in range(right) if partner_of_right[j] is None and adjacent(start, j)), None)
+        if free is not None:
+            partner_of_right[free] = start
+            matched += 1
+            continue
         reached_by = {}                 # item j of the right: the item of the left that came to it
         queue, seen = [start], {start}
         end = None
@@ -477,10 +494,10 @@ def check(request):
                 elif not has_decimals(request["student"], request["correct"], _ms, _mc):
                     ok = same_number(_ms, _mc, simplify(_ms - _mc))
                 elif not (request["tolerance"].strip() or request["decplaces"].strip() or request["sigfigs"].strip()):
-                    # A decimal that N(...), Float(...) or evalf made has the noise of its 15 digits, so 0 is a key of
-                    # N(sin(1))**2 + N(cos(1))**2 - 1. A decimal that is written has none: 0.1 + 0.2 - 0.3 is exactly 0.
+                    # A decimal that the KEY makes with N(...), Float(...) or evalf has the noise of its 15 digits, so 0 is a key of
+                    # N(sin(1))**2 + N(cos(1))**2 - 1 (a student's N(...) loosens nothing). A decimal that is written has none: 0.1 + 0.2 - 0.3 is exactly 0.
                     import re
-                    if re.search(r"\b(N|Float|evalf)\b", request["student"] + " " + request["correct"]):
+                    if re.search(r"\b(N|Float|evalf)\b", request["correct"]):
                         ok = abs(sv.real - cv.real) <= 1e-8 * abs(cv.real) or agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
