@@ -65,9 +65,9 @@
  "changes": {
   "BASIS-FEEDBACK": {
    "python": "3.13",
-   "version": "0.15.0",
+   "version": "0.16.0",
    "versions": [
-    "0.15.0"
+    "0.16.0"
    ]
   },
   "C6": {

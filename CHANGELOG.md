@@ -6,7 +6,7 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
-## 0.15.0 (Unreleased)
+## 0.16.0 (Unreleased)
 
 ### Grading changes
 
@@ -19,6 +19,10 @@ diff (docs/goldens.md).
   "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." The STACK `basis` predicate keeps
   its earlier wording for now, so no STACK golden row changes here (H2); its wording follows in a change of its own.
   Tests: `tests/test_matrix.py`.
+
+## 0.15.0 (Unreleased)
+
+### Grading changes
 
 - **SMALL-VALUES: small exact numbers and constants are no longer the same as zero or as each other; one golden row changes
   (`math_exercise/requests-supplement` `3681105d367c1848`, `numeric` mode, no rule, key `0`, answer `5e-9`: correct 1.0 before, wrong 0.0 now).**

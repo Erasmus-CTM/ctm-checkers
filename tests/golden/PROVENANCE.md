@@ -102,7 +102,7 @@ ctm-checkers' own code (`tools/golden.py update`), and the rows it added; a row 
 keeps its earlier result as `legacy` and names the change in `changes`. Inputs and licences are
 those of the table.
 
-- BASIS-FEEDBACK: ctm-checkers 0.15.0 (Python 3.13); rows naming it: `math_exercise/authored-math-exercise.jsonl` 5, `math_exercise/custom-probes-math-exercise.jsonl` 147, `math_exercise/requests-supplement.jsonl` 1.
+- BASIS-FEEDBACK: ctm-checkers 0.16.0 (Python 3.13); rows naming it: `math_exercise/authored-math-exercise.jsonl` 5, `math_exercise/custom-probes-math-exercise.jsonl` 147, `math_exercise/requests-supplement.jsonl` 1.
 - C6: ctm-checkers 0.11.0 (Python 3.12); rows naming it: `stack/compliance.jsonl` 7, `stack/probe-questions.jsonl` 30, `stack/probes.jsonl` 2, `stack/questions-course.jsonl` 52, `stack/questions-helm.jsonl` 44, `stack/questions-library.jsonl` 93, `stack/questions-project.jsonl` 422, `stack/regressions.jsonl` 8, `stack/supplement.jsonl` 35.
 - GR-INF: ctm-checkers 0.14.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
 - H1: ctm-checkers 0.12.0 (Python 3.12); rows naming it: `stack/questions-course.jsonl` 4, `stack/questions-project.jsonl` 55.
