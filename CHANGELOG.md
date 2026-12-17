@@ -98,6 +98,16 @@ diff (docs/goldens.md).
 
 ### Fixes
 
+- **Two questions with the same label can no longer share one review history.** A generated question keeps its history in `_variants/<label>.yml`,
+  one file per label for the whole project. Two pages, or a math exercise and a STACK card, with the same label therefore shared one history, and
+  their approvals got mixed up. The build now stops before anything is generated or saved, in plain words, and names both places: "The label
+  "triangle" is used by more than one question: lessons/a.qmd (math exercise, line 12) and lessons/b.qmd (STACK question, line 4) ... Rename the
+  label in one of them". The new `ctm_variants.identity` finds the questions of a project from its `.qmd` pages (a handwritten exercise without
+  `variables:`, an example inside a longer fence and the generated folders are not questions; one question in an included file used by several
+  pages counts once). A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
+  uses the label. A history saved before this keeps its approvals, builds as before, and gets its `owner` the next time it is saved: no manual
+  migration. The STACK component calls it; math-exercise calls it from its own wrapper. Tests: `tests/test_variants_identity.py`.
+
 - **At `approval: agent`, "approved by an agent only" is a note, not a warning.** The level was chosen on purpose, so the message
   "N of N published variants were approved by an agent only" no longer counts as a warning, and a strict build (`ctm-assessment: strict: true`)
   no longer stops on it. `history.publication` now returns `notes` (information only) beside `warnings`; the ctm-stack card result carries the
