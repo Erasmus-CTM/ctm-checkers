@@ -130,6 +130,7 @@ _SLOW = ('zeta', 'bernoulli', 'euler', 'tribonacci', 'partition', 'npartitions',
          'divisor_sigma', 'mobius', 'genocchi', 'andre', 'stirling', 'legendre', 'chebyshevt', 'chebyshevu', 'hermite', 'laguerre')
 DECIMAL_FREE_BITS = 10 ** 7        # an integer or fraction as big as this is built in about a second
 DECIMAL_BITS = 10 ** 5
+CHEAP_CALL_BITS = 4 * 10 ** 5       # binomial, rf and ff take longer than their size: 1.6 s at 6.7e5 bits, 20 s at 2e6
 
 
 def held_back(local, bits=DECIMAL_BITS):
@@ -212,11 +213,13 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                 n, k = [float(a.evalf(8)) for a in e.args]
                 m = min(abs(k), abs(n - k))
                 node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
+                node = float('inf') if node > CHEAP_CALL_BITS else node
                 for a in e.args:
                     size(a)
             elif type(e).__name__ in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
                 x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
                 node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
+                node = float('inf') if node > CHEAP_CALL_BITS else node
                 for a in e.args:
                     size(a)
             elif type(e).__name__ in _GROWING and type(e).__name__ not in _FAST:
