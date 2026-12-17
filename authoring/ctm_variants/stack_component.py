@@ -278,7 +278,7 @@ def _request(payload, *, backend=None):
         if fresh['source']!=payload['source']:raise VariantError('STACK source changed before saving')
         token=history.write(path,value,base_hash=payload['baseHash'])
     result={'version':1,'manifest':value,'baseHash':token,'records':output,'deployableIds':selected['ids'],
-        'warnings':selected['warnings'],'counters':counters,'payload':payload_data,
+        'warnings':selected['warnings'],'notes':selected['notes'],'counters':counters,'payload':payload_data,
         'payloadJSON':json.dumps(payload_data,ensure_ascii=True)}
     if backend is not None:
         result['nativeRuntime']=native_runtime

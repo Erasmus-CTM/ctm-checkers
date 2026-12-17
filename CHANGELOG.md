@@ -98,6 +98,12 @@ diff (docs/goldens.md).
 
 ### Fixes
 
+- **At `approval: agent`, "approved by an agent only" is a note, not a warning.** The level was chosen on purpose, so the message
+  "N of N published variants were approved by an agent only" no longer counts as a warning, and a strict build (`ctm-assessment: strict: true`)
+  no longer stops on it. `history.publication` now returns `notes` (information only) beside `warnings`; the ctm-stack card result carries the
+  notes too, and the strict check of pull requests prints them under `notes`. At `required` the warning stays, because those variants are
+  left out, and the other warnings (too few approved variants, unapproved variants shown in optional or review mode) are unchanged.
+  Tests: `tests/test_variants_agent_approval.py`.
 - **The README links to the new documentation site** (documentation only, no change to the code). The README points to the new documentation (draft).
 - **Calls that cost far more than their size are held back, no golden row changes.** Only `factorial`, `factorial2`, `gamma`, `fibonacci` and
   `lucas` are sized by the number of bits of their value (so `factorial(20000)` and `20000*factorial(19999)` are still the same number). The

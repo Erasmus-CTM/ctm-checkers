@@ -270,11 +270,13 @@ def approval_level(config):
     return level
 
 
-def check(envelope, *, approval="required"):
+def check(envelope, *, approval="required", notes=None):
     """Run strict CI approval checks after the successful records artifact.
 
     ``approval`` is the level of the trusted configuration, never of the pull
     request: ``required`` counts a person's approvals only, ``agent`` also an agent's.
+    The result is the list of warnings; informational notes are added to ``notes``
+    when the caller passes a list.
 
     Keeping this separate lets zero-approved questions produce review evidence
     while the required check still fails; no authored code is executed here.
@@ -293,6 +295,8 @@ def check(envelope, *, approval="required"):
         if isinstance(target, str) and target.isdecimal():target = int(target)
         selected = history.publication(value["decisions"], records, approval=approval, render_mode="publish", target=target)
         warnings += [question["label"] + ": " + warning for warning in selected["warnings"]]
+        if notes is not None:
+            notes += [question["label"] + ": " + note for note in selected["notes"]]
     return warnings
 
 
@@ -367,14 +371,15 @@ def main(argv=None):
             try:
                 config_path = inside(trusted, args.config)
                 level = approval_level(json.loads(config_path.read_text(encoding="utf-8"))) if config_path.is_file() else "required"
-                warnings = check(value, approval=level)
+                notes = []
+                warnings = check(value, approval=level, notes=notes)
             except Exception:
                 write_step_summary(value, state="Approval check failed; review changed, gone or unapproved variants")
                 summary_written = True
                 raise
             write_step_summary(value, state="Approval check passed")
             summary_written = True
-            print(json.dumps({"passed": True, "warnings": warnings}))
+            print(json.dumps({"passed": True, "warnings": warnings, "notes": notes}))
             return 0
         config = json.loads(inside(trusted, args.config).read_text(encoding="utf-8"))
         approval_level(config)

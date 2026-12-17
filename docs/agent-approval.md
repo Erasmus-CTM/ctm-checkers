@@ -31,8 +31,11 @@ A changed question makes decisions stale for persons and agents alike: the
 variant must be decided again.
 
 At `required`, a variant that only an agent approved is not published, and the
-build says how many there are. At `agent`, the build says how many of the
-published variants were approved by an agent only.
+build warns and says how many there are. At `agent`, the build says how many
+of the published variants were approved by an agent only, as a note and not as a
+warning: the level was chosen on purpose, so a strict build
+(`ctm-assessment: strict: true`) does not stop on it. `history.publication`
+returns the two apart, as `warnings` and `notes`.
 
 ## What a decision records
 
