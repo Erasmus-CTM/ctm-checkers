@@ -40,16 +40,33 @@ def _options(lines):
     return found
 
 
+_HTML_COMMENT = re.compile(r"^ {0,3}<!--")
+_HTML_RAW = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)", re.I)
+
+
 def _blocks(text):
     """Yield (line number, component, options) of the question blocks in a page.
 
-    A block shown as an example inside a longer fence, or inside a block of some
-    other kind, is not a question of the page and is skipped.
+    A block shown as an example inside a longer fence, inside an HTML comment or inside a raw HTML block
+    (``<pre>``, ``<script>``, ``<style>``, ``<textarea>``) is not a question of the page and is skipped.
     """
     lines = text.splitlines()
     index = 0
     while index < len(lines):
-        match = _FENCE.match(lines[index])
+        line = lines[index]
+        if _HTML_COMMENT.match(line):
+            while index < len(lines) and "-->" not in lines[index].split("<!--", 1)[-1]:
+                index += 1
+            index += 1
+            continue
+        raw = _HTML_RAW.match(line)
+        if raw:
+            closing = "</" + raw.group(1).lower() + ">"
+            while index < len(lines) and closing not in lines[index].lower():
+                index += 1
+            index += 1
+            continue
+        match = _FENCE.match(line)
         if not match:
             index += 1
             continue

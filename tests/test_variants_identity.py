@@ -180,3 +180,10 @@ def test_a_stack_request_with_a_label_used_elsewhere_stops_before_any_history_is
         assert "page.qmd (STACK question, line 3)" in str(caught.value)
         assert "other/lesson.qmd (math exercise, line 3)" in str(caught.value)
     assert not (tmp_path / "_variants").exists()
+
+
+def test_examples_in_comments_and_raw_html_are_not_questions(tmp_path):
+    example = MATH_BLOCK % "shown"
+    page(tmp_path, "a.qmd", "<!--\n" + example + "-->\n", "<pre>\n" + example + "</pre>\n", "<!-- one line -->\n", example)
+    assert identity.uses(tmp_path, "shown") == [("a.qmd", "math-exercise", 25)]
+    identity.guard(tmp_path, "shown", file="a.qmd", component="math-exercise")
