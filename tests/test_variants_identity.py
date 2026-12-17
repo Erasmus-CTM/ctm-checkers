@@ -74,6 +74,37 @@ def test_generated_and_installed_folders_are_not_pages(tmp_path):
     assert identity.uses(tmp_path, "x") == [("a.qmd", "ctm-stack", 3)]
 
 
+def test_only_the_pages_that_quarto_builds_are_searched(tmp_path):
+    # A project that lists what it renders: a drafts folder or a test fixture is not part of the build.
+    page(tmp_path, "index.qmd", STACK_BLOCK % "same")
+    page(tmp_path, "tests/fixture.qmd", STACK_BLOCK % "same")
+    page(tmp_path, "drafts/old.qmd", STACK_BLOCK % "same")
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: website\n  render:\n    - index.qmd\n    - tests/*.qmd\n    - '!tests/fixture.qmd'\n")
+    assert identity.uses(tmp_path, "same") == [("index.qmd", "ctm-stack", 3)]
+    identity.guard(tmp_path, "same", file="index.qmd", component="ctm-stack")
+    # A page that is built on its own (quarto render drafts/old.qmd) counts, with the page it clashes with.
+    with pytest.raises(VariantError, match=r"drafts/old\.qmd .*index\.qmd|index\.qmd .*drafts/old\.qmd"):
+        identity.guard(tmp_path, "same", file="drafts/old.qmd", component="ctm-stack")
+
+
+def test_a_profile_file_adds_its_pages_and_a_list_in_the_page_form_works_without_pyyaml(tmp_path, monkeypatch):
+    page(tmp_path, "index.qmd", STACK_BLOCK % "p")
+    page(tmp_path, "review.qmd", STACK_BLOCK % "p")
+    (tmp_path / "_quarto.yml").write_text("project:\n  render:\n    - index.qmd\n")
+    (tmp_path / "_quarto-review.yml").write_text("project:\n  render:\n    - review.qmd\n")
+    assert [item[0] for item in identity.uses(tmp_path, "p")] == ["index.qmd", "review.qmd"]
+    monkeypatch.setitem(sys.modules, "yaml", None)  # an import of PyYAML now fails
+    assert [item[0] for item in identity.uses(tmp_path, "p")] == ["index.qmd", "review.qmd"]
+
+
+def test_book_chapters_are_pages(tmp_path):
+    page(tmp_path, "one.qmd", MATH_BLOCK % "ch")
+    page(tmp_path, "two.qmd", MATH_BLOCK % "ch")
+    page(tmp_path, "notes.qmd", MATH_BLOCK % "ch")
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: book\nbook:\n  chapters:\n    - index.qmd\n    - part: Part\n      chapters:\n        - one.qmd\n        - two.qmd\n")
+    assert [item[0] for item in identity.uses(tmp_path, "ch")] == ["one.qmd", "two.qmd"]
+
+
 def test_dot_form_and_attributes_of_the_fence_are_read(tmp_path):
     page(tmp_path, "a.qmd", "```{.math-exercise}\n#| label: d\n#| variables: |\n#|   a = 1\nx\n```\n",
          "```{.stack-question #card .wide}\n#| label: e\n```\n")

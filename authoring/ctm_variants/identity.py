@@ -18,8 +18,8 @@ import re
 from ctm_variants.model import VariantError
 
 COMPONENTS = {"math-exercise": "math exercise", "ctm-stack": "STACK question"}
-# Folders that hold generated or installed files, never the author's pages.
-SKIPPED = {".git", ".quarto", "_site", "_freeze", "_extensions", "_book", "node_modules", "site_libs", "_variants"}
+# Folders that never hold the author's pages (those that start with _ or . are left out as well).
+SKIPPED = {"node_modules", "site_libs"}
 MAX_FILES, MAX_BYTES = 20000, 4 * 1024 * 1024
 
 _FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})\s*(.*?)\s*$")
@@ -66,34 +66,158 @@ def _blocks(text):
         index = end + 1
 
 
-def uses(project_root, label):
+_INCLUDE = re.compile(r"\{\{<\s*include\s+[\"']?([^\s>\"']+)[\"']?\s*>\}\}")
+
+
+def _config(path):
+    """The ``project:`` and ``book:`` parts of a Quarto configuration file (empty when it cannot be read)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    try:
+        import yaml
+        value = yaml.safe_load(text)
+        return value if isinstance(value, dict) else {}
+    except ImportError:
+        pass
+    except Exception:
+        return {}
+    # Without PyYAML: read only a `render:` list (block or inline), which is all that matters here.
+    items, inside = [], False
+    for line in text.splitlines():
+        inline = re.match(r"^\s+render:\s*\[(.*)\]\s*$", line)
+        if inline:
+            items += [item.strip().strip("\"'") for item in inline.group(1).split(",") if item.strip()]
+        elif re.match(r"^\s+render:\s*$", line):
+            inside = True
+        elif inside and re.match(r"^\s+-\s+\S", line):
+            items.append(line.split("-", 1)[1].strip().strip("\"'"))
+        elif inside and line.strip() and not line.lstrip().startswith("#"):
+            inside = False
+    return {"project": {"render": items}} if items else {}
+
+
+def _chapters(value):
+    """Every file name inside a ``book:`` chapters list, however it is nested in parts."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _chapters(item)
+    elif isinstance(value, dict):
+        for key in ("file", "href", "chapters"):
+            yield from _chapters(value.get(key))
+
+
+def _expand(root, patterns):
+    """The files that a ``render:`` list names. A name that begins with ``!`` takes files out again."""
+    chosen, removed = set(), set()
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            continue
+        negative = pattern.startswith("!")
+        pattern = pattern.lstrip("!").strip()
+        if not pattern or pattern.startswith("/") or ".." in Path(pattern).parts:
+            continue
+        found = set()
+        for path in root.glob(pattern):
+            if path.is_dir():
+                found.update(path.rglob("*.qmd"))
+            elif path.suffix == ".qmd":
+                found.add(path)
+        (removed if negative else chosen).update(found)
+    return chosen - removed
+
+
+def _walk(root):
+    """Quarto's own default: every .qmd file, except in folders (and files) whose names start with ``_`` or ``.``."""
+    for folder, names, files in os.walk(root):
+        names[:] = sorted(name for name in names if name not in SKIPPED and not name.startswith((".", "_"))
+                          and not name.endswith("_files"))
+        for name in sorted(files):
+            if name.endswith(".qmd") and not name.startswith((".", "_")):
+                yield Path(folder) / name
+
+
+def pages(project_root, also=()):
+    """The files that Quarto builds for a project, and the files they include.
+
+    The pages are those that ``project: render:`` lists in ``_quarto.yml`` or in a profile file
+    (``_quarto-<profile>.yml``). With no such list they are all ``.qmd`` files outside folders that begin with
+    ``_`` or ``.`` (a folder of drafts, tests or old copies that the project does not render is therefore not
+    searched). ``also`` names pages that are built on their own (``quarto render page.qmd``). Included files
+    (``{{< include file >}}``) are followed.
+    """
+    root = Path(project_root).resolve()
+    listed, found = False, set()
+    configs = [root / "_quarto.yml", root / "_quarto.yaml"] + sorted(root.glob("_quarto-*.y*ml"))
+    for config in configs:
+        value = _config(config) if config.is_file() else {}
+        project = value.get("project") if isinstance(value.get("project"), dict) else {}
+        render = project.get("render")
+        if isinstance(render, list):
+            listed = True
+            found |= _expand(root, render)
+        book = value.get("book") if isinstance(value.get("book"), dict) else {}
+        for key in ("chapters", "appendices"):
+            for name in _chapters(book.get(key)):
+                if isinstance(name, str) and name.endswith(".qmd") and (root / name).is_file():
+                    listed = True
+                    found.add(root / name)
+    if not listed:
+        found |= set(_walk(root))
+    for name in also:
+        path = Path(name)
+        path = path if path.is_absolute() else root / path
+        if path.suffix == ".qmd" and path.is_file():
+            found.add(path.resolve())
+    result, queue, count = [], sorted(found), 0
+    seen = set()
+    while queue and count < MAX_FILES:
+        path = queue.pop(0).resolve()
+        if path in seen:
+            continue
+        seen.add(path)
+        count += 1
+        try:
+            path.relative_to(root)
+        except ValueError:
+            continue
+        result.append(path)
+        try:
+            if path.stat().st_size > MAX_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name in _INCLUDE.findall(text):
+            target = (root / name.lstrip("/")) if name.startswith("/") else path.parent / name
+            if target.suffix in (".qmd", ".md") and target.is_file():
+                queue.append(target)
+    return sorted(result)
+
+
+def uses(project_root, label, also=()):
     """Every question of the project that keeps a variant history under ``label``.
 
     A math exercise has a history only when it generates variables; every STACK
-    question has one. Returns a sorted list of (file, component, line), with the
-    file as a path relative to the project.
+    question has one. Only the files that Quarto builds count (see ``pages``).
+    Returns a sorted list of (file, component, line), with the file as a path
+    relative to the project.
     """
     root = Path(project_root).resolve()
-    found, seen = [], 0
-    for folder, names, files in os.walk(root):
-        names[:] = sorted(name for name in names if name not in SKIPPED and not name.startswith(".")
-                          and not name.endswith("_files"))
-        for name in sorted(files):
-            if not name.endswith(".qmd"):
-                continue
-            seen += 1
-            path = Path(folder) / name
-            if seen > MAX_FILES or path.stat().st_size > MAX_BYTES:
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            if label not in text:
-                continue
-            for line, component, options in _blocks(text):
-                if options.get("label") == label and (component == "ctm-stack" or "variables" in options):
-                    found.append((path.relative_to(root).as_posix(), component, line))
+    found = []
+    for path in pages(root, also):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if label not in text:
+            continue
+        for line, component, options in _blocks(text):
+            if options.get("label") == label and (component == "ctm-stack" or "variables" in options):
+                found.append((path.relative_to(root).as_posix(), component, line))
     return sorted(found)
 
 
@@ -132,7 +256,7 @@ def guard(project_root, label, *, file, component, manifest=None):
     here = relative(root, file)
     history = Path(manifest) if manifest else Path("_variants") / (label + ".yml")
     shown = relative(root, history) if history.is_absolute() else history.as_posix()
-    places = uses(root, label)
+    places = uses(root, label, also=[here])
     if len(places) > 1:
         raise _clash(label, [_place(*item) for item in places], shown)
     home = places[0][0] if places else here
