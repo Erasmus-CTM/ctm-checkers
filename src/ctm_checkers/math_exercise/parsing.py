@@ -72,13 +72,49 @@ def split_top(s, sep=","):
     return [p.strip() for p in parts if p.strip() != ""]
 
 
+# The assumptions a teacher may declare for a variable (`assume:`). Each word is a SymPy assumption; "positive" and "integer" also imply
+# "real". The words that are not listed here are refused, so that a misspelling is not graded as no assumption.
+ASSUMPTIONS = {
+    "real": {"real": True},
+    "positive": {"positive": True},
+    "nonnegative": {"nonnegative": True},
+    "integer": {"integer": True},
+}
+
+
+def parse_assume(assume, names):
+    """The assumptions that `assume` declares, as {name: {assumption: True}} for the variables `names`.
+
+    `assume: real` applies to every variable of `vars`. `assume: x positive, y integer` names the variable of each assumption (a
+    variable may be named in several entries, and an entry may name several variables: `x y real`). Nothing is assumed
+    for a variable that is not mentioned. A word that is not an assumption, or a variable that `vars` does not declare, raises ValueError."""
+    declared = {}
+    text = assume.strip() if isinstance(assume, str) else ""
+    if not text:
+        return declared
+    for entry in text.split(","):
+        words = entry.split()
+        if not words:
+            continue
+        word = words[-1].lower()
+        if word not in ASSUMPTIONS:
+            raise ValueError("unknown assumption '%s' (use real, positive, nonnegative or integer)" % words[-1])
+        targets = words[:-1] or list(names)
+        for name in targets:
+            if name not in names:
+                raise ValueError("'%s' is in assume but not in vars" % name)
+            declared.setdefault(name, {}).update(ASSUMPTIONS[word])
+    return declared
+
+
 # The names an answer may use: the exercise's variables (`vars`, separated by
 # spaces or commas) as symbols, and `inf` for oo unless it is a variable.
-def build_locals(vars):
+# `assume` (see parse_assume) gives some of the symbols an assumption; it is used for the key and the answer alike.
+def build_locals(vars, assume=""):
     _local = {}
-    if vars.strip():
-        for _v in vars.replace(",", " ").split():
-            _v = _v.strip()
-            if _v: _local[_v] = symbols(_v)
+    names = [_v.strip() for _v in vars.replace(",", " ").split() if _v.strip()] if vars.strip() else []
+    declared = parse_assume(assume, names)
+    for _v in names:
+        _local[_v] = symbols(_v, **declared.get(_v, {}))
     _local.setdefault("inf", oo)
     return _local

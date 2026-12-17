@@ -159,6 +159,8 @@ their names without `_math_`:
 | `_math_student`, `_math_correct`, `_math_vars`, `_math_mode`, `_math_reject`, `_math_tolerance`, `_math_decplaces`, `_math_sigfigs`, `_math_form` | `student`, `correct`, `vars`, `mode`, `reject`, `tolerance`, `decplaces`, `sigfigs`, `form` (strings) |
 | `_math_partial_credit` | `partial_credit` (boolean) |
 | `_math_form_credit` | `form_credit` (a finite number; an integral value arrives as `int`, as Pyodide converted it) |
+| (new) `assume` | `assume` (a string: `real`, `positive`, `nonnegative`, `integer`, or `x positive, y integer`; only when set) |
+| (new) `same-domain`, `exact-value` | `same_domain`, `exact_value` (booleans; only when true) |
 | `_math_response_json` (JSON text) | `response` (the same JSON as a value) |
 | `_math_checker` | `checker` |
 

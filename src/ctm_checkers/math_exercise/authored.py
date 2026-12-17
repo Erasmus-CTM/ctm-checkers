@@ -165,7 +165,7 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     mode = options.get("mode", "equivalent")
     if mode not in ("equivalent", "numeric", "exact", "set", "string", "string_ci", "custom"):
         raise ValueError("unknown math-exercise mode: " + mode)
-    local = build_locals(options.get("vars", ""))
+    local = build_locals(options.get("vars", ""), str(options.get("assume", "")))
     local.update(variables or {})
     local.update(options.get("question-variables", {}))
     keys = teacher if teacher is not None else options.get("teacher")
@@ -190,6 +190,12 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     teacher_text = [] if context is not None else [str(value) if isinstance(value, str) else input_text(value) for value in keys]
     defaults = {key: str(options.get(key, "")) for key in (
         "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
+    # the options that most exercises do not use are in the request only when set
+    if str(options.get("assume", "")).strip():
+        defaults["assume"] = str(options["assume"])
+    for option, field in (("same-domain", "same_domain"), ("exact-value", "exact_value")):
+        if options.get(option) in (True, "true"):
+            defaults[field] = True
     partial = options.get("partial-credit", False) in (True, "true")
     try:
         form_credit = float(options.get("form-credit", 0.5))

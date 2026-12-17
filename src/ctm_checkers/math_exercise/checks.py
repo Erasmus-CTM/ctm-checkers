@@ -153,7 +153,7 @@ def has_decimals(student, correct, a, b):
     return bool(a.atoms(Float) or b.atoms(Float) or re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", student + " " + correct))
 
 
-def agree(student, correct, a, b, local, noise=_NOISE):
+def agree(student, correct, a, b, local, noise=_NOISE, exact_value=False):
     """True if the answer and the key are the same number, a and b being the two parsed as usual.
 
     With no decimal number in either, same_number decides. With one, the difference is taken on the exact values
@@ -177,6 +177,18 @@ def agree(student, correct, a, b, local, noise=_NOISE):
     if pair is None:
         return bool(a == b)
     ar, br = pair
+    if exact_value:
+        # `exact-value`: no allowance for the noise of a decimal number. Every decimal is the rational it is written as, and the
+        # two values are the same only when their difference is exactly 0 (0.5 is 1/2, 0.33333333333 is not 1/3).
+        if too_big_power(ar) or too_big_power(br):
+            return bool(a == b)
+        ar, br = built(ar), built(br)
+        if ar.has(Limit, Derivative) or br.has(Limit, Derivative):
+            ar, br = _evaluated(ar), _evaluated(br)
+        try:
+            return bool(simplify(ar - br) == 0)
+        except (OverflowError, TypeError, ValueError):
+            return False
     written = written_scale(correct, exact=True)
     if too_big_power(ar) or too_big_power(br):
         # a power of millions of digits is not built: the difference is read at 30 digits, and never in floating point
@@ -308,6 +320,19 @@ def num_equal(sv, cv, request, exact=None):
     return abs(sv - cv) <= max(1e-8 * abs(cv), 1e-15 * written_scale(request["correct"]))
 
 
+def _same_domain_texts(student, correct, local, a, b):
+    """The `same-domain` test, on the two texts parsed without simplification (SymPy would cancel (x - 1)/(x - 1) while parsing, and
+    the answer would lose the point where it is undefined). The values parsed as usual are the fallback."""
+    from .domain import same_domain
+
+    def unevaluated(text, fallback):
+        try:
+            return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS, evaluate=False)
+        except Exception:
+            return fallback
+    return same_domain(unevaluated(student, a), unevaluated(correct, b))
+
+
 def check(request):
     if request.get("generated") is True:
         from .generated import admit_generated_check
@@ -320,7 +345,9 @@ def check(request):
             ok = s == c
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _local = build_locals(request["vars"])
+        _local = build_locals(request["vars"], request.get("assume", ""))
+        exact_value = request.get("exact_value") is True
+        same_domain = request.get("same_domain") is True
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
@@ -332,9 +359,11 @@ def check(request):
                 found = None
                 for position in unmatched:
                     ci = c_items[position]
-                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8)
+                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_value=exact_value)
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
+                    if same and same_domain and not _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
+                        same = False
                     if same:
                         found = position
                         break
@@ -387,10 +416,12 @@ def check(request):
                     ok = agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _eq = agree(request["student"], request["correct"], _ms, _mc, _local)
+        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_value=exact_value)
         if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
+            return {"status": "wrong", "score": 0.0}
+        if same_domain and not _same_domain_texts(request["student"], request["correct"], _local, _ms, _mc):
             return {"status": "wrong", "score": 0.0}
         if mode == "exact":
             if not same_form(_ms, _mc):

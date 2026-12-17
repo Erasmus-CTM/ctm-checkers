@@ -81,6 +81,21 @@ diff (docs/goldens.md).
 
 ### Features
 
+- **Three opt-in grading options for exercises where ordinary equivalence is not what the task asks. No verdict changes unless a request sets one (no golden row changes).**
+  The request fields are optional and are left out by every exercise that does not use them.
+  - `assume` (a string): what is known about the variables of `vars`, for the key and the answer alike. `real`, `positive`, `nonnegative` or `integer` applies to every variable;
+    `x positive, y integer` names them (`x y real` names two). With `assume: real`, the key `sqrt(x^2)` accepts `Abs(x)`; with `positive`, it accepts `x`. Without it a variable may be any
+    complex number and `Abs(x)` is not accepted for `sqrt(x^2)`, as before. An unknown word, or a variable that is not in `vars`, is an error, not a silent default.
+    `build_locals(vars, assume="")` and `parse_assume` in `parsing.py`; `symbols(vars)` and custom checkers are unchanged.
+  - `same_domain` (a boolean): after the answer is equivalent to the key, it must also be defined at the same real points. `x+1` no longer accepts `(x^2-1)/(x-1)`, and
+    `(x^2-1)/(x-1)` no longer accepts `x+1`. The two expressions are parsed without simplification, so that `(x-1)*(x+1)/(x-1)` keeps its gap, and compared where it is most likely to differ: the
+    real zeros of every denominator, of every root or logarithm argument and of the cosine or sine under a tangent or cotangent (and a point on each side), and a few ordinary points; a step is
+    defined when it is a finite real number (`sqrt(x)**2` is not defined for negative `x`). It respects `assume`. It cannot prove that two domains are equal: a difference at a point it did not try is not seen.
+    New module `domain.py`. Used in the equivalent, exact and set modes.
+  - `exact_value` (a boolean): no allowance for the noise of a decimal number. Every decimal is the rational it is written as and the difference must be exactly 0, so `0.33333333333` is not `1/3`
+    and `0.3*x` is not `0.30000000000000004*x`, while `0.5` is `1/2` and `0.1+0.2` is `0.3`. Used in the equivalent, exact and set modes. It asks for no written form.
+  Tests: `tests/test_assumptions_domain_exact_value.py` (correct and incorrect answers, SymPy 1.13.3; it also pins how `x^0.5` and `sqrt(x)` are graded in each mode).
+
 - **Agent approval of generated variants: a new level `approval: agent`.** Besides `required` (only decisions made by a person count, still
   the default) and `optional`, the level `agent` publishes a variant that a person or an agent approved. Every decision now records who made
   it: an agent's decision carries `by: agent`, the agent's name (`agent`) and a reason, which is required for approvals and rejections alike;
