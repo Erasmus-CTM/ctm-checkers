@@ -38,7 +38,7 @@ def test_prepare_has_no_card_shell_and_retains_the_real_model():
         assert variant['hash'] == hashlib.sha256(canonical.encode()).hexdigest()
         assert variant['display']['question_html'] == variant['plan']['question_html']
     assert set(data) == {'version', 'id', 'common', 'backend', 'variants', 'review'}
-    assert API == '1.1'
+    assert API == '1.2'
 
 
 def test_prepare_cli_only_writes_json_or_an_error(capsys):
