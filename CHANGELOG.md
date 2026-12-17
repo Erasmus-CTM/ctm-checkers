@@ -6,7 +6,7 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
-## 0.16.0 (Unreleased)
+## 0.17.0 (Unreleased)
 
 ### Grading changes
 
@@ -40,6 +40,20 @@ diff (docs/goldens.md).
     `set` mode.) Each answer is paired with a different item of the key by a largest possible pairing, and the full and the partial
     marks are both counted from it. For the key `1,1.000000015`, `1.000000007,1` and `1,1.000000007` are both correct (the first was
     wrong). Answers in the key's order still need one comparison each.
+
+## 0.16.0 (Unreleased)
+
+### Grading changes
+
+- **BASIS-FEEDBACK: the feedback of `assess_basis` in `#| checker:` code (`ctm_checkers.basis.assess_basis`) names the rows or columns it means, and does not rely on colour; 153 golden rows change in
+  their `feedback` text only (`math_exercise/custom-probes-math-exercise` 147, `authored-math-exercise` 5, `requests-supplement` 1; scores, statuses
+  and verdicts are the same).** The feedback said "Remove or replace the red columns" and named no column, so a student who cannot tell the
+  colours apart had nothing to go on. It now says, for example, "Column 2 is the zero vector. Remove or replace it." or "Column 3 is not in the plane. Remove it." (a zero vector and a vector outside the space are told apart; "Remove it" when the other vectors already span the space) or "Columns 1, 3
+  and 4 belong to the plane, but together they are linearly dependent." Numbers count from 1; the sentences give no count of the basis and no
+  colour. A new optional `vector_length` says how many entries each vector needs; a basis of the wrong size is then marked wrong and told
+  "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." `ctm_checkers.matrix.assess_basis` and the STACK `basis` predicate that
+  uses it keep their earlier wording for now, so no STACK golden row changes here (H2); their wording follows in a change of its own.
+  Tests: `tests/test_basis.py`.
 
 ## 0.15.0 (Unreleased)
 
