@@ -63,7 +63,15 @@ class Levels(unittest.TestCase):
     def test_agent_level_counts_person_or_agent_decisions(self):
         value = by_agent(person(self.base, self.items, "a"), self.items, "b")
         self.assertEqual(self.publish(value, "agent")["ids"], ["a", "b"])
-        self.assertTrue(any("1 of 2 published variants were approved by an agent only" in w for w in self.publish(value, "agent")["warnings"]))
+        # An agent-only approval at this level is chosen on purpose: a note, never a warning (a strict build stops on warnings).
+        chosen = self.publish(value, "agent")
+        self.assertEqual(chosen["notes"], ["1 of 2 published variants were approved by an agent only"])
+        self.assertFalse(any("agent" in w for w in chosen["warnings"]), chosen["warnings"])
+        self.assertEqual(self.publish(person(self.base, self.items, "a"), "agent")["notes"], [])
+        # Where it is a real problem the warning stays: at required they are left out; at optional there is no note.
+        self.assertTrue(any("not published at approval: required" in w for w in self.publish(value, "required")["warnings"]))
+        self.assertEqual(self.publish(value, "required")["notes"], [])
+        self.assertEqual(self.publish(value, "optional")["notes"], [])
         self.assertEqual(self.publish(by_agent(self.base, self.items, "c"), "agent")["ids"], ["c"])
         self.assertEqual(self.publish(person(self.base, self.items, "d"), "agent")["ids"], ["d"])
         with self.assertRaisesRegex(VariantError, "agent variants publishing needs at least one"):
@@ -399,7 +407,8 @@ class StrictCheck(unittest.TestCase):
         self.assertEqual(self.run_check({"version": 1}, agent_only)[0], 1)
         code, out, err = self.run_check({"version": 1, "approval": "agent"}, agent_only)
         self.assertEqual(code, 0, err)
-        self.assertIn("approved by an agent only", out)
+        self.assertFalse(any("agent" in warning for warning in json.loads(out)["warnings"]), out)
+        self.assertTrue(any("approved by an agent only" in note for note in json.loads(out)["notes"]), out)
         for bad in ({"approval": "optional"}, {"approval": None}):
             code, out, err = self.run_check(bad, agent_only)
             self.assertEqual((code, "approval must be required or agent" in err), (1, True), bad)

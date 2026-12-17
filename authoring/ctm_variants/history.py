@@ -112,6 +112,12 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
     by a person only, ``agent`` counts decisions by a person or by an agent, and
     ``optional`` lets variants without an approval publish too. A rejection by
     anyone keeps a variant out of every level.
+
+    The result has ``warnings`` (things the teacher should look at, which a strict
+    build stops on) and ``notes`` (information only). That some published variants
+    were approved by an agent only is a note at ``agent``, because that level was
+    chosen on purpose, and a warning at ``required``, where those variants are
+    left out.
     """
     from ctm_variants.model import classify
     if approval not in APPROVAL_LEVELS or render_mode not in ("publish", "preview", "review"):
@@ -142,7 +148,7 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
         raise VariantError(message)
     selected = [item["id"] for item in candidates if item["id"] in approved or
                 ((approval == "optional" or render_mode != "publish") and item["id"] not in rejected)]
-    warnings = []
+    warnings, notes = [], []
     if len(approved) < target:
         warnings.append("{} current approved variants; target {}".format(len(approved), target))
     if any(key not in approved for key in selected):
@@ -150,8 +156,8 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
     if approval == "required" and agent_only:
         warnings.append("{} current variants approved by an agent only are not published at approval: required".format(len(agent_only)))
     if approval == "agent" and agent_only:
-        warnings.append("{} of {} published variants were approved by an agent only".format(len(agent_only), len(approved)))
-    return {"ids": selected, "warnings": warnings}
+        notes.append("{} of {} published variants were approved by an agent only".format(len(agent_only), len(approved)))
+    return {"ids": selected, "warnings": warnings, "notes": notes}
 
 
 def load(path, question):
