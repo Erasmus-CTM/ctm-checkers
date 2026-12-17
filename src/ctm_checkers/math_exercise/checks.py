@@ -11,7 +11,7 @@ from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Exp
 
 from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
-from .written import exact_same, form_problem, same_trivially, same_written
+from .written import written, exact_same, form_problem, same_trivially, same_written
 
 
 def canon_form(expr, form):
@@ -423,7 +423,12 @@ def check(request):
             # The expression that is refused is matched as it is written, so 4*x is not refused for 2*x+2*x. Trivial rewrites of it
             # ((1+x)*(1+x) for (x+1)**2, +0, *1) are caught by the value rule, which never refuses the key's own parse.
             refused = same_written(request["student"], request["reject"], _local)
-            if not refused and not same_written(request["student"], request["correct"], _local):
+            if refused is None:
+                # (an answer or a rejected text that cannot be read: the plain comparison of the values as SymPy parses them)
+                # (when only the rejected text cannot be read, the key's own value is still never refused)
+                _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+                refused = str(_ms) == str(_mr) and (written(request["student"], _local) is None or str(_mr) != str(_mc))
+            elif not refused and not same_written(request["student"], request["correct"], _local):
                 # not the key as written: also the rejected expression with a term 0 or a factor 1 added, or one that has its value
                 # as SymPy parses it ((1+x)*(1+x) for (x+1)**2), unless that is the key's own value
                 refused = same_trivially(request["student"], request["reject"], _local)

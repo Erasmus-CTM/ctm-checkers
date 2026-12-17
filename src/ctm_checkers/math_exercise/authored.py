@@ -152,8 +152,8 @@ def refused_keys(options, keys):
     mode = options.get("mode", "equivalent")
     if mode not in ("equivalent", "exact"):
         return []
-    reject = str(options.get("reject", "")).strip()
-    if mode == "equivalent" and not reject:
+    reject, form = str(options.get("reject", "")).strip(), str(options.get("form", "")).strip()
+    if not (reject or form or mode == "exact"):
         return []
     from . import check
     refused = []
@@ -163,13 +163,11 @@ def refused_keys(options, keys):
         request = {"student": key.strip(), "correct": key.strip(), "mode": mode, "partial_credit": False, "form_credit": 0.5}
         request.update({name: str(options.get(name, "")) for name in ("vars", "reject", "form")})
         request.update(tolerance="", decplaces="", sigfigs="")
-        if mode == "exact" or not request["form"].strip():
-            request["form"] = ""        # (a form that the key itself does not have is not this check)
         try:
             found = check(request)["status"]
         except Exception:
             continue
-        if found == "rejected" or (mode == "exact" and found == "not_exact"):
+        if found in ("rejected", "not_form") or (mode == "exact" and found == "not_exact"):
             refused.append((key.strip(), found))
     return refused
 
@@ -182,6 +180,9 @@ def _require_unrefused_keys(options, keys):
     if found == "rejected":
         raise ValueError("reject: {} is written the same way as the answer you gave ({}), so the page would refuse your own answer. "
                          "Change `reject` to the unfinished expression only, or change the answer.".format(str(options["reject"]).strip(), key))
+    if found == "not_form":
+        raise ValueError("form: {} does not accept the answer you gave ({}), because it is not written in that form. "
+                         "Write the answer in the form you ask students for.".format(str(options["form"]).strip(), key))
     raise ValueError("mode: exact does not accept the answer you gave ({}), because exact mode asks for the answer written exactly as the key, "
                      "and that is written in a form it refuses (a fraction that is not reduced, "
                      "such as 6/8 or 2*x/4). Write the key as you want students to type it.".format(key))

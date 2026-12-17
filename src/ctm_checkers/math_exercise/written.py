@@ -118,6 +118,38 @@ def _mul_factors(node):
     return factors
 
 
+def _without_minus(exponent):
+    """For an exponent with a minus sign as a factor (-1, -x, -1/2): what is left of it (None for -1 itself); else False."""
+    if exponent == S.NegativeOne:
+        return None
+    if isinstance(exponent, Mul):
+        factors = _mul_factors(exponent)
+        if S.NegativeOne in factors:
+            rest = [factor for factor in factors if factor != S.NegativeOne]
+            if rest:
+                return rest[0] if len(rest) == 1 else Mul(*rest, evaluate=False)
+    return False
+
+
+def _reciprocal_power(node, plain):
+    """b**(-e) is written as 1/b**e: x**(-1) is 1/x, x**(-1/2) is 1/sqrt(x), x**(-2) is 1/x**2. None for another power."""
+    rest = _without_minus(node.exp)
+    if rest is False:
+        return None
+    inner = shape(node.base, plain)
+    if rest is not None and shape(rest, plain) != _MARK + "1":
+        inner = shape(Pow(node.base, rest, evaluate=False), plain)
+    return "Pow(" + inner + ",Integer:-1)"
+
+
+def _exp_shape(argument, plain):
+    """exp(a) and E**a are written alike, and exp(-a) is 1/exp(a)."""
+    rest = _without_minus(argument)
+    if rest is False:
+        return "exp(" + shape(argument, plain) + ")"
+    return "Pow(exp(" + (_MARK + "1" if rest is None else shape(rest, plain)) + "),Integer:-1)"
+
+
 def shape(node, plain=False):
     """A text that is the same for two expressions written alike: the same numbers as typed, the same operations, in any order of
     the terms of a sum and the factors of a product, however spaced or bracketed (2x and 2*x are the same). Also the same: exp(a) and
@@ -130,13 +162,16 @@ def shape(node, plain=False):
         return "exp(" + _MARK + "1)"
     if isinstance(node, Pow):
         if node.base is S.Exp1:
-            return "exp(" + shape(node.exp, plain) + ")"
-        inverse = _negative_power(node)
-        if inverse is not None:
-            inner = shape(node.base, plain)
-            return "Pow(" + (inner if inverse == 1 else "Pow(" + inner + "," + _MARK + str(inverse) + ")") + ",Integer:-1)"
+            return _exp_shape(node.exp, plain)
+        reciprocal = _reciprocal_power(node, plain)
+        if reciprocal is not None:
+            return reciprocal
+    if type(node).__name__ == "exp" and len(node.args) == 1:
+        return _exp_shape(node.args[0], plain)
     if type(node).__name__ == "sqrt" and len(node.args) == 1:
         return "Pow(" + shape(node.args[0], plain) + "," + _HALF + ")"
+    if type(node).__name__ == "root" and len(node.args) == 2:
+        return "Pow(" + shape(node.args[0], plain) + ",Pow(" + shape(node.args[1], plain) + ",Integer:-1))"
     if isinstance(node, Add):
         terms = [shape(arg, plain) for arg in _args(node, Add)]
         if plain:
@@ -259,6 +294,11 @@ def _quotient_parts(node):
     return (above, below) if below else None
 
 
+def _is_decimal(node):
+    text = _number_text(node)
+    return text is not None and not _is_integer_text(text)
+
+
 def _whole_part(factors):
     """The product of the whole numbers among the factors (as typed), whether a decimal number is among them, and the other factors."""
     product, decimal, rest = 1, False, []
@@ -327,6 +367,8 @@ def not_in_lowest_terms(tree, strict=False):
         if strict and (sum(1 for factor in _args(node, Mul) if _negative_power(factor) is not None) > 1
                        or any(_has_division(factor) for factor in above + below)):
             return True
+        if strict and any(_is_decimal(inner) for factor in above + below for inner in _nodes(factor)):
+            return True         # a decimal number anywhere in the numerator or denominator (x+0.5)/2
         top, top_decimal, top_rest = _whole_part(above)
         bottom, bottom_decimal, bottom_rest = _whole_part(below)
         if top_decimal or bottom_decimal or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):

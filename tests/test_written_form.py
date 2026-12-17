@@ -374,6 +374,57 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(status('4*x', '3*x', **r), 'wrong')
 
 
+class LastDecisionTests(unittest.TestCase):
+    def exact(self, key, answer):
+        return status(key, answer, mode='exact', vars='x y')
+
+    def test_root_and_combined_pairs_are_the_same_notation(self):
+        for key, answer in [('root(x,3)', 'x^(1/3)'), ('x^(1/3)', 'root(x,3)'), ('root(x,2)', 'sqrt(x)'), ('sqrt(x)', 'root(x,2)'),
+                            ('root(x,2)', 'x^(1/2)'), ('1/sqrt(x)', 'x^(-1/2)'), ('x^(-1/2)', '1/sqrt(x)'), ('1/exp(x)', 'exp(-x)'),
+                            ('exp(-x)', 'E^(-x)'), ('1/exp(x)', 'E^(-x)'), ('1/E^x', 'exp(-x)'), ('1/E', 'exp(-1)'), ('x^(-2)', '1/x^2'),
+                            ('1/root(x,3)', 'x^(-1/3)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(self.exact(key, answer), 'correct')
+
+    def test_other_roots_and_double_minus_stay_other_forms(self):
+        for key, answer in [('root(x,3)', 'x^(1/2)'), ('root(x,3)', 'sqrt(x)'), ('3/4', '(-3)/(-4)'), ('3/4', '-3/-4'),
+                            ('1/sqrt(x)', 'x^(1/2)'), ('exp(x)', 'exp(-x)'), ('1/sqrt(x)', 'x^(-1)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertNotEqual(self.exact(key, answer), 'correct')
+        self.assertEqual(self.exact('root(x,3)', 'x^(1/2)'), 'wrong')
+
+    def test_a_decimal_inside_a_sum_in_a_fraction_is_refused_in_lowest_terms(self):
+        v = dict(vars='x', form='lowest_terms')
+        self.assertEqual(status('(x+1)/(x+2)', '(x+1.0)/(x+2)', **v), 'not_form')
+        self.assertEqual(status('(2*x+1)/4', '(x+0.5)/2', **v), 'not_form')
+        self.assertEqual(status('(x+1)/(x+2)', '(x+1)/(x+2.0)', **v), 'not_form')
+        self.assertEqual(status('(x+1)/(x+2)', '(x+1)/(x+2)', **v), 'correct')
+        self.assertEqual(status('x+0.5', 'x+0.5', **v), 'correct')
+        self.assertEqual(status('(x+0.5)/2', '(x+0.5)/2', mode='exact', vars='x'), 'correct')
+
+    def test_a_text_too_long_to_read_falls_back_to_the_value_rule_for_reject(self):
+        n = 1000
+        long = '+'.join(['x'] * n)
+        r = dict(vars='x', reject=long)
+        self.assertEqual(status(str(n) + '*x', long, **r), 'rejected')
+        self.assertEqual(status(str(n) + '*x', str(n) + '*x', **r), 'correct')
+        self.assertEqual(status(str(n) + '*x', long + '+0', **r), 'rejected')
+
+    def test_the_author_check_reads_form_too(self):
+        page = """```{.math-exercise}
+#| label: sum
+#| form: lowest_terms
+Write one fraction: _[%s]
+```
+"""
+        run = AuthorCheckTests.run_page
+        code, errors, _ = run(self, page % 'x+1/2')
+        self.assertEqual(code, 1)
+        self.assertIn('form: lowest_terms does not accept the answer you gave (x+1/2)', errors)
+        code, errors, _ = run(self, page % '(2*x+1)/2')
+        self.assertEqual((code, errors), (0, ''))
+
+
 class AuthorCheckTests(unittest.TestCase):
     """A reject that matches the author's own answer is reported when the questions are tested."""
 
