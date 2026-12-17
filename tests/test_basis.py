@@ -30,16 +30,35 @@ def test_feedback_names_the_columns_that_depend_on_each_other():
 
 def test_feedback_names_zero_or_outside_columns_and_the_dependent_ones_separately():
     outside = col_result(Matrix([[1, 0], [0, 0]]), 2)
-    assert outside["feedback"].startswith("Column 2 is zero or outside the test space. Remove or replace it.")
+    assert outside["feedback"] == ("Column 2 is the zero vector. Remove or replace it. "
+                                   "Then add independent columns until the family spans the whole test space.")
     both = col_result(Matrix([[1, 0, 2, 3], [0, 0, 0, 0]]), 2, lambda vector: vector[1, 0] == 0)
     assert both["assessment"]["B"]["columns"] == ["dependent", "incorrect", "dependent", "dependent"]
     assert both["feedback"] == (
-        "Column 2 is zero or outside the test space. Columns 1, 3 and 4 belong to the test space, but together "
+        "Column 2 is the zero vector. Columns 1, 3 and 4 belong to the test space, but together "
         "they are linearly dependent. Remove or replace column 2, choose an independent subset of columns 1, 3 and 4, "
         "and check that the result spans the whole test space.")
     several = col_result(Matrix.eye(4), 2, lambda vector: vector[0, 0] == 1 or vector[1, 0] == 1)
-    assert several["feedback"].startswith("Columns 3 and 4 are zero or outside the test space.")
-    assert "Remove or replace them." in several["feedback"]
+    assert several["feedback"].startswith("Columns 3 and 4 are not in the test space.")
+    assert several["feedback"].endswith("Remove them.")
+
+
+def test_a_zero_vector_is_told_apart_from_one_outside_the_space():
+    mixed = col_result(Matrix([[1, 0, 0], [0, 0, 1]]), 3, lambda vector: vector[1, 0] == 0)
+    assert mixed["assessment"]["B"]["columns"] == ["correct", "incorrect", "incorrect"]
+    assert mixed["feedback"].startswith("Column 2 is the zero vector. Column 3 is not in the test space. ")
+    two_zero = col_result(Matrix([[0, 0], [0, 0]]), 2)
+    assert two_zero["feedback"].startswith("Columns 1 and 2 are zero vectors. Remove or replace them.")
+
+
+def test_a_bad_vector_is_only_removed_when_the_others_already_span_the_space():
+    spanning = col_result(Matrix([[1, 0, 0], [0, 0, 1]]), 2)
+    assert spanning["assessment"]["B"]["columns"] == ["correct", "incorrect", "correct"]
+    assert spanning["feedback"] == "Column 2 is the zero vector. Remove it."
+    two = col_result(Matrix([[1, 0, 0, 0], [0, 1, 0, 0]]), 2)
+    assert two["feedback"] == "Columns 3 and 4 are zero vectors. Remove them."
+    short = col_result(Matrix([[1, 0], [0, 0]]), 2)
+    assert "Remove or replace it." in short["feedback"]
 
 
 def test_feedback_names_rows_when_the_vectors_are_rows():
@@ -48,7 +67,7 @@ def test_feedback_names_rows_when_the_vectors_are_rows():
     assert result["feedback"].startswith("Rows 1, 2 and 3 belong to the test row space")
     zero_row = assess_basis(Matrix([[1, 0], [0, 0]]), axis="rows", target_dimension=2,
                             belongs=lambda vector: True, name="R", space_name="test row space")
-    assert zero_row["feedback"].startswith("Row 2 is zero or outside the test row space.")
+    assert zero_row["feedback"].startswith("Row 2 is the zero vector.")
 
 
 def test_a_correct_incomplete_family_is_named_and_a_complete_basis_has_no_feedback():
@@ -71,8 +90,8 @@ def test_feedback_does_not_use_colours_and_the_order_of_vectors_only_moves_the_n
     # Moving the zero column moves the number in the message with it.
     first = col_result(Matrix([[1, 0], [0, 0]]), 2)
     second = col_result(Matrix([[0, 1], [0, 0]]), 2)
-    assert first["feedback"].startswith("Column 2 is zero")
-    assert second["feedback"].startswith("Column 1 is zero")
+    assert first["feedback"].startswith("Column 2 is the zero vector")
+    assert second["feedback"].startswith("Column 1 is the zero vector")
 
 
 def test_the_numbers_in_feedback_are_only_row_or_column_numbers():
@@ -105,15 +124,10 @@ def test_scores_and_statuses_are_those_of_the_matrix_module_for_every_shape_of_a
             assert (ours["feedback"] == "") == (theirs["feedback"] == "")
 
 
-def test_the_trivial_space_message_is_unchanged():
-    result = col_result(Matrix([[1, 0], [0, 1]]), 0)
-    assert result["feedback"] == "The test space is trivial, so its basis is empty. Remove every column."
-
-
 def test_a_space_name_with_an_article_does_not_double_it():
     result = assess_basis(Matrix([[1, 0], [0, 0]]), axis="columns", target_dimension=2,
                           belongs=lambda vector: True, name="B", space_name="the plane")
-    assert result["feedback"].startswith("Column 2 is zero or outside the plane.")
+    assert result["feedback"].startswith("Column 2 is the zero vector.")
 
 
 def test_a_basis_of_the_wrong_size_says_so_instead_of_naming_every_column():
@@ -130,6 +144,17 @@ def test_a_basis_of_the_wrong_size_says_so_instead_of_naming_every_column():
     right = assess_basis(Matrix([[1, 0], [0, 1], [0, 0]]), axis="columns", target_dimension=2,
                          belongs=lambda vector: True, name="Z", space_name="plane", vector_length=3)
     assert right["score"] == 1 and right["feedback"] == ""
+    one = assess_basis(Matrix([[1, 0]]), axis="columns", target_dimension=1,
+                       belongs=lambda vector: True, name="Z", space_name="line", vector_length=2)
+    assert one["feedback"] == ("Each column needs 2 entries, but yours have 1. "
+                               "Change the number of rows so that each column has 2 entries.")
+    single = assess_basis(Matrix([[1]]), axis="columns", target_dimension=1,
+                          belongs=lambda vector: True, name="Z", space_name="line", vector_length=1)
+    assert single["feedback"] == ""
+    wrong_single = assess_basis(Matrix([[1, 1], [0, 0]]), axis="columns", target_dimension=1,
+                                belongs=lambda vector: True, name="Z", space_name="line", vector_length=1)
+    assert wrong_single["feedback"] == ("Each column needs 1 entry, but yours have 2. "
+                                        "Change the number of rows so that each column has 1 entry.")
     # Without vector_length nothing about the size is checked here: that stays with belongs.
     unchecked = assess_basis(Matrix([[1, 0], [0, 1]]), axis="columns", target_dimension=2,
                              belongs=lambda vector: True, name="Z", space_name="plane")

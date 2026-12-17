@@ -25,6 +25,10 @@ def _names(singular, numbers, capital=True):
     return f"{noun}s {', '.join(labels[:-1])} and {labels[-1]}"
 
 
+def _entries(number):
+    return f"{number} entry" if number == 1 else f"{number} entries"
+
+
 def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space", vector_length=None):
     """Assess a row- or column-basis submission without privileging vector order.
 
@@ -61,33 +65,48 @@ def assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="s
     invalid = [i + 1 for i, status in enumerate(statuses) if status == "incorrect"]
     valid = [i + 1 for i, status in enumerate(statuses) if status != "incorrect"]
     dependent = any(status == "dependent" for status in statuses)
-    if valid:
-        family = [vectors[i - 1] for i in valid]
-        rank = int((Matrix.vstack(*family) if axis == "rows" else Matrix.hstack(*family)).rank())
-    else:
-        rank = 0
     space = _bare_noun(space_name)
     target_dimension = int(target_dimension)
 
-    invalid_names, valid_names = _names(singular, invalid), _names(singular, valid)
+    def rank_of_valid():
+        # Only the dependent cases need the rank: an independent family has rank len(valid).
+        if not valid:
+            return 0
+        family = [vectors[i - 1] for i in valid]
+        return int((Matrix.vstack(*family) if axis == "rows" else Matrix.hstack(*family)).rank())
+
+    def problems():
+        zero = [i for i in invalid if all(entry == 0 for entry in vectors[i - 1])]
+        outside = [i for i in invalid if i not in zero]
+        parts = []
+        if zero:
+            parts.append(f"{_names(singular, zero)} {'is the zero vector' if len(zero) == 1 else 'are zero vectors'}.")
+        if outside:
+            parts.append(f"{_names(singular, outside)} {'is' if len(outside) == 1 else 'are'} not in the {space}.")
+        return " ".join(parts)
+
+    valid_names = _names(singular, valid)
     invalid_inline, valid_inline = _names(singular, invalid, False), _names(singular, valid, False)
     valid_verb = "belongs" if len(valid) == 1 else "belong"
-    invalid_verb = "is" if len(invalid) == 1 else "are"
     those = "it" if len(invalid) == 1 else "them"
     if vector_length is not None and len(invalid) == count and has_wrong_size(vectors[0]):
         other = "rows" if axis == "columns" else "columns"
-        feedback = (f"Each {singular} needs {int(vector_length)} entries, but yours have {size(vectors[0])}. "
-                    f"Change the number of {other} so that each {singular} has {int(vector_length)} entries.")
+        needed, have = _entries(int(vector_length)), size(vectors[0])
+        feedback = (f"Each {singular} needs {needed}, but yours have {have}. "
+                    f"Change the number of {other} so that each {singular} has {needed}.")
     elif invalid and dependent:
-        feedback = (f"{invalid_names} {invalid_verb} zero or outside the {space}. "
+        feedback = (f"{problems()} "
                     f"{valid_names} {valid_verb} to the {space}, but together they are linearly dependent. "
                     f"Remove or replace {invalid_inline}, choose an independent subset of {valid_inline}, "
                     f"and check that the result spans the whole {space}.")
     elif invalid:
-        feedback = f"{invalid_names} {invalid_verb} zero or outside the {space}. Remove or replace {those}."
-        if rank < target_dimension:
-            feedback += f" Then add independent {plural} until the family spans the whole {space}."
-    elif dependent and rank == target_dimension:
+        # The valid vectors are independent here, so their rank is their number.
+        if len(valid) >= target_dimension:
+            feedback = f"{problems()} Remove {those}."
+        else:
+            feedback = (f"{problems()} Remove or replace {those}. "
+                        f"Then add independent {plural} until the family spans the whole {space}.")
+    elif dependent and rank_of_valid() == target_dimension:
         feedback = (f"{valid_names} {valid_verb} to the {space}, but together they are linearly dependent. "
                     f"Remove one or more of them until an independent basis remains.")
     elif dependent:
