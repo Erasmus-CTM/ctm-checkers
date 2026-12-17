@@ -15,7 +15,6 @@ math exercise "the same" means the same block text (spaces do not count). For a 
 card it means the same XML file and the same options, including multi-line ones such
 as ``checker:`` and ``tests:``. A translated copy is another question and needs its own label.
 """
-import fnmatch
 import hashlib
 import json
 import os
@@ -27,13 +26,22 @@ from ctm_variants.model import VariantError
 
 COMPONENTS = {"math-exercise": "math exercise", "ctm-stack": "STACK question"}
 # Folders that never hold the author's pages (those that start with _ or . are left out as well).
-SKIPPED = {"node_modules", "site_libs"}
+SKIPPED = {"node_modules", "site_libs", "venv", "env", "renv", "packrat", "rsconnect"}
 # Folders that are left out of the change check as well: output and caches of the build.
-GENERATED = SKIPPED | {"_site", "_book", "_freeze", ".quarto", ".git", "_extensions"}
+# Outside these build folders, the change check also sees potential includes and explicitly named pages.
+GENERATED = {"node_modules", "site_libs", "_site", "_book", "_freeze", ".quarto", ".git", "_extensions"}
 PAGE_SUFFIXES = (".qmd", ".md")
+# Intermediate Markdown that Quarto or knitr can leave beside a rendered page (keep-md: true).
+# Built-in output names follow Quarto 1.8's format aliases; an exact render-list name is still allowed.
+_INTERMEDIATE_MD = re.compile(
+    r"[.-](?:knit|utf8|asciidoc|asciidoctor|beamer|biblatex|bibtex|chunkedhtml|commonmark(?:_x)?|context|"
+    r"csljson|dashboard|docbook[45]?|docx|dokuwiki|dzslides|epub[23]?|fb2|gfm|haddock|html[45]?|icml|ipynb|"
+    r"jats(?:_archiving|_articleauthoring|_publishing)?|jira|json|latex|man|markdown(?:_github|_mmd|_phpextra|_strict)?|"
+    r"markua|md|mediawiki|ms|muse|native|odt|opendocument|opml|org|pdf|plain|pptx|revealjs|rst|rtf|s5|slideous|"
+    r"slidy|tei|texinfo|textile|typst|xwiki|zimwiki)\.md$", re.I)
 MAX_FILES, MAX_BYTES = 50000, 4 * 1024 * 1024
 CACHE = Path(".quarto") / "ctm-variant-labels.json"
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 _FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*(?P<info>.*?)\s*$")
 _QUOTE = re.compile(r"^(?: {0,3}>[ ]?)*")
@@ -42,7 +50,7 @@ _KEY = re.compile(r"^#\| ?(?! )([^:]+?):\s*(.*?)\s*$")
 _FILE_OPTION = re.compile(r"^#\|\s*file:\s*(.*?)\s*$")
 _HTML_RAW = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)", re.I)
 _INCLUDE = re.compile(r"(?<!\{)\{\{<\s*include\s+[\"']?([^\s>\"']+)[\"']?\s*>\}\}")
-_CODE_SPAN = re.compile(r"`[^`\n]*`")
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 _COMMENT = re.compile(r"<!--.*?-->")
 
 
@@ -65,6 +73,40 @@ def _component(info):
     return "math-exercise" if "math-exercise" in names else "ctm-stack" if "stack-question" in names else None
 
 
+def _mask_code_spans(text):
+    """Hide code spans but retain line breaks and real HTML comments, even if a span crosses a line."""
+    pieces, pos = [], 0
+    while pos < len(text):
+        comment = text.find("<!--", pos)
+        span = _CODE_SPAN.search(text, pos)
+        if span and (comment == -1 or span.start() < comment):
+            pieces.append(text[pos:span.start()])
+            pieces.append(re.sub(r"[^\n]", " ", span.group()))
+            pos = span.end()
+        elif comment != -1:
+            close = text.find("-->", comment + 4)
+            if close == -1:
+                pieces.append(text[pos:])
+                break
+            pieces.append(text[pos:close + 3])
+            pos = close + 3
+        else:
+            pieces.append(text[pos:])
+            break
+    return "".join(pieces)
+
+
+def _inline_paragraph(lines, index):
+    """Code spans can cross lines within a paragraph but not blank lines or fenced blocks."""
+    end = index + 1
+    while end < len(lines) and lines[end].strip():
+        line = lines[end][_QUOTE.match(lines[end]).end():]
+        if _FENCE.match(line) or _HTML_RAW.match(line):
+            break
+        end += 1
+    return end, _mask_code_spans("\n".join(lines[index:end])).split("\n")
+
+
 def _scan(text):
     """Yield what a page holds that matters here: ``("block", line, component, lines)`` and ``("include", name)``.
 
@@ -75,6 +117,7 @@ def _scan(text):
     """
     lines = text.splitlines()
     index, list_indent = 0, None
+    paragraph_start, paragraph_end, paragraph = 0, 0, []
     while index < len(lines):
         line = lines[index]
         rest = line[_QUOTE.match(line).end():]
@@ -104,15 +147,16 @@ def _scan(text):
                 yield "block", index + 1, component, body
             index = end + 1
             continue
+        if index >= paragraph_end:
+            paragraph_start = index
+            paragraph_end, paragraph = _inline_paragraph(lines, index)
+        line = _COMMENT.sub("", paragraph[index - paragraph_start])
         if "<!--" in line:
-            plain = _COMMENT.sub("", line)
-            if "<!--" in plain:
+            index += 1
+            while index < len(lines) and "-->" not in lines[index]:
                 index += 1
-                while index < len(lines) and "-->" not in lines[index]:
-                    index += 1
-                index += 1
-                continue
-            line = plain
+            index += 1
+            continue
         if rest.strip():
             indent = len(rest.expandtabs(4)) - len(rest.expandtabs(4).lstrip())
             if _LIST_ITEM.match(rest):
@@ -120,7 +164,7 @@ def _scan(text):
             elif indent == 0:
                 list_indent = None
             if indent < 4 or list_indent is not None:
-                for name in _INCLUDE.findall(_CODE_SPAN.sub("", line)):
+                for name in _INCLUDE.findall(line):
                     yield "include", name
         index += 1
 
@@ -166,58 +210,76 @@ def _chapters(value):
             yield from _chapters(value.get(key))
 
 
+def _page_name(path):
+    name = path.name
+    if (not name.endswith(PAGE_SUFFIXES) or name.startswith((".", "_"))
+            or name.lower() in ("readme.md", "readme.qmd")):
+        return False
+    match = _INTERMEDIATE_MD.search(name)
+    if not match:
+        return True
+    # Quarto also treats e.g. page-html.md as an intermediate of page.qmd. Without such a companion,
+    # a hyphenated name may simply be an ordinary document.
+    return name[match.start()] == "-" and not any(path.with_name(name[:match.start()] + suffix).is_file()
+                                                  for suffix in (*PAGE_SUFFIXES, ".Rmd", ".rmd", ".ipynb"))
+
+
 def _candidates(root):
-    """Every page file of the project outside folders (and files) whose names start with ``_`` or ``.``."""
+    """The files eligible for implicit rendering, including pages named by a glob or by a folder."""
     found = []
     for folder, names, files in os.walk(root):
         names[:] = sorted(name for name in names if name not in SKIPPED and not name.startswith((".", "_"))
                           and not name.endswith("_files"))
         for name in sorted(files):
-            if name.endswith(PAGE_SUFFIXES) and not name.startswith((".", "_")):
-                found.append(Path(folder) / name)
+            path = Path(folder) / name
+            if _page_name(path):
+                found.append(path)
     return found
 
 
 def _expand(root, patterns, candidates):
     """The files that a ``render:`` list names. A name that begins with ``!`` takes files out again.
 
-    The rules are Quarto's own (checked with ``quarto inspect``). For a name that adds pages: without ``*``, ``?`` or ``[`` it
-    is a path from the project folder, one file or every page in a folder (``examples.qmd`` is the file at the top, not one in
-    a subfolder); a pattern with one of those characters and no ``/`` (``*.qmd``) is matched against the file name at every
-    depth; a pattern with a ``/`` (``lessons/*.qmd``) is matched from the project folder, and ``*`` does not cross a ``/``.
-    A name that takes pages out matches a file name at every depth, a folder written with a closing ``/`` (``drafts/``) at every
-    depth, and otherwise a path from the project folder. Pages of a folder that the list adds by its plain name stay.
+    The rules follow Quarto's smart globs (``resolveGlobs``). An exact include name is a path from the project folder,
+    one file or every page in a folder. Globs without a leading ``/`` match at every depth, including ones with a slash
+    (``lessons/*.qmd`` can match ``year/lessons/a.qmd``); ``*`` does not itself cross a slash (use ``**`` for that).
+    Globs and folder names find only the implicit page candidates; an exact file name can name an otherwise skipped page.
+    Exclusions are always smart, even plain names. A folder with a trailing slash or an existing directory at the named
+    path expands to its descendants before matching; a leading slash anchors the match to the root. Quarto removes matched
+    entries before expanding included directories, so pages of a selected directory stay unless the directory itself was removed.
     """
-    chosen, removed, folders = set(), set(), set()
+    chosen, removed = set(), set()
+    candidates = set(candidates)
     for pattern in patterns if isinstance(patterns, list) else [patterns]:
         if not isinstance(pattern, str):
             continue
         negative = pattern.startswith("!")
-        pattern = pattern.lstrip("!").strip().lstrip("/")
+        pattern = pattern.lstrip("!").strip()
+        anchored = pattern.startswith("/")
+        pattern = pattern.lstrip("/")
         slash = pattern.endswith("/")
         pattern = pattern.rstrip("/")
         if not pattern or ".." in Path(pattern).parts:
             continue
         plain = not any(mark in pattern for mark in "*?[")
-        found = set()
-        if negative and "/" not in pattern:
-            found |= {path for path in candidates if fnmatch.fnmatch(path.name, pattern)}
-            found |= {path for path in candidates if slash and any(fnmatch.fnmatch(part, pattern) for part in path.relative_to(root).parts[:-1])}
+        if plain and not negative:
             paths = [root / pattern]
-        elif plain:
-            paths = [root / pattern]
-        elif "/" not in pattern:
-            paths = [path for path in candidates if fnmatch.fnmatch(path.name, pattern)]
         else:
-            paths = list(root.glob(pattern))
+            if slash or (root / pattern).is_dir():
+                pattern += "/**/*"
+            paths = root.glob(pattern if anchored else "**/" + pattern)
         for path in paths:
-            if path.is_dir():
-                pages = {item for item in path.rglob("*") if item.suffix in PAGE_SUFFIXES and item.is_file()}
-                (folders if plain and not negative else found).update(pages)
-            elif path.suffix in PAGE_SUFFIXES and path.is_file():
-                found.add(path)
-        (removed if negative else chosen).update(found)
-    return (chosen - removed) | folders
+            if negative:
+                removed.add(path)
+            elif path.is_dir() or (path.suffix in PAGE_SUFFIXES and path.is_file() and (plain or path in candidates)):
+                chosen.add(path)
+    found = set()
+    for path in chosen - removed:
+        if path.is_dir():
+            found.update(item for item in candidates if item.is_relative_to(path))
+        else:
+            found.add(path)
+    return found
 
 
 def _listed(root, config, candidates):
@@ -253,7 +315,7 @@ def _pages(root):
         found |= pages
         listed = listed or here
     if not listed:
-        found |= {path for path in candidates if path.name.lower() not in ("readme.md", "readme.qmd")}
+        found |= set(candidates)
     for config in sorted(root.glob("_quarto-*.y*ml")):
         found |= _listed(root, config, candidates)[0]
     return sorted(path.resolve() for path in found)
@@ -261,7 +323,8 @@ def _pages(root):
 
 def _signature(root):
     """A short code for the files that decide the answer (pages and configuration files: path, size, modification time)."""
-    digest, count, newest = hashlib.sha256(), 0, 0
+    # A new implementation must not reuse the old index, even when the project files are unchanged.
+    digest, count, newest = hashlib.sha256(Path(__file__).read_bytes()), 0, 0
     for folder, names, files in os.walk(root):
         names[:] = sorted(name for name in names if name not in GENERATED)
         for name in sorted(files):
@@ -274,9 +337,9 @@ def _signature(root):
                 count += 1
                 if count > MAX_FILES:
                     raise VariantError(
-                        "The project has more than {} page files, so the check that every variant label is used only once "
-                        "cannot finish. Move files that are not pages (old copies, data, tools) into a folder whose name "
-                        "starts with an underscore, then build again.".format(MAX_FILES))
+                        "The project has more than {} page or configuration files, so the check that every variant label is "
+                        "used only once cannot finish. Move files that are not used in the course (old copies, documentation "
+                        "from installed tools) outside the project folder, then build again.".format(MAX_FILES))
                 newest = max(newest, stat.st_mtime_ns)
                 digest.update("{}\0{}\0{}\n".format(path.relative_to(root).as_posix(), stat.st_size, stat.st_mtime_ns).encode())
     return digest.hexdigest(), newest
@@ -356,6 +419,8 @@ def _index(root):
             continue
         entries += _entries(root, top, memo)
     # A file that changed in the last two seconds could change again without a new modification time: do not keep it.
+    # As with any size/mtime cache, a replacement that restores both attributes (for example with touch -r)
+    # needs the cache removed to force a fresh scan.
     if newest < time.time_ns() - 2_000_000_000:
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -467,3 +532,4 @@ def _recorded_owner(path):
 def stamp(value, file, component):
     """A copy of a history that records the question it belongs to (its page and component)."""
     return dict(value, owner={"file": file, "component": component})
+

@@ -89,6 +89,39 @@ def test_generated_and_installed_folders_are_not_pages(tmp_path):
     assert identity.uses(tmp_path, "x") == [("a.qmd", "ctm-stack", 3)]
 
 
+def test_folder_and_glob_render_lists_skip_files_that_are_not_pages(tmp_path):
+    page(tmp_path, "lesson/active.qmd", MATH_BLOCK % "shared")
+    paths = ("lesson/_draft.qmd", "lesson/.draft.qmd", "lesson/_drafts/old.qmd",
+             "lesson/.drafts/old.qmd", "lesson/active_files/old.qmd", "lesson/venv/old.qmd",
+             "lesson/env/old.qmd", "lesson/renv/old.qmd", "lesson/README.md",
+             "lesson/active.html.md", "lesson/active.pdf.md", "lesson/active.knit.md",
+             "lesson/active.dashboard.md", "lesson/active-html.md")
+    for name in paths:
+        page(tmp_path, name, MATH_OTHER % "shared")
+    page(tmp_path, "lesson/notes.en.md", MATH_BLOCK % "ordinary")
+    page(tmp_path, "lesson/notes-html.md", MATH_BLOCK % "ordinary-hyphen")
+    config = tmp_path / "_quarto.yml"
+    for patterns in (["lesson"], ["lesson/**/*.qmd", "lesson/**/*.md"], ["*.qmd", "*.md"]):
+        config.write_text("project:\n  render: " + json.dumps(patterns) + "\n")
+        assert identity.uses(tmp_path, "shared") == [("lesson/active.qmd", "math-exercise", 3)]
+        assert identity.uses(tmp_path, "ordinary") == [("lesson/notes.en.md", "math-exercise", 3)]
+        assert identity.uses(tmp_path, "ordinary-hyphen") == [("lesson/notes-html.md", "math-exercise", 3)]
+    # An exact file name is a deliberate selection, even when ignored by an implicit scan.
+    config.write_text("project:\n  render: [lesson/active.qmd, lesson/_draft.qmd]\n")
+    assert [use[0] for use in identity.uses(tmp_path, "shared")] == ["lesson/_draft.qmd", "lesson/active.qmd"]
+    with pytest.raises(VariantError, match="more than one question"):
+        identity.guard(tmp_path, "shared", file="lesson/active.qmd", component="math-exercise")
+
+
+def test_default_render_ignores_readme_and_kept_markdown_but_not_normal_names(tmp_path):
+    page(tmp_path, "page.qmd", MATH_BLOCK % "same")
+    for name in ("page.html.md", "page.knit.md", "page.typst.md", "README.md"):
+        page(tmp_path, name, MATH_OTHER % "same")
+    page(tmp_path, "page.en.md", MATH_OTHER % "translation")
+    assert identity.uses(tmp_path, "same") == [("page.qmd", "math-exercise", 3)]
+    assert identity.uses(tmp_path, "translation") == [("page.en.md", "math-exercise", 3)]
+
+
 def test_only_the_pages_that_quarto_builds_are_searched(tmp_path):
     # A project that lists what it renders: a drafts folder or a test fixture is not part of the build.
     page(tmp_path, "index.qmd", STACK_BLOCK % "same")
@@ -304,6 +337,17 @@ def test_a_comment_that_starts_in_the_middle_of_a_line_hides_a_question(tmp_path
     assert identity.uses(tmp_path, "h") == [("a.qmd", "math-exercise", 15)]
 
 
+def test_comment_delimiter_in_a_code_span_does_not_hide_later_questions(tmp_path):
+    page(tmp_path, "a.qmd", "Type `<!--` to start a comment.\n", MATH_BLOCK % "one",
+         "A longer span ``text ` <!--`` does not start a comment either.\n", MATH_BLOCK % "two",
+         "A span can cross a line: `code\n<!-- inside span` yes.\n", MATH_BLOCK % "three",
+         "<!-- A real comment with a backtick `\n" + MATH_OTHER % "hidden" + "-->\n")
+    assert identity.uses(tmp_path, "one")
+    assert identity.uses(tmp_path, "two")
+    assert identity.uses(tmp_path, "three")
+    assert not identity.uses(tmp_path, "hidden")
+
+
 def test_an_include_in_code_or_a_comment_is_not_followed(tmp_path):
     page(tmp_path, "_inc/t.qmd", MATH_OTHER % "n")
     page(tmp_path, "a.qmd", MATH_BLOCK % "n", "````markdown\n{{< include _inc/t.qmd >}}\n````\n", "<!-- {{< include _inc/t.qmd >}} -->\n",
@@ -348,11 +392,33 @@ def test_the_project_is_scanned_once_and_again_when_a_page_changes(tmp_path, mon
 
 
 def test_a_project_with_too_many_page_files_is_reported(tmp_path, monkeypatch):
-    for name in ("a", "b", "c"):
-        page(tmp_path, name + ".qmd", MATH_BLOCK % name)
+    for name in ("a.qmd", "_drafts/old.qmd", ".venv/lib/help.md"):
+        page(tmp_path, name, MATH_BLOCK % "a")
     monkeypatch.setattr(identity, "MAX_FILES", 2)
-    with pytest.raises(VariantError, match="more than 2 page files.*underscore"):
+    with pytest.raises(VariantError, match="more than 2 page or configuration files.*outside the project folder"):
         build(tmp_path, "a", "a.qmd")
+
+
+def test_a_new_identity_implementation_invalidates_an_old_cache(tmp_path):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "t")
+    old_times(tmp_path)
+    assert identity.uses(tmp_path, "t") == [("a.qmd", "math-exercise", 3)]
+    cache = tmp_path / identity.CACHE
+    previous = json.loads(cache.read_text())
+    previous["version"] -= 1
+    previous["entries"] = []
+    cache.write_text(json.dumps(previous))
+    assert identity.uses(tmp_path, "t") == [("a.qmd", "math-exercise", 3)]
+
+
+def test_the_cache_signature_includes_the_identity_implementation(tmp_path, monkeypatch):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "t")
+    implementation = tmp_path / "implementation.py"
+    implementation.write_text("# old version\n")
+    monkeypatch.setattr(identity, "__file__", str(implementation))
+    previous = identity._signature(tmp_path)[0]
+    implementation.write_text("# new version\n")
+    assert identity._signature(tmp_path)[0] != previous
 
 
 def test_a_history_with_a_key_this_version_does_not_know_still_loads():
@@ -392,6 +458,7 @@ def test_a_render_list_follows_quarto_for_names_globs_and_folders(tmp_path):
     assert listed("examples.qmd") == ["examples.qmd"]  # a plain name is the file at the top, not one in a subfolder
     assert listed("*.qmd") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
     assert listed("sub/*.qmd") == ["sub/examples.qmd", "sub/other.qmd"]
+    assert listed("sub/**/*.qmd") == ["sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
     assert listed("examples.qmd", "sub") == ["examples.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
     assert listed("ex*.qmd") == ["examples.qmd", "sub/deep/examples.qmd", "sub/examples.qmd"]
     assert listed("*.qmd", "!examples.qmd") == ["a.qmd", "other/x.qmd", "sub/other.qmd"]
@@ -402,3 +469,21 @@ def test_a_render_list_follows_quarto_for_names_globs_and_folders(tmp_path):
     assert listed("*.qmd", "!sub/deep") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/examples.qmd", "sub/other.qmd"]
     assert listed("*.qmd", "!sub/*.qmd") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/deep/examples.qmd"]
     assert listed("*.qmd", "!/a.qmd") == ["examples.qmd", "other/x.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
+
+
+def test_smart_globs_with_slashes_match_at_any_depth_unless_anchored(tmp_path):
+    paths = ("a.qmd", "lessons/a.qmd", "lessons/deep/b.qmd", "year/lessons/c.qmd", "year/lessons/deep/d.qmd")
+    for name in paths:
+        page(tmp_path, name, MATH_BLOCK % "l")
+
+    def listed(*patterns):
+        (tmp_path / "_quarto.yml").write_text("project:\n  render: " + json.dumps(patterns) + "\n")
+        return [item[0] for item in identity.uses(tmp_path, "l")]
+
+    assert listed("lessons/*.qmd") == ["lessons/a.qmd", "year/lessons/c.qmd"]
+    assert listed("/lessons/*.qmd") == ["lessons/a.qmd"]
+    assert listed("*.qmd", "!lessons") == ["a.qmd"]
+    assert listed("*.qmd", "!/lessons") == ["a.qmd", "year/lessons/c.qmd", "year/lessons/deep/d.qmd"]
+    assert listed("*.qmd", "!/a.qmd") == sorted(paths[1:])
+    assert listed("lessons", "!lessons") == ["lessons/a.qmd", "lessons/deep/b.qmd"]
+

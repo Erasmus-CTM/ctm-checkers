@@ -3,7 +3,9 @@ moved verbatim; stack-sympy's basis_helper.py holds the same function and
 moves here with its engine). The one line that is not verbatim is
 `space_name = _bare_noun(space_name)` in assess_basis (a leading "the"/"a" of
 the name is dropped); tests/stack/test_python_basis.py hashes the function
-without that line."""
+without that line. This function keeps its colour wording; the STACK `basis`
+predicate below writes its feedback with ctm_checkers.basis.assess_basis, which
+names the rows or columns, and uses this one only through that."""
 import re
 
 from sympy import Matrix, zeros
@@ -119,6 +121,9 @@ def rational_matrix(value):
 
 
 def basis(student, teacher, options):
+    # The feedback names the rows or columns it means and does not rely on colour: the one
+    # text function of ctm_checkers.basis (it takes its scores and statuses from assess_basis above).
+    from .basis import assess_basis
     space = options.get("space")
     # An invalid reference is an author error; invalid student entries are input feedback.
     reference = rational_matrix(teacher)
@@ -146,7 +151,7 @@ def basis(student, teacher, options):
         return {"valid": False, "correct": False, "feedback": str(exc)}
     submitted_ambient = submitted.rows if axis == "columns" else submitted.cols
     result = assess_basis(submitted, axis=axis, target_dimension=int(dimension),
-                          name="answer", space_name=space_name,
+                          name="answer", space_name=space_name, vector_length=int(ambient),
                           belongs=lambda vector: submitted_ambient == ambient and belongs(vector))
     statuses = result["assessment"]["answer"][axis]
     count = submitted.cols if axis == "columns" else submitted.rows
