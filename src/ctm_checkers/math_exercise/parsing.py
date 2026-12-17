@@ -72,13 +72,68 @@ def split_top(s, sep=","):
     return [p.strip() for p in parts if p.strip() != ""]
 
 
-# The names an answer may use: the exercise's variables (`vars`, separated by
-# spaces or commas) as symbols, and `inf` for oo unless it is a variable.
-def build_locals(vars):
+# What a teacher may say about a variable in `vars`: `vars: x real, n integer`. Each word is a SymPy assumption; "positive" and "integer"
+# also imply "real". A variable with no word may be any complex number, as always.
+KINDS = {
+    "real": {"real": True},
+    "positive": {"positive": True},
+    "nonnegative": {"nonnegative": True},
+    "integer": {"integer": True},
+}
+
+
+def parse_vars(text):
+    """The variables of a `vars` text and what is said about each: (names, {name: kind word}).
+
+    Entries are separated by commas or spaces, and a kind word stands directly after its variable (`x real, y positive`, `x y`).
+    Only the four kind words, written in lowercase, are kinds. Every other word is a variable, as it always was (`x_real`, `rel`,
+    `Real`, `theta`): a misspelt kind is caught when the page is built, not here, so no valid variable name is refused. A kind
+    word with no variable before it, or a second kind for one variable, raises ValueError, with the message that the teacher reads."""
+    names, kinds, last = [], {}, None
+    tokens = text.replace(",", " ").split() if isinstance(text, str) else []
+    for token in tokens:
+        if token in KINDS:
+            if last is None:
+                raise ValueError("vars: the word '%s' must stand after a variable, for example 'x %s'" % (token, token))
+            if last in kinds:
+                raise ValueError("vars: '%s' has two kinds ('%s' and '%s'); write one for each variable" % (last, kinds[last], token))
+            kinds[last] = token
+            continue
+        if token not in names:
+            names.append(token)
+        last = token
+    return names, kinds
+
+
+def normalized_kinds(kinds):
+    """The kinds of a variable as one text, `x real, n integer` (what the request field var_kinds holds)."""
+    return ", ".join("%s %s" % (name, kind) for name, kind in kinds.items())
+
+
+def parse_kinds(text, names):
+    """The kinds of the request field var_kinds (`x real, n integer`) as {name: kind word}; a name that is not a variable of `vars` raises ValueError."""
+    kinds = {}
+    for entry in (text or "").split(","):
+        words = entry.split()
+        if not words:
+            continue
+        if len(words) != 2 or words[1].lower() not in KINDS:
+            raise ValueError("var_kinds: write each entry as a variable and a kind, 'x positive, n integer'")
+        if words[0] not in names:
+            raise ValueError("'%s' has a kind but is not in vars" % words[0])
+        kinds[words[0]] = words[1].lower()
+    return kinds
+
+
+# The names an answer may use: the exercise's variables (`vars`) as symbols, and `inf` for oo unless it is a variable. A kind word in
+# `vars`, or the request's var_kinds, gives the symbol its assumption; the key and the answer are read with the same symbols.
+def build_locals(vars, kinds="", plain=False):
     _local = {}
-    if vars.strip():
-        for _v in vars.replace(",", " ").split():
-            _v = _v.strip()
-            if _v: _local[_v] = symbols(_v)
+    names, given = parse_vars(vars)
+    given.update(parse_kinds(kinds, names))
+    if plain:       # the same names with no kind: for judging how an answer is written (see checks.check)
+        given = {}
+    for _v in names:
+        _local[_v] = symbols(_v, **KINDS[given[_v]]) if _v in given else symbols(_v)
     _local.setdefault("inf", oo)
     return _local

@@ -10,7 +10,7 @@ from math import isfinite
 from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
-from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
+from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, exact_same, form_problem, same_trivially, same_written
 
 
@@ -154,7 +154,7 @@ def has_decimals(student, correct, a, b):
     return bool(a.atoms(Float) or b.atoms(Float) or re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", student + " " + correct))
 
 
-def agree(student, correct, a, b, local, noise=_NOISE):
+def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     """True if the answer and the key are the same number, a and b being the two parsed as usual.
 
     With no decimal number in either, same_number decides. With one, the difference is taken on the exact values
@@ -178,6 +178,27 @@ def agree(student, correct, a, b, local, noise=_NOISE):
     if pair is None:
         return bool(a == b)
     ar, br = pair
+    if exact_only:
+        # `decimals: exact`: no allowance for the noise of a decimal number. Every decimal is the rational it is written as, and the
+        # two values are the same only when their difference is exactly 0 (0.5 is 1/2, 0.33333333333 is not 1/3). Where SymPy cannot
+        # decide whether a difference is 0 (cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) against -0.5), the 50-digit reading that exact
+        # answers without decimals get decides, and a power of millions of digits is read at 30 digits.
+        if too_big_power(ar) or too_big_power(br):
+            if unreadable_power(ar) or unreadable_power(br):
+                return bool(a == b)
+            try:
+                value = Add(ar, Mul(S.NegativeOne, br, evaluate=False), evaluate=False).evalf(30)
+                return bool(value.is_Number and abs(value) <= Rational(1, 10 ** 25) * max(S.One, _size(br)))
+            except (OverflowError, TypeError, ValueError, ZeroDivisionError):
+                return False
+        ar, br = built(ar), built(br)
+        if ar.has(Limit, Derivative) or br.has(Limit, Derivative):
+            ar, br = _evaluated(ar), _evaluated(br)
+        try:
+            difference = simplify(ar - br)
+            return bool(difference == 0) or (isinstance(difference, Expr) and same_number(ar, br, difference))
+        except (OverflowError, TypeError, ValueError):
+            return False
     written = written_scale(correct, exact=True)
     if too_big_power(ar) or too_big_power(br):
         # a power of millions of digits is not built: the difference is read at 30 digits, and never in floating point
@@ -402,6 +423,20 @@ def maximum_matching(left, right, adjacent):
     return matched
 
 
+def _same_domain_texts(student, correct, local, a, b):
+    """The `check-domain` test, on the two texts parsed without simplification (SymPy would cancel (x - 1)/(x - 1) while parsing, and
+    the answer would lose the point where it is undefined). The values parsed as usual are the fallback. None when the domains agree
+    where it looked, else the first difference (domain.domain_difference)."""
+    from .domain import domain_difference
+
+    def unevaluated(text, fallback):
+        try:
+            return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS, evaluate=False)
+        except Exception:
+            return fallback
+    return domain_difference(unevaluated(student, a), unevaluated(correct, b))
+
+
 def check(request):
     if request.get("generated") is True:
         from .generated import admit_generated_check
@@ -414,7 +449,15 @@ def check(request):
             ok = s == c
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _local = build_locals(request["vars"])
+        _local = build_locals(request["vars"], request.get("var_kinds", ""))
+        # The written form (reject, exact, form) is judged on the text as SymPy parses it with no assumption: with one, SymPy rewrites
+        # sqrt(x**2) as Abs(x) (x for a positive x) while parsing, and a copy of the task would look like the simplified answer.
+        _plain = build_locals(request["vars"], plain=True) if request.get("var_kinds", "").strip() or parse_vars(request["vars"])[1] else _local
+        decimals = request.get("decimals", "close")
+        if decimals not in ("close", "exact"):
+            raise ValueError("unknown decimals '%s' (use close or exact)" % (decimals,))
+        exact_only = decimals == "exact"
+        check_domain = request.get("check_domain") is True
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
@@ -425,9 +468,11 @@ def check(request):
             def same_item(index, position):
                 if (index, position) not in known:
                     si, ci = s_items[index], c_items[position]
-                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8)
+                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
+                    if same and check_domain and _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
+                        same = False
                     known[(index, position)] = bool(same)
                 return known[(index, position)]
 
@@ -441,6 +486,9 @@ def check(request):
             score = (max(0.0, matched - extra) / len(c_items)) if (request["partial_credit"] and c_items) else 0.0
             return {"status": "partial" if score > 0 else "wrong", "score": score}
 
+        # Numeric mode checks numerical values, not identities under assumptions about variables.
+        if mode == "numeric":
+            _local = _plain
         _ms = parse_checked(request["student"], _local)
         _mc = parse_checked(request["correct"], _local)
 
@@ -503,17 +551,25 @@ def check(request):
                         ok = abs(sv.real - cv.real) <= 1e-8 * abs(cv.real) or agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _eq = agree(request["student"], request["correct"], _ms, _mc, _local)
+        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
         if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
+        if check_domain:
+            difference = _same_domain_texts(request["student"], request["correct"], _local, _ms, _mc)
+            if difference:
+                # the point is named for the student: {"point": [["x", "1"]], "answer_defined": false}
+                return {"status": "wrong", "score": 0.0, "domain": difference}
+        # Written comparisons and their value-based fallbacks must not use kinds.
+        if _plain is not _local and (mode == "exact" or request["form"].strip() or request["reject"].strip()):
+            _ms, _mc = parse_checked(request["student"], _plain), parse_checked(request["correct"], _plain)
         _lost = request["form_credit"] if request["partial_credit"] else 0.0
         if mode == "exact":
             # The value is right. Exact mode asks for the written form too, read from what the student typed, not from the parse
             # that has already combined 3.1+0.04 into 3.14 and 3/12 into 1/4 (written.py). When the key cannot be read that way, the
             # older comparison of the parsed expressions decides.
-            alike = exact_same(request["student"], request["correct"], _local)
+            alike = exact_same(request["student"], request["correct"], _plain)
             if alike is None:
                 alike = same_form(_ms, _mc)
                 # SymPy auto-reduces Rationals on parse, so an un-reduced numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
@@ -525,7 +581,7 @@ def check(request):
         if request["form"].strip():
             # lowest_terms and single_fraction are read from what the student typed (written.py). The value-based test (cancel, together)
             # decides only when that reading cannot: another form, an answer that cannot be read, a fraction too large to search.
-            problem = form_problem(request["student"], request["form"], _local)
+            problem = form_problem(request["student"], request["form"], _plain)
             if problem:
                 return {"status": "not_form", "score": _lost}
             if problem is None:
@@ -537,18 +593,18 @@ def check(request):
         if request["reject"].strip():
             # The expression that is refused is matched as it is written, so 4*x is not refused for 2*x+2*x. Trivial rewrites of it
             # ((1+x)*(1+x) for (x+1)**2, +0, *1) are caught by the value rule, which never refuses the key's own parse.
-            refused = same_written(request["student"], request["reject"], _local)
+            refused = same_written(request["student"], request["reject"], _plain)
             if refused is None:
                 # (an answer or a rejected text that cannot be read: the plain comparison of the values as SymPy parses them)
                 # (when only the rejected text cannot be read, the key's own value is still never refused)
-                _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
-                refused = str(_ms) == str(_mr) and (written(request["student"], _local) is None or str(_mr) != str(_mc))
-            elif not refused and not same_written(request["student"], request["correct"], _local):
+                _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
+                refused = str(_ms) == str(_mr) and (written(request["student"], _plain) is None or str(_mr) != str(_mc))
+            elif not refused and not same_written(request["student"], request["correct"], _plain):
                 # not the key as written: also the rejected expression with a term 0 or a factor 1 added, or one that has its value
                 # as SymPy parses it ((1+x)*(1+x) for (x+1)**2), unless that is the key's own value
-                refused = same_trivially(request["student"], request["reject"], _local)
+                refused = same_trivially(request["student"], request["reject"], _plain)
                 if not refused:
-                    _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+                    _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
                     refused = str(_ms) == str(_mr) and str(_mr) != str(_mc)
             if refused:
                 return {"status": "rejected", "score": 0.0}

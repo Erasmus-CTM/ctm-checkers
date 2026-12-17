@@ -209,7 +209,8 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     mode = options.get("mode", "equivalent")
     if mode not in ("equivalent", "numeric", "exact", "set", "string", "string_ci", "custom"):
         raise ValueError("unknown math-exercise mode: " + mode)
-    local = build_locals(options.get("vars", ""))
+    # Kinds do not change the numeric check or the expressions used to test it.
+    local = build_locals(options.get("vars", ""), plain=mode == "numeric")
     local.update(variables or {})
     local.update(options.get("question-variables", {}))
     keys = teacher if teacher is not None else options.get("teacher")
@@ -235,6 +236,16 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     _require_unrefused_keys(options, teacher_text)
     defaults = {key: str(options.get(key, "")) for key in (
         "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
+    # the options that most exercises do not use are in the request only when set; `vars` carries the kinds (x real, n integer) as written
+    from .parsing import normalized_kinds, parse_vars
+    names, kinds = parse_vars(defaults["vars"])
+    if kinds:
+        defaults["vars"] = " ".join(names)
+        defaults["var_kinds"] = normalized_kinds(kinds)
+    if options.get("check-domain") in (True, "true"):
+        defaults["check_domain"] = True
+    if str(options.get("decimals", "")).strip() not in ("", "close"):
+        defaults["decimals"] = str(options["decimals"]).strip()
     partial = options.get("partial-credit", False) in (True, "true")
     try:
         form_credit = float(options.get("form-credit", 0.5))
