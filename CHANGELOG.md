@@ -6,6 +6,13 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.20.0 (Unreleased)
+
+### Fixes
+
+- Two different generated questions with the same label can no longer share a review history. The build stops before changing the history and names both questions and the page that owns any saved history. Use a different label for each generated question in a project; the same unchanged question may share its history across pages. Translated copies need their own labels.
+- Project scans follow render lists, profiles, book chapters and included pages. Wildcard and folder selections ignore hidden and private folders and generated Markdown; explicit page paths still work. A scan that exceeds the file limit tells the teacher to move unrelated files out of the course folder. The scan cache is tied to the implementation and the page versions. Existing histories retain their approvals and record an owner the next time they are saved. A history with an owner needs this version or newer; update the checker library and both exercise extensions together. Tests: `tests/test_variants_identity.py`.
+
 ## 0.19.0 (Unreleased)
 
 Builds on 0.16.0 (the `ctm_checkers.basis` module).
