@@ -183,8 +183,9 @@ class NumericDefaultToleranceTests(unittest.TestCase):
 
     def test_a_tiny_imaginary_part_is_not_ignored_next_to_a_tiny_value(self):
         self.assertEqual(status('numeric', '1e-19*I', '0'), 'wrong')
-        self.assertEqual(status('numeric', '1 + 1e-12*I', '1'), 'correct')
+        self.assertEqual(status('numeric', '1 + 1e-12*I', '1'), 'wrong')       # an imaginary part that was written is never noise
         self.assertEqual(status('numeric', '1 + 1e-6*I', '1'), 'wrong')
+        self.assertEqual(status('numeric', 'exp(I*pi) + 1', '0'), 'correct')     # the noise of a real value is
 
 
 class DivergentKeysInNumericModeTests(unittest.TestCase):
@@ -414,10 +415,11 @@ class ExactDecidingTests(unittest.TestCase):
         cases += [('equivalent', '10**(10**5) + 1', '10**(10**5)', {}), ('equivalent', '2**100000 + 1', '4**50000', {})]
         done = statuses_within(110, cases)
         self.assertEqual(done, ['correct'] * (2 * len(same)) + ['wrong', 'wrong'])
-        # exact mode: a number of more than 4300 digits is compared as built, as a short one is by its text (4**2 and 2**4 are both 16)
+        # exact mode: a number of more than 4300 digits is compared by its value, and by how it is written: the same text is correct,
+        # and the same value written another way (4**50000 for 2**100000) is not the required form
         cases = [('exact', '3**50000', '3**50000', {}), ('exact', 'factorial(20000)', 'factorial(20000)', {}),
-                 ('exact', '4**50000', '2**100000', {})]
-        self.assertEqual(statuses_within(100, cases), ['correct', 'correct', 'correct'])
+                 ('exact', '4**50000', '2**100000', {}), ('exact', '2*2**99999', '2**100000', {}), ('exact', '2**100001', '2**100000', {})]
+        self.assertEqual(statuses_within(100, cases), ['correct', 'correct', 'not_exact', 'not_exact', 'wrong'])
 
     def test_more_calls_that_would_freeze_are_held_back(self):
         answers = ['zeta(1e6)', 'E**(1e6*log(1.000001))', 'exp(1e6*log(1.000001) + 1)', 'tribonacci(1e5)', 'bernoulli(1e6)',
@@ -445,7 +447,8 @@ class ExactDecidingTests(unittest.TestCase):
                  ('binomial(15000, 5)/binomial(20000, 5)', '421678151249/1777244493332'),
                  ('rf(10001, 2)', '10001*10002'), ('ff(20000, 2)', '20000*19999'), ('catalan(5)', '42')]
         cases = [(mode, answer, key, {}) for mode in ('equivalent', 'exact', 'set') for key, answer in pairs]
-        self.assertEqual(statuses_within(110, cases), ['correct'] * len(cases))
+        # (in exact mode the value is right and the answer is written another way than the key, so it is not the required form)
+        self.assertEqual(statuses_within(110, cases), ['correct'] * len(pairs) + ['not_exact'] * len(pairs) + ['correct'] * len(pairs))
         # (harmonic(20000) - harmonic(19999) is held back on its argument: it takes 30 to 50 seconds to build)
 
     def test_sets_and_matrices_are_graded_as_they_were(self):
