@@ -11,6 +11,7 @@ from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Exp
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
+from .written import written, exact_same, form_problem, same_trivially, same_written
 
 
 def canon_form(expr, form):
@@ -507,24 +508,49 @@ def check(request):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
+        _lost = request["form_credit"] if request["partial_credit"] else 0.0
         if mode == "exact":
-            if not same_form(_ms, _mc):
-                return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
-            # SymPy auto-reduces Rationals on parse, so an un-reduced
-            # numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
-            # invisible to the string check above; "exact" is meant to
-            # be the strictest mode, so catch it on the raw text too.
-            if not _ms.free_symbols and numeric_not_reduced(request["student"]):
-                return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
+            # The value is right. Exact mode asks for the written form too, read from what the student typed, not from the parse
+            # that has already combined 3.1+0.04 into 3.14 and 3/12 into 1/4 (written.py). When the key cannot be read that way, the
+            # older comparison of the parsed expressions decides.
+            alike = exact_same(request["student"], request["correct"], _local)
+            if alike is None:
+                alike = same_form(_ms, _mc)
+                # SymPy auto-reduces Rationals on parse, so an un-reduced numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
+                # invisible to the comparison above; "exact" is meant to be the strictest mode, so catch it on the raw text too.
+                if alike and not _ms.free_symbols and numeric_not_reduced(request["student"]):
+                    alike = False
+            if not alike:
+                return {"status": "not_exact", "score": _lost}
         if request["form"].strip():
-            if request["form"] == "lowest_terms" and not _ms.free_symbols:
-                if numeric_not_reduced(request["student"]):
-                    return {"status": "not_form", "score": request["form_credit"] if request["partial_credit"] else 0.0}
-            elif _ms != canon_form(_ms, request["form"]):
-                return {"status": "not_form", "score": request["form_credit"] if request["partial_credit"] else 0.0}
+            # lowest_terms and single_fraction are read from what the student typed (written.py). The value-based test (cancel, together)
+            # decides only when that reading cannot: another form, an answer that cannot be read, a fraction too large to search.
+            problem = form_problem(request["student"], request["form"], _local)
+            if problem:
+                return {"status": "not_form", "score": _lost}
+            if problem is None:
+                if request["form"] == "lowest_terms" and not _ms.free_symbols:
+                    if numeric_not_reduced(request["student"]):
+                        return {"status": "not_form", "score": _lost}
+                elif _ms != canon_form(_ms, request["form"]):
+                    return {"status": "not_form", "score": _lost}
         if request["reject"].strip():
-            _mr  = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
-            if str(_ms) == str(_mr):
+            # The expression that is refused is matched as it is written, so 4*x is not refused for 2*x+2*x. Trivial rewrites of it
+            # ((1+x)*(1+x) for (x+1)**2, +0, *1) are caught by the value rule, which never refuses the key's own parse.
+            refused = same_written(request["student"], request["reject"], _local)
+            if refused is None:
+                # (an answer or a rejected text that cannot be read: the plain comparison of the values as SymPy parses them)
+                # (when only the rejected text cannot be read, the key's own value is still never refused)
+                _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+                refused = str(_ms) == str(_mr) and (written(request["student"], _local) is None or str(_mr) != str(_mc))
+            elif not refused and not same_written(request["student"], request["correct"], _local):
+                # not the key as written: also the rejected expression with a term 0 or a factor 1 added, or one that has its value
+                # as SymPy parses it ((1+x)*(1+x) for (x+1)**2), unless that is the key's own value
+                refused = same_trivially(request["student"], request["reject"], _local)
+                if not refused:
+                    _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+                    refused = str(_ms) == str(_mr) and str(_mr) != str(_mc)
+            if refused:
                 return {"status": "rejected", "score": 0.0}
         return {"status": "correct", "score": 1.0}
     except Exception as _me:
