@@ -155,7 +155,10 @@ def install(payload, tmp_path, extra=''):
             + 'print(_tj.dumps({"file": ctm_checkers.__file__, "left": sorted(after), "gone": sorted(before - set(_tb.globals())), '
               '"learner": [learner] + [_tb.globals()[name] for name in ' + repr(LEARNER) + '], "result": _tj.loads(result), '
               '"request": "_ctm_request" in _tb.globals()}))\n' + extra)
-    return subprocess.run([sys.executable, '-c', code], input=json.dumps(payload), capture_output=True, text=True,
+    # (a file, not -c: the payload is repeated in the second install, and one command-line argument is limited to 128 KiB)
+    script = tmp_path / 'install_run.py'
+    script.write_text(code)
+    return subprocess.run([sys.executable, str(script)], input=json.dumps(payload), capture_output=True, text=True,
                           cwd=tmp_path, env=dict(os.environ, PYTHONPATH=''))
 
 
