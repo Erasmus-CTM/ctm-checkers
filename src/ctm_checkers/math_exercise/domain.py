@@ -12,7 +12,7 @@ expression is defined at a point when every step of it is a finite real number t
 Where the zeros are found: a rational function (a fraction of polynomials) exactly, up to degree 24, on the whole real line; any
 other base or polynomial of higher degree (sin(x) - 1/3, exp(x/10) - 50) by a scan for sign changes, closely between -30 and 30, then more coarsely out to 300, and
 for a base with exp or log out to 3000. The check can only reject answers that differ at a point it tried: a zero outside the scan,
-a zero where the base only touches 0 without changing sign (sin(x) - 1), two zeros closer than the scan step, and a base of more than
+a zero where the base only touches 0 without changing sign and no crossing form is known, two zeros closer than the scan step, and a base of more than
 150 operations are not seen. Of the bases it takes first those found in only one of the two expressions, at most 12. The work is
 bounded (a few seconds at most), so no answer holds the page. Of the differences found, the one nearest to 0 is named."""
 import math
@@ -164,6 +164,25 @@ def _rational_roots(base, symbol):
         return None
 
 
+def _crossing_form(base):
+    """Find the same zeros with a sign change for powers and sine/cosine extrema.
+
+    This only selects test points. Both original expressions are still evaluated
+    step by step there, including the domain of the argument itself.
+    """
+    from sympy import pi
+    if isinstance(base, Pow) and base.exp.is_Integer and base.exp.is_positive:
+        base = base.base
+    offset, term = base.as_coeff_Add()
+    scale, wave = term.as_coeff_Mul()
+    if wave.func in (sin, cos) and abs(offset) == abs(scale) and scale:
+        # cos(t) = 1 at 2*k*pi and -1 at (2*k+1)*pi.
+        # sin(t) = cos(t - pi/2). Use a half angle for the correct period.
+        phase = wave.args[0] - (pi/2 if wave.func is sin else 0)
+        return sin(phase/2) if offset == -scale else cos(phase/2)
+    return base
+
+
 def _numeric_roots(base, symbol):
     """The real zeros of any other base (sin(x) - 1/3, exp(x) - x - 2), found as sign changes on a grid (see _SCAN) and refined to
     40 digits, so that the base is zero (below 1e-30) at the point. A zero where the sign does not change is not found."""
@@ -173,7 +192,7 @@ def _numeric_roots(base, symbol):
         return []
     found = []
     try:
-        base = base.doit()      # (the text is parsed unevaluated: 1/7 must be a rational number here, not a float division)
+        base = _crossing_form(base.doit())      # (the text is parsed unevaluated: 1/7 must be a rational number here, not a float division)
         ranges = _SCAN + (_FAR_SCAN if base.has(exp, log) or any(isinstance(n, Pow) and n.base == S.Exp1 for n in base.atoms(Pow)) else ())
         with mpmath.workdps(50):
             function = lambdify(symbol, base, "mpmath")
@@ -269,6 +288,11 @@ def _points(expressions):
                         found.append(root + shift)
                 # a point between neighbouring zeros, where a root argument is negative for a stretch shorter than 1
                 found += [(low + high) / 2 for low, high in zip(roots, roots[1:])]
+                # A numerical root such as 37.000... is a Float, whose
+                # is_integer is unknown. Test neighbouring integers exactly.
+                if symbol.is_integer:
+                    from sympy import ceiling, floor
+                    found = [n for v in found for n in (floor(v), ceiling(v))]
                 for value in found:
                     if _allowed(symbol, value):
                         add({**rest, symbol: value})
