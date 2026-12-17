@@ -252,6 +252,60 @@ def test_reference_migration_allowance_rejects_changed_source_and_metadata():
         assert_migrated_input(before + b'\n', after, entries[name])
 
 
+def basis_with_the_allowed_changes_removed(function):
+    """The dump of the STACK `basis` predicate without its two deliberate differences from the original:
+    its first statement imports assess_basis from `.basis`, and the call of that function passes
+    `vector_length=int(ambient)`. The keyword must be on the call of assess_basis, once; anywhere else it stays
+    and the dump differs from the original."""
+    import ast
+    import copy
+    function = copy.deepcopy(function)
+    imported, *rest = function.body
+    assert ast.dump(imported) == ast.dump(ast.parse('from .basis import assess_basis').body[0])
+    keyword = ast.dump(ast.parse('f(vector_length=int(ambient))').body[0].value.keywords[0])
+
+    class Remover(ast.NodeTransformer):
+        removed = 0
+
+        def visit_Call(self, node):
+            self.generic_visit(node)
+            if isinstance(node.func, ast.Name) and node.func.id == 'assess_basis':
+                kept = [k for k in node.keywords if ast.dump(k) != keyword]
+                self.removed += len(node.keywords) - len(kept)
+                node.keywords = kept
+            return node
+
+    remover = Remover()
+    function.body = [remover.visit(n) for n in rest]
+    assert remover.removed == 1
+    return ast.dump(function)
+
+
+def test_the_basis_predicate_relaxation_is_pinned_to_the_assess_basis_call():
+    import ast
+    original = ast.parse("def basis(s):\n    r = assess_basis(s, name='a')\n    return rational_matrix(s), r\n").body[0]
+
+    def allowed(source):
+        try:
+            return basis_with_the_allowed_changes_removed(ast.parse(source).body[0]) == ast.dump(original)
+        except AssertionError:  # no keyword on the assess_basis call to remove
+            return False
+
+    head = "def basis(s):\n    from .basis import assess_basis\n"
+    tail = "    return rational_matrix(s), r\n"
+    assert allowed(head + "    r = assess_basis(s, name='a', vector_length=int(ambient))\n" + tail)
+    for wrong in (
+        "    r = assess_basis(s, name='a')\n    return rational_matrix(s, vector_length=int(ambient)), r\n",
+        "    r = assess_basis(s, name='a', vector_length=int(ambient) + 1)\n" + tail,
+        "    r = assess_basis(s, name='a', vector_length=ambient)\n" + tail,
+        "    r = assess_basis(s, name='a', vector_length=int(ambient), extra=1)\n" + tail,
+        "    r = assess_basis(s, name='a', vector_length=int(ambient))\n    return rational_matrix(s, vector_length=int(ambient)), r\n",
+        "    r = assess_basis(s, name='a')\n" + tail,
+    ):
+        assert not allowed(head + wrong), wrong
+    assert not allowed("def basis(s):\n    r = assess_basis(s, name='a', vector_length=int(ambient))\n" + tail)  # no import
+
+
 @pytest.mark.skipif(not LEGACY_STACK, reason='needs CTM_LEGACY_STACK_SYMPY (stack-sympy at the commit in tools/pins.json)')
 def test_stack_inputs_are_stack_sympys():
     # examples/stack/ is stack-sympy's questions/ (the STACK question XML has one home here now) and
@@ -279,23 +333,9 @@ def test_stack_inputs_are_stack_sympys():
                 shared = ast.parse((golden.ROOT / 'src/ctm_checkers/matrix.py').read_text())
                 functions = {n.name: ast.dump(n) for n in shared.body if isinstance(n, ast.FunctionDef)}
                 # One deliberate change of the `basis` predicate (its feedback names the rows or columns and
-                # gives no colour): it imports assess_basis from ctm_checkers.basis in its first statement and
-                # passes vector_length=int(ambient) to it. Nothing else of its body differs from the original.
+                # gives no colour); see basis_with_the_allowed_changes_removed.
                 current = next(n for n in shared.body if isinstance(n, ast.FunctionDef) and n.name == 'basis')
-                imported, *rest = current.body
-                assert ast.dump(imported) == ast.dump(ast.parse('from .basis import assess_basis').body[0])
-                class WithoutVectorLength(ast.NodeTransformer):
-                    removed = 0
-                    def visit_keyword(self, node):
-                        if node.arg == 'vector_length':
-                            assert ast.dump(node.value) == ast.dump(ast.parse('int(ambient)', mode='eval').body)
-                            self.removed += 1
-                            return None
-                        return node
-                remover = WithoutVectorLength()
-                current.body = [remover.visit(n) for n in rest]
-                assert remover.removed == 1
-                functions['basis'] = ast.dump(current)
+                functions['basis'] = basis_with_the_allowed_changes_removed(current)
                 for node in original.body:
                     if isinstance(node, ast.FunctionDef):
                         assert functions[node.name] == ast.dump(node), node.name
