@@ -162,6 +162,13 @@
     "0.15.0"
    ]
   },
+  "STACK-BASIS-FEEDBACK": {
+   "python": "3.13",
+   "version": "0.19.0",
+   "versions": [
+    "0.19.0"
+   ]
+  },
   "WRITTEN-FORM": {
    "python": "3.13",
    "version": "0.18.0",

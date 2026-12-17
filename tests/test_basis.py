@@ -161,10 +161,15 @@ def test_a_basis_of_the_wrong_size_says_so_instead_of_naming_every_column():
     assert unchecked["score"] == 1
 
 
-def test_the_namespace_offers_this_assess_basis_and_the_stack_predicate_keeps_its_wording():
+def test_the_namespace_offers_this_assess_basis_and_the_stack_predicate_uses_it():
     from ctm_checkers.core.namespace import public_names
     assert public_names()["assess_basis"] is assess_basis
     defining = Matrix([[1, 2, 3], [2, 4, 6]])
-    outside = basis(Matrix([[-2, 1], [1, 0], [0, 0]]), defining, {"space": "nullspace"})
-    assert outside["assessment"]["columns"] == ["correct", "incorrect"]
-    assert "red" in outside["feedback"]
+    for candidate in ([[-2, 1], [1, 0], [0, 0]], [[-2, -4], [1, 2], [0, 0]], [[0, 0], [0, 0], [0, 0]], [[-2], [1], [0]]):
+        matrix = Matrix(candidate)
+        stack = basis(matrix, defining, {"space": "nullspace"})
+        shared = assess_basis(matrix, axis="columns", target_dimension=2, name="answer", space_name="null space",
+                              belongs=lambda vector: defining * vector == Matrix([0, 0]), vector_length=3)
+        assert stack["feedback"] == shared["feedback"]
+        assert stack["assessment"] == {"columns": shared["assessment"]["answer"]["columns"]}
+        assert not any(colour in stack["feedback"] for colour in ("red", "yellow", "green"))
