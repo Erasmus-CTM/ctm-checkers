@@ -24,7 +24,7 @@ pip, both land in one folder. The two engines never import each other (H2).
 `ctm_checkers.__version__` is the package version, `ctm_checkers.API` the
 contract level (now the string `"1.2"`). A major level marks an incompatible
 change; a minor level adds contracts. ctm-libs accepts an API-1 consumer
-with 1.1, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`.
+with 1.2, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`.
 Python 3.9 or later; SymPy 1.13 or later (the tables are
 recorded with 1.13.3, the version Pyodide ships); NetworkX for graph answers.
 
@@ -228,7 +228,8 @@ ctm_checkers.math_exercise.round_places(x, d), sigfigs_round(x, n), parse_tolera
 ctm_checkers.math_exercise.authored_questions(path), run_question(options, base)
 ctm_checkers.math_exercise.authored.main(argv)     # question-tests.py's command line; returns the exit status
 ctm_checkers.core.result.normalize_result(value), STATUSES
-ctm_checkers.matrix.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space")
+ctm_checkers.matrix.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space")   # scores; the STACK basis predicate
+ctm_checkers.basis.assess_basis(matrix, *, axis, target_dimension, belongs, name, space_name="space", vector_length=None)   # the name a #| checker: sees; feedback names rows and columns
 ctm_checkers.graph.graph_from_response(response, *, directed=False)
 ctm_checkers.testing.run_tests(check, symbols, tests, *, namespace, base)   # check=None: the namespace's check after the tests ran
 ```

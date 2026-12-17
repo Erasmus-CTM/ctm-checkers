@@ -6,6 +6,146 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.21.0 (Unreleased)
+
+### Features
+
+- **Three opt-in grading options for exercises where ordinary equivalence is not what the task asks. API level 1.2. No verdict changes unless a request sets one (no golden row changes).**
+  The request fields are optional and every exercise that does not use them leaves them out. An older ctm-checkers ignores them, so math-exercise requires API 1.2 when a page uses them.
+  - A kind word in `vars`, or the request field `var_kinds` (`x real, n integer`): what is known about a variable, for the key and the answer alike. `real`, `positive`, `nonnegative` and `integer` follow their variable
+    (`vars: x real, y positive`); a variable with no word may be any complex number, as before. Kinds are used for equivalent, exact and set checks; numeric mode ignores them. With `x real`, the key `sqrt(x^2)` accepts `Abs(x)`; with `x positive`, it accepts `x`. A kind word with no variable before it, two
+    kinds for one variable are errors with a plain message. Only the four lowercase words are kinds, so every other name reads as before (`x_real`, `rel`, `Real`, `theta` stay variables); a misspelt kind (`x reals`) is caught by the math-exercise build, which names the word to write. `build_locals(vars, kinds="")`, `parse_vars`, `parse_kinds` in `parsing.py` read it.
+    The written form (`reject`, `mode: exact`, `form`) is judged on the answer and the key parsed with no kind: SymPy rewrites `sqrt(x**2)` as `Abs(x)` (or `x`) while parsing under a kind, and a copy of the task would look like the answer.
+  - `check_domain` (a boolean): after the answer is equivalent to the key, it must also be defined at the same real points. `x+1` no longer accepts `(x^2-1)/(x-1)`, and `(x^2-1)/(x-1)` no longer accepts `x+1`. The two expressions are
+    parsed without simplification, so that `(x-1)*(x+1)/(x-1)` keeps its gap, and compared at real points where they are most likely to differ: the real zeros that can be found of every denominator, of every root or logarithm
+    argument and of the cosine or sine under a tangent or cotangent, with a point on each side and between neighbouring zeros, and a few ordinary points. The zeros of a rational function are found exactly, on the whole real line, up to degree 24.
+    The zeros of any other base (and of a polynomial of higher degree, which is searched only out to ±300) are looked for by a sign change, refined to 40 digits: closely between -30 and 30, more coarsely out to 300, and out to 3000 for a base with exp or log. A step is defined when it is a finite real number
+    (`sqrt(x)**2` is not defined for negative `x`). It respects the kinds in `vars`. It cannot prove that two domains are equal: a zero that is not found is not seen (a zero outside that scan, one where the base does not change sign, as `cos(x-1/3)-1`, two zeros
+    closer than the scan step, or a base of more than 150 operations). At most 12 bases are taken, those in only one of the two expressions first. SymPy's solver is not used and the work is bounded (a few seconds at most).
+    When it refuses an answer the result names the difference nearest to 0 and only the variables it depends on (a short decimal such as 3.14 is written as that decimal, a simple fraction as a fraction, a multiple of π with π, anything else with "≈"): `{"status": "wrong", "domain": {"point": [["x", "1"]], "answer_defined": false}}`. New module `domain.py`. Used in the equivalent, exact and set modes.
+  - `decimals` (`close`, the default, or `exact`): with `exact` there is no allowance for the noise of a decimal number. Every decimal is the rational it is written as and the difference must be exactly 0, so `0.33333333333` is not `1/3`
+    and `0.3*x` is not `0.30000000000000004*x`, while `0.5` is `1/2` and `0.1+0.2` is `0.3`. Where SymPy cannot decide whether a difference is 0 (`cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)` and `-0.5`), the 50-digit reading that exact answers
+    without decimals get decides. Used in the equivalent, exact and set modes. It asks for no written form. Another value is an error.
+  Tests: `tests/test_assumptions_domain_exact_value.py` (correct and incorrect answers, SymPy 1.13.3; it also pins how `x^0.5` and `sqrt(x)` are graded in each mode).
+
+
+## 0.20.0 (Unreleased)
+
+### Fixes
+
+- Two different generated questions with the same label can no longer share a review history. The build stops before changing the history and names both questions and the page that owns any saved history. Use a different label for each generated question in a project; the same unchanged question may share its history across pages. Translated copies need their own labels.
+- Project scans follow render lists, profiles, book chapters and included pages. Wildcard and folder selections ignore hidden and private folders and generated Markdown; explicit page paths still work. A scan that exceeds the file limit tells the teacher to move unrelated files out of the course folder. The scan cache is tied to the implementation and the page versions. Existing histories retain their approvals and record an owner the next time they are saved. A history with an owner needs this version or newer; update the checker library and both exercise extensions together. Tests: `tests/test_variants_identity.py`.
+
+## 0.19.0 (Unreleased)
+
+Builds on 0.16.0 (the `ctm_checkers.basis` module).
+
+### Grading changes
+
+- **STACK-BASIS-FEEDBACK: the feedback of the STACK `basis` predicate names the rows or columns it means and does not rely on colour; 40 golden rows of `stack/questions-course` change in
+  their `feedback` text only (scores, statuses and verdicts are the same).** It said "Remove or replace the red columns" and named no column. It now writes
+  the same sentences as the `#| checker:` function of 0.16.0 (BASIS-FEEDBACK), by calling `ctm_checkers.basis.assess_basis` and not by a copy of its text: for example
+  "Column 2 is not in the null space. Remove or replace it. Then add independent columns until the family spans the whole null space.", or "Columns 1 and 2 belong to the null space,
+  but together they are linearly dependent." A zero vector is told apart from a vector outside the space, and a student matrix whose columns (or rows) have the wrong number of
+  entries is told "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." (before: every column "zero or outside"). `ctm_checkers.matrix.assess_basis`
+  is not changed (its body is still the pinned original); only the `basis` predicate calls the new function, and
+  `tests/test_golden_tables.py` records that difference: the first statement of `basis` is the import and its call passes `vector_length=int(ambient)`.
+  Tests: `tests/stack/test_python_basis.py`, `tests/test_basis.py`.
+## 0.18.0 (Unreleased)
+
+### Grading changes
+
+- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; five golden rows change
+  (`math_exercise/requests-math-exercise` `80b3ac1fb916fb8e` and `b32a48571f82ff7b`, `lowest_terms`, key `2/3`, answers `(84)/126` and `84/(126)`, and
+  `math_exercise/requests-supplement` `564d7333c4e257aa`, `lowest_terms`, key `1/2`, answer `x/(2*x)`: correct 1.0 before, not_form 0.0 now;
+  `math_exercise/requests-math-exercise` `8bb1a5ddb89e4cdd` and `e4234dfee09f4392`, `single_fraction`, answers `(2x+2y)/(2xy)` and `(2x+1)/(x^2+x)`, each one fraction:
+  not_form 0.0 before, correct 1.0 now). The new rules are tested in `tests/test_written_form.py`.**
+  These rules read SymPy's parse, which has already combined `3.1+0.04` into `3.14`, `(3)/(12)` into `1/4` and `1/x+1/x` into `2/x`. The value is
+  still compared on that parse. The form is now read from a second parse that combines nothing and keeps every number as typed
+  (`math_exercise/written.py`).
+  - `exact` mode: with the key `3.14`, the answers `3.1+0.04`, `3.14/1`, `3.1400`, `3.14e0`, `3.14+0` and `314/100` are the right value in
+    another written form (`not_exact`, and the form credit with `partial-credit`). The same text in another order, spacing or notation of the
+    product (`2x`, `2*x`, `x*2`; `.5` for `0.5`) still counts. A fraction that is not reduced is refused anywhere in the answer, in brackets
+    (`(2)/(4)`) and with symbols (`2*x/4`) too. Other modes do not read the form.
+  - `lowest_terms`: `(3)/(12)` and `2.5/10` for the key `1/4`, and `2*x/(4*y)`, `3*x/(6*y)` and `x*y/(2*y*y)` for `x/(2*y)`, have a factor
+    (a whole number, or an expression) in common above and below the line, or a decimal number in a fraction: `not_form`. `0.25` is
+    still accepted for `1/4`.
+  - `single_fraction`: `1/x+1/x` for `2/x`, `1/2+1/3` for `5/6` and `1+1/x` for `(x+1)/x` have a sum with a fraction in it: `not_form`.
+  - `reject`: the rejected expression is matched as written (any order of the terms and factors, any spacing), no longer by its value, so
+    `4*x` is correct for `reject: 2*x+2*x` and only `2*x+2*x` (and `x*2+2*x`) is refused.
+  - The written form is read with every function left uncomputed (`integrate`, `diff`, `gcd`, `Integer(0)` are read, not run), so none of them
+    hides a form or takes time; `ln` is `log`, `abs` is `Abs`, and `exp(a)` is `E**a` (also `E` and `exp(1)`). These pairs are the same notation: `sqrt(x)` and
+    `x^(1/2)`, `1/x` and `x^(-1)` (also `2^(-1)` and `1/2`), `-3/4` and `3/(-4)`. A `1` typed as a numerator in
+    a product (`1/2*x` for `x/2`) or beside a minus sign (`-1*x` for `-x`) does not make another form. Everything else stays another form:
+    `x+x` for `2*x`, `x*x` for `x^2`, `0.50` for `0.5`, `x2` for `2*x`. In exact mode an answer that cannot be
+    read this way is not the required form when the key can be read.
+  - `lowest_terms` also finds a whole number or factor that a numerator or denominator shares with a sum (`(2*x+2)/4` for `(x+1)/2`), and the
+    same base above and below the line (`(x+1)**3000/(x+1)**2999`) without writing it out. It refuses what is not one fraction: a fraction of
+    fractions (`(3/5)/(4/5)` for `3/4`), a chain of divisions (`x/2/y` for `x/(2*y)`) and a mixed number written as a sum (`1+1/4` for `5/4`).
+    The written reading decides; SymPy's `cancel` is used only for a factor that is too large to compare (more than 64 terms once written
+    out), so `(x+1)**2/(x+2)` is accepted.
+  - `single_fraction` no longer asks for SymPy's `together` form when the written form decides, so `(x+1)/2`, `(5*x+3)/6`, `-(x+1)/2` and
+    `(3*x+1)/(x^2+x)` are accepted; a division inside a function or an exponent (`(sin(x/2)+1)/x`, `(exp(-x)+1)/x`) is not a written division, so it is not a sum of fractions.
+  - `reject` also refuses the trivial rewrites it refused before (`(1+x)*(1+x)` and `(x+1)(x+1)` for `(x+1)**2`), and the rejected expression with
+    a term `0` or a factor `1` added (`2*x+2*x+0`), but never an answer written like the key; so `4*x` is correct for `reject: 2*x+2*x`.
+  - More notation counts as the same in exact mode: `root(x,n)` and `x^(1/n)` (`root(x,2)` and `sqrt(x)`), `1/sqrt(x)` and `x^(-1/2)`, `1/exp(x)`,
+    `exp(-x)` and `E^(-x)`. `(-3)/(-4)` is not `3/4`: a double minus is not simplified. `lowest_terms` also refuses a decimal number in the sums, products and
+    bases of a numerator or denominator (`(x+1.0)/(x+2)`, `(x+0.5)/2`), not in a function or an exponent (`exp(0.1*x)/2`, `x^0.5/2`). Exact mode counts only
+    whole-number fractions as unreduced (`1.5/x`, `x/2.5`, `0.5*x/2` are correct as keys). `reject` uses the plain comparison of the parsed values when an answer is too long to read.
+  - Limits that stay: a factor of more than 64 terms once written out is left to SymPy's `cancel`, which can refuse a correct reduced answer such as
+    `((x+1)^7+1)/(x+2)`; and an exact-mode or lowest_terms key made of hundreds of linear factors takes several seconds to compare.
+  - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) grade each key as an answer to itself: a key that
+    `reject` refuses (equivalent and exact mode), that `form` does not accept (`x+1/2` for `lowest_terms`) or that exact mode does not accept as written (`6/8`) is reported. Other modes are not read.
+
+## 0.17.0 (Unreleased)
+
+### Grading changes
+
+- **NUMERIC-EXACT: `numeric` mode grades the exact value of what was typed, and `set` mode no longer depends on the order of the answers; one golden row changes
+  (`math_exercise/requests-supplement` `aa9ac731ecc9c07c`, `numeric` mode, no rule, key `1`, answer `1 + 1e-10*I`: correct 1.0 before, wrong 0.0 now).**
+  - **Default tolerance.** With no `tolerance`, `decplaces` or `sigfigs`, the answer may differ from the key by 1e-8 of the key's size,
+    boundary included on both sides, read on the exact values as an explicit tolerance is: for the key `1`, `0.99999999` and
+    `1.00000001` are correct and `1.00000001000000001` is wrong (`0.99999999` was wrong and `1.00000001000000001` correct, in binary floating point).
+  - **Decimal places and significant figures** round the exact value, half away from zero, never a 15-digit reading: for the key
+    `5.394999999999999`, `5.39` is correct at `decplaces: 2` and at `sigfigs: 3` (it was wrong). A number such as `sqrt(2)` is read at
+    many digits first, and the reading is repeated at a higher precision to be sure of the rounding. A decimal that `N(...)` or
+    `Float(...)` made is rounded by the digits it prints (`N(2.675)` rounds to 2.68 at `decplaces: 2`, as `2.675` does). A number typed
+    with more than 64 digits is read in full (pi to 100 places at `decplaces: 100`).
+  - **Decimal places of large numbers count from the decimal point.** For the key `1e20` at `decplaces: 0`, `100000000000000000001` is
+    wrong; for the key `1e400` at `decplaces: 2`, `1.000000000000001e400` is wrong (both were correct, the number was compared in
+    proportion to its size). A key that cannot be read to the places asked for (`exp(100000)` at `decplaces: 2`) gives the status
+    `error` and the message "This answer cannot be checked", for every answer: it is a problem of the key, which a question test of
+    the key shows. An answer that cannot be read where the key can is wrong. A number below half a unit of the last place rounds to 0
+    (`exp(-100000)` at `decplaces: 2`), and significant figures compare mantissa and exponent, so the key `exp(100000)` can be checked at `sigfigs: 3` against answers that SymPy can evaluate (a huge number typed in scientific form, such as `2.81e43429`, is above the bound of 10000 digits and cannot match).
+  - **A zero key allows nothing but zero.** The allowance depends on the exact value of the key, not on the size of the decimals in it:
+    for the keys `0.1+0.2-0.3` and `1000000.1-1000000.1` (both exactly 0), `1e-11` and `1e-8` are wrong (they were correct), and
+    `0.1+0.2-0.3` is still correct for the key `0`. A key that is made with `N(...)`, `Float(...)` or `evalf` keeps the noise of its 15
+    digits, as before (`N(sin(1))**2 + N(cos(1))**2 - 1` is 0); an `N(...)` in the student's answer loosens nothing.
+  - **An imaginary part that was written is not accepted in `numeric` mode.** `4 + 1e-10*I` for the key `4` is wrong, whatever the rule,
+    and so are `4 + 1e-31*I`, `sqrt(2) + 1e-100*I` and `10**40 + I`: when SymPy knows that the number is not real, the imaginary part was
+    written, however small it is. Only a number that SymPy cannot place (a real value reached through complex steps such as
+    `exp(I*pi/3) + exp(-I*pi/3)`) is read at 50 digits, and its imaginary part counts as noise below 1e-30 (1e-14 when the key is made with
+    `N(...)`). `numeric` mode is for real numbers: a key or an answer with a nonzero imaginary part is wrong, as before. The default
+    (`equivalent`) mode is not changed here.
+  - **`set` mode does not depend on the order of the answers.** (Each item is still compared as before, with the allowance of
+    `set` mode.) Each answer is paired with a different item of the key by a largest possible pairing, and the full and the partial
+    marks are both counted from it. For the key `1,1.000000015`, `1.000000007,1` and `1,1.000000007` are both correct (the first was
+    wrong). Answers in the key's order still need one comparison each.
+
+## 0.16.0 (Unreleased)
+
+### Grading changes
+
+- **BASIS-FEEDBACK: the feedback of `assess_basis` in `#| checker:` code (`ctm_checkers.basis.assess_basis`) names the rows or columns it means, and does not rely on colour; 153 golden rows change in
+  their `feedback` text only (`math_exercise/custom-probes-math-exercise` 147, `authored-math-exercise` 5, `requests-supplement` 1; scores, statuses
+  and verdicts are the same).** The feedback said "Remove or replace the red columns" and named no column, so a student who cannot tell the
+  colours apart had nothing to go on. It now says, for example, "Column 2 is the zero vector. Remove or replace it." or "Column 3 is not in the plane. Remove it." (a zero vector and a vector outside the space are told apart; "Remove it" when the other vectors already span the space) or "Columns 1, 3
+  and 4 belong to the plane, but together they are linearly dependent." Numbers count from 1; the sentences give no count of the basis and no
+  colour. A new optional `vector_length` says how many entries each vector needs; a basis of the wrong size is then marked wrong and told
+  "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries." `ctm_checkers.matrix.assess_basis` and the STACK `basis` predicate that
+  uses it keep their earlier wording for now, so no STACK golden row changes here (H2); their wording follows in a change of its own.
+  Tests: `tests/test_basis.py`.
+
 ## 0.15.0 (Unreleased)
 
 ### Grading changes
@@ -80,24 +220,6 @@ diff (docs/goldens.md).
   `tests/test_constants_and_range.py`. No golden row changes.
 
 ### Features
-
-- **Three opt-in grading options for exercises where ordinary equivalence is not what the task asks. API level 1.2. No verdict changes unless a request sets one (no golden row changes).**
-  The request fields are optional and every exercise that does not use them leaves them out. An older ctm-checkers ignores them, so math-exercise requires API 1.2 when a page uses them.
-  - A kind word in `vars`, or the request field `var_kinds` (`x real, n integer`): what is known about a variable, for the key and the answer alike. `real`, `positive`, `nonnegative` and `integer` follow their variable
-    (`vars: x real, y positive`); a variable with no word may be any complex number, as before. With `x real`, the key `sqrt(x^2)` accepts `Abs(x)`; with `x positive`, it accepts `x`. A kind word with no variable before it, two
-    kinds for one variable are errors with a plain message. Only the four lowercase words are kinds, so every other name reads as before (`x_real`, `rel`, `Real`, `theta` stay variables); a misspelt kind (`x reals`) is caught by the math-exercise build, which names the word to write. `build_locals(vars, kinds="")`, `parse_vars`, `parse_kinds` in `parsing.py` read it.
-    The written form (`reject`, `mode: exact`, `form`) is judged on the answer and the key parsed with no kind: SymPy rewrites `sqrt(x**2)` as `Abs(x)` (or `x`) while parsing under a kind, and a copy of the task would look like the answer.
-  - `check_domain` (a boolean): after the answer is equivalent to the key, it must also be defined at the same real points. `x+1` no longer accepts `(x^2-1)/(x-1)`, and `(x^2-1)/(x-1)` no longer accepts `x+1`. The two expressions are
-    parsed without simplification, so that `(x-1)*(x+1)/(x-1)` keeps its gap, and compared at real points where they are most likely to differ: the real zeros that can be found of every denominator, of every root or logarithm
-    argument and of the cosine or sine under a tangent or cotangent, with a point on each side and between neighbouring zeros, and a few ordinary points. The zeros of a rational function are found exactly, on the whole real line, up to degree 24.
-    The zeros of any other base (and of a polynomial of higher degree, which is searched only out to ±300) are looked for by a sign change, refined to 40 digits: closely between -30 and 30, more coarsely out to 300, and out to 3000 for a base with exp or log. A step is defined when it is a finite real number
-    (`sqrt(x)**2` is not defined for negative `x`). It respects the kinds in `vars`. It cannot prove that two domains are equal: a zero that is not found is not seen (a zero outside that scan, one where the base does not change sign, as `cos(x-1/3)-1`, two zeros
-    closer than the scan step, or a base of more than 150 operations). At most 12 bases are taken, those in only one of the two expressions first. SymPy's solver is not used and the work is bounded (a few seconds at most).
-    When it refuses an answer the result names the difference nearest to 0 and only the variables it depends on (a short decimal such as 3.14 is written as that decimal, a simple fraction as a fraction, a multiple of π with π, anything else with "≈"): `{"status": "wrong", "domain": {"point": [["x", "1"]], "answer_defined": false}}`. New module `domain.py`. Used in the equivalent, exact and set modes.
-  - `decimals` (`close`, the default, or `exact`): with `exact` there is no allowance for the noise of a decimal number. Every decimal is the rational it is written as and the difference must be exactly 0, so `0.33333333333` is not `1/3`
-    and `0.3*x` is not `0.30000000000000004*x`, while `0.5` is `1/2` and `0.1+0.2` is `0.3`. Where SymPy cannot decide whether a difference is 0 (`cos(2*pi/7)+cos(4*pi/7)+cos(6*pi/7)` and `-0.5`), the 50-digit reading that exact answers
-    without decimals get decides. Used in the equivalent, exact and set modes. It asks for no written form. Another value is an error.
-  Tests: `tests/test_assumptions_domain_exact_value.py` (correct and incorrect answers, SymPy 1.13.3; it also pins how `x^0.5` and `sqrt(x)` are graded in each mode).
 
 - **Agent approval of generated variants: a new level `approval: agent`.** Besides `required` (only decisions made by a person count, still
   the default) and `optional`, the level `agent` publishes a variant that a person or an agent approved. Every decision now records who made

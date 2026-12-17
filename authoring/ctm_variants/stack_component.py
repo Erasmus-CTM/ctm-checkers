@@ -181,6 +181,9 @@ def _request(payload, *, backend=None):
     if source_file.is_absolute():source_file=source_file.relative_to(root)
     source_file=source_file.as_posix()
     payload=dict(payload,file=source_file,sourceFile=source_file)
+    # One history per label for the whole project: stop before anything is generated or saved when another question uses this label.
+    from ctm_variants import identity as label_identity
+    home=label_identity.guard(root,label,file=source_file,component='ctm-stack',manifest=payload['manifest'])
     source_path=inside(root,source_file)
     source_bytes=source_path.read_bytes()
     xml=inside(root,os.path.normpath(str(Path(source_file).parent/options['file'])))
@@ -276,6 +279,7 @@ def _request(payload, *, backend=None):
     if mutation:
         fresh=current_source(payload)
         if fresh['source']!=payload['source']:raise VariantError('STACK source changed before saving')
+        value=label_identity.stamp(value,home,'ctm-stack')
         token=history.write(path,value,base_hash=payload['baseHash'])
     result={'version':1,'manifest':value,'baseHash':token,'records':output,'deployableIds':selected['ids'],
         'warnings':selected['warnings'],'notes':selected['notes'],'counters':counters,'payload':payload_data,

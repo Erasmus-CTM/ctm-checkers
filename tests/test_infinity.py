@@ -133,10 +133,17 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(status('numeric', 'exp(10**9)', '5', tolerance='0.1'), 'wrong')
         self.assertEqual(status('numeric', 'exp(10**8)', '5', tolerance='1%'), 'wrong')
 
-    def test_large_numbers_with_decplaces_compare_at_15_digits(self):
-        self.assertEqual(status('numeric', '3.33333333333333e400', '(10/3)*10**400', decplaces='0'), 'correct')
-        self.assertEqual(status('numeric', '1.14813069527425e602', '2**2000', decplaces='0'), 'correct')
+    def test_large_numbers_with_decplaces_count_places_from_the_decimal_point(self):
+        # a place is an absolute place: 15 digits of a number of 400 digits say nothing about its integer part
+        self.assertEqual(status('numeric', '3.33333333333333e400', '(10/3)*10**400', decplaces='0'), 'wrong')
+        self.assertEqual(status('numeric', '1.14813069527425e602', '2**2000', decplaces='0'), 'wrong')
         self.assertEqual(status('numeric', '1.2e602', '2**2000', decplaces='0'), 'wrong')
+        self.assertEqual(status('numeric', '2**2000', '2**2000', decplaces='0'), 'correct')
+        self.assertEqual(status('numeric', '(10/3)*10**400', '(10/3)*10**400', decplaces='0'), 'correct')
+        # significant figures scale with the number
+        self.assertEqual(status('numeric', '3.33333333333333e400', '(10/3)*10**400', sigfigs='12'), 'correct')
+        self.assertEqual(status('numeric', '1.14813069527425e602', '2**2000', sigfigs='12'), 'correct')
+        self.assertEqual(status('numeric', '1.2e602', '2**2000', sigfigs='12'), 'wrong')
 
 
 if __name__ == '__main__':

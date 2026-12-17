@@ -17,9 +17,17 @@ def empty(question):
 
 
 def validate(value):
-    if (type(value) is not dict or set(value) != {"version", "question", "proposals", "decisions", "events"}
+    keys = {"version", "question", "proposals", "decisions", "events"}
+    # Keys beyond these five (``owner`` is one) are optional; a key this version does not know is accepted and not read,
+    # so that a history written by a later version still loads.
+    if (type(value) is not dict or not keys <= set(value)
             or type(value["version"]) is not int or value["version"] != 1):
         raise VariantError("invalid review history/version")
+    # The question (page and component) that saved this history. Histories saved before it was recorded have none.
+    owner = value.get("owner")
+    if "owner" in value and (type(owner) is not dict or set(owner) != {"file", "component"}
+            or any(type(item) is not str or not item for item in owner.values())):
+        raise VariantError("invalid review history owner")
     empty(value["question"])
     validate_entries(value["decisions"])
     if type(value["proposals"]) is not list or type(value["events"]) is not list:

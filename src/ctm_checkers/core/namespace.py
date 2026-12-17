@@ -13,7 +13,7 @@ def public_names():
         import sympy
         from sympy.parsing.sympy_parser import (parse_expr, standard_transformations,
             implicit_multiplication_application, convert_xor)
-        from ..matrix import assess_basis
+        from ..basis import assess_basis
         from ..graph import graph_from_response
         names = {name: getattr(sympy, name) for name in sympy.__all__}
         names.update(parse_expr=parse_expr, standard_transformations=standard_transformations,

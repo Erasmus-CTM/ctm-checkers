@@ -60,6 +60,40 @@ def test_basis_predicate_and_vector_diagnostics(candidate, correct, statuses):
     assert result["score"] == int(correct)
 
 
+@pytest.mark.parametrize("candidate,feedback", [
+    (REFERENCE, ""),
+    ("matrix([-2,1],[1,0],[0,0])",
+     "Column 2 is not in the null space. Remove or replace it. Then add independent columns until the family spans the whole null space."),
+    ("matrix([1,-2],[0,1],[0,0])",
+     "Column 1 is not in the null space. Remove or replace it. Then add independent columns until the family spans the whole null space."),
+    ("matrix([0,-2],[0,1],[0,0])",
+     "Column 1 is the zero vector. Remove or replace it. Then add independent columns until the family spans the whole null space."),
+    ("matrix([-2,-4],[1,2],[0,0])",
+     "Columns 1 and 2 belong to the null space, but together they are linearly dependent. "
+     "Choose an independent subset, then add independent columns until it spans the whole null space."),
+    ("matrix([-2,-3,-5],[1,0,1],[0,1,1])",
+     "Columns 1, 2 and 3 belong to the null space, but together they are linearly dependent. "
+     "Remove one or more of them until an independent basis remains."),
+    ("matrix([-2],[1],[0])",
+     "Column 1 is valid and independent. Add more independent columns until they span the whole null space."),
+    ("matrix([1,0],[0,1])",
+     "Each column needs 3 entries, but yours have 2. Change the number of rows so that each column has 3 entries."),
+])
+def test_basis_feedback_names_the_columns_and_gives_no_colour(candidate, feedback):
+    result = basis_test(candidate, DEFINING)
+    assert result["feedback"] == feedback
+    assert not any(colour in result["feedback"] for colour in ("red", "yellow", "green"))
+
+
+def test_basis_feedback_names_the_rows_of_a_row_space_answer():
+    result = basis_test("matrix([1,2,3],[2,4,6])", DEFINING, "rowspace")
+    assert result["feedback"] == ("Rows 1 and 2 belong to the row space, but together they are linearly dependent. "
+                                  "Remove one or more of them until an independent basis remains.")
+    wrong = basis_test("matrix([1,2],[0,1])", DEFINING, "rowspace")
+    assert wrong["feedback"] == ("Each row needs 3 entries, but yours have 2. "
+                                 "Change the number of columns so that each row has 3 entries.")
+
+
 def test_statuses_and_correctness_are_permutation_invariant():
     columns = [(-2, 1, 0), (-4, 2, 0), (1, 0, 0)]
     for permutation in itertools.permutations(range(3)):

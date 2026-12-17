@@ -248,6 +248,32 @@ def test_decimals_exact_does_not_change_numeric_mode():
     assert grade('1/3', '0.3333', mode='numeric', tolerance='0.001', decimals='exact') == 'correct'
 
 
+def test_kinds_do_not_change_numeric_mode():
+    # In equivalent mode a positive x makes this identity true; in numeric mode it is not a numerical answer.
+    assert grade('1', 'sqrt(x^2)/x', vars='x positive') == 'correct'
+    request = {**BASE, 'mode': 'numeric', 'student': 'sqrt(x^2)/x', 'correct': '1'}
+    expected = check(request)
+    assert expected['status'] != 'correct'
+    assert check({**request, 'vars': 'x positive'}) == expected
+    assert check({**request, 'var_kinds': 'x positive'}) == expected
+    # Numerical expressions and their existing rounding/tolerance rules stay unchanged.
+    assert grade('1/3', '0.3333', mode='numeric', tolerance='0.001', vars='x positive') == 'correct'
+
+
+def test_declarative_numeric_tests_do_not_assume_kinds(tmp_path):
+    from ctm_checkers.math_exercise.authored import run_question
+    options = {
+        'vars': 'x positive',
+        'mode': 'numeric',
+        'teacher': ['1'],
+        'tests': [
+            {'name': 'number', 'answers': ['1'], 'expect': 'correct'},
+            {'name': 'still depends on a symbol', 'answers': ['sqrt(x^2)/x'], 'expect': 'invalid'},
+        ],
+    }
+    assert all(result['passed'] for result in run_question(options, tmp_path))
+
+
 # ---- the options together, and the other writing of a square root ------------------------------------------------------------------
 
 def test_the_options_work_together():
@@ -441,3 +467,48 @@ def test_the_bases_that_only_one_side_has_come_first():
 def test_a_short_decimal_is_shown_as_a_decimal_and_a_simple_fraction_as_a_fraction(base, text):
     key = '(x+1)*(%s)/(%s)' % (base, base)
     assert domain('x+1', key)['point'][0][1] == text
+
+
+# ---- the options together with the numeric and written-form grading -----------------------------------------------------------------
+
+def test_set_matching_stays_order_independent_with_kinds_and_domain_checks():
+    from itertools import permutations
+    key = '1,1.000000015,x+1'
+    opts = {**BASE, 'vars': 'x real', 'mode': 'set', 'check_domain': True, 'correct': key}
+    # The first number can match either of the first two key values; the second only the first.
+    # A complete matching exists regardless of the order, even with domain checking on.
+    for order in permutations(('1.000000007', '1', 'x+1')):
+        assert check({**opts, 'student': ','.join(order)}) == {'status': 'correct', 'score': 1.0}
+        assert check({**opts, 'student': ','.join(order), 'decimals': 'exact'})['status'] == 'wrong'
+    # The expression has the same value but is undefined at x = 1, so only two of three items can match.
+    for order in permutations(('1.000000007', '1', '(x^2-1)/(x-1)')):
+        result = check({**opts, 'student': ','.join(order), 'partial_credit': True})
+        assert result == {'status': 'partial', 'score': pytest.approx(1/3)}
+
+
+def test_the_request_kinds_do_not_change_written_form_or_reject():
+    opts = dict(var_kinds='x positive', partial_credit=True)
+    result = check({**BASE, **opts, 'student': 'sqrt(x^2)', 'correct': 'x', 'mode': 'exact'})
+    assert result == {'status': 'not_exact', 'score': 0.5}
+    result = check({**BASE, **opts, 'student': '1/x+1/x', 'correct': '2/x', 'form': 'single_fraction'})
+    assert result == {'status': 'not_form', 'score': 0.5}
+    opts.update(reject='sqrt(x^2)')
+    assert grade('x', 'x', **opts) == 'correct'
+    assert grade('x', 'sqrt(x^2)+0', **opts) == 'rejected'
+
+
+def test_declarative_tests_pass_the_three_options_to_the_builtin_checker(tmp_path):
+    from ctm_checkers.math_exercise.authored import run_question
+    options = {
+        'vars': 'x positive',
+        'mode': 'equivalent',
+        'decimals': 'exact',
+        'check-domain': True,
+        'teacher': ['x/2'],
+        'tests': [
+            {'name': 'real-positive root', 'answers': ["raw('sqrt(x^2)/2')"], 'expect': 'correct'},
+            {'name': 'close decimal is not exact', 'answers': ["raw('x*0.50000000001')"], 'expect': 'wrong'},
+            {'name': 'missing point in the domain', 'answers': ["raw('x*(x-1)/(2*(x-1))')"], 'expect': 'wrong'},
+        ],
+    }
+    assert all(result['passed'] for result in run_question(options, tmp_path))

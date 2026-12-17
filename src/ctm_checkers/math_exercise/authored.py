@@ -144,6 +144,50 @@ def _teacher_fields(question):
     return keys
 
 
+def refused_keys(options, keys):
+    """The author's own answers that the page would refuse, as (key, status) pairs: each key is graded as an answer to itself, with
+    the question's options. Only `reject` (in equivalent and exact mode, the modes that use it) and exact mode's written form are
+    reported: a key refused by `reject` is refused to every student, and a key that exact mode does not accept as written
+    (6/8, 1/4+2/4) is an answer that no student can type. Other modes are not read."""
+    mode = options.get("mode", "equivalent")
+    if mode not in ("equivalent", "exact"):
+        return []
+    reject, form = str(options.get("reject", "")).strip(), str(options.get("form", "")).strip()
+    if not (reject or form or mode == "exact"):
+        return []
+    from . import check
+    refused = []
+    for key in keys:
+        if not isinstance(key, str) or not key.strip():
+            continue
+        request = {"student": key.strip(), "correct": key.strip(), "mode": mode, "partial_credit": False, "form_credit": 0.5}
+        request.update({name: str(options.get(name, "")) for name in ("vars", "reject", "form")})
+        request.update(tolerance="", decplaces="", sigfigs="")
+        try:
+            found = check(request)["status"]
+        except Exception:
+            continue
+        if found in ("rejected", "not_form") or (mode == "exact" and found == "not_exact"):
+            refused.append((key.strip(), found))
+    return refused
+
+
+def _require_unrefused_keys(options, keys):
+    refused = refused_keys(options, keys)
+    if not refused:
+        return
+    key, found = refused[0]
+    if found == "rejected":
+        raise ValueError("reject: {} is written the same way as the answer you gave ({}), so the page would refuse your own answer. "
+                         "Change `reject` to the unfinished expression only, or change the answer.".format(str(options["reject"]).strip(), key))
+    if found == "not_form":
+        raise ValueError("form: {} does not accept the answer you gave ({}), because it is not written in that form. "
+                         "Write the answer in the form you ask students for.".format(str(options["form"]).strip(), key))
+    raise ValueError("mode: exact does not accept the answer you gave ({}), because exact mode asks for the answer written exactly as the key, "
+                     "and that is written in a form it refuses (a fraction that is not reduced, "
+                     "such as 6/8 or 2*x/4). Write the key as you want students to type it.".format(key))
+
+
 def run_question(options, base, *, variables=None, teacher=None, variant=None):
     """Declarative cases use real grading; legacy assertions stay unchanged.
 
@@ -165,7 +209,8 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     mode = options.get("mode", "equivalent")
     if mode not in ("equivalent", "numeric", "exact", "set", "string", "string_ci", "custom"):
         raise ValueError("unknown math-exercise mode: " + mode)
-    local = build_locals(options.get("vars", ""))
+    # Kinds do not change the numeric check or the expressions used to test it.
+    local = build_locals(options.get("vars", ""), plain=mode == "numeric")
     local.update(variables or {})
     local.update(options.get("question-variables", {}))
     keys = teacher if teacher is not None else options.get("teacher")
@@ -188,13 +233,14 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
             raise ValueError("question context requires resolved variables and named teacher values")
         context = question_context(fields, variables, teacher, variant)
     teacher_text = [] if context is not None else [str(value) if isinstance(value, str) else input_text(value) for value in keys]
+    _require_unrefused_keys(options, teacher_text)
     defaults = {key: str(options.get(key, "")) for key in (
         "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
     # the options that most exercises do not use are in the request only when set; `vars` carries the kinds (x real, n integer) as written
     from .parsing import normalized_kinds, parse_vars
     names, kinds = parse_vars(defaults["vars"])
-    defaults["vars"] = " ".join(names)
     if kinds:
+        defaults["vars"] = " ".join(names)
         defaults["var_kinds"] = normalized_kinds(kinds)
     if options.get("check-domain") in (True, "true"):
         defaults["check_domain"] = True
@@ -346,6 +392,14 @@ def run(argv):
         questions = [(path, question) for path in map(Path, argv) for question in authored_questions(path)]
     tested = untested = 0
     for path, options in questions:
+        try:
+            keys = _teacher_fields(options.get('question', ''))
+        except ValueError:
+            keys = []
+        try:
+            _require_unrefused_keys(options, keys)
+        except ValueError as error:
+            raise RuntimeError(f'{path or "Quarto"}: {options.get("label", "(unlabelled exercise)")}: {error}') from error
         if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
             untested += options.get('mode') == 'custom'
             continue

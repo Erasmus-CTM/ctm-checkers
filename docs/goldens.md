@@ -253,8 +253,9 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 
 | Mutation | Captured | Recorded |
 |---|---|---|
-| `round_places` rounds half to even instead of half up (U1) | 6 | 26 |
-| the tolerance test `<` instead of `<=` (U1; 2 requests in 4 harness cases) | 2 | 1 |
+| the exact rounding of numeric mode rounds half down instead of half up (U1) | 13 | 2 |
+| `round_places` rounds half to even instead of half up (U1) | 0 | 25 |
+| the exact tolerance test `<` instead of `<=` (U1; 2 requests in 4 harness cases) | 2 | 1 |
 | significant figures one place off | 4 | 85 |
 | `round_places` reads 17 digits instead of 15 | 3 | 36 |
 | a custom result's `show_score` ignored | 167 | 5 |
@@ -270,11 +271,10 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | matrix dimensions not checked | 0 | 1 |
 | equivalence tolerance 1e-6 instead of 1e-10 | 0 | 1 |
 | default numeric tolerance `1e-8 * max(1, abs(key))` instead of `1e-8 * abs(key)` | 0 | 1 |
-| numeric mode: imaginary parts not rejected | 0 | 2 |
+| numeric mode: imaginary parts not rejected | 0 | 1 |
 | `inf` no longer `oo` | 0 | 2 |
 | `[` and `{` no longer protect commas in set answers | 0 | 3 |
 | undirected graphs: `[1, 2]` and `[2, 1]` not a duplicate | 0 | 1 |
-| numeric mode: imaginary parts up to 1e-3 accepted instead of 1e-9 | 0 | 1 |
 | graph node identifiers: booleans accepted as integers | 0 | 1 |
 | `_math_response_json` writes 1e-7 as `0.0000001` (JSON.stringify: `1e-7`) | 0 | 1 |
 
