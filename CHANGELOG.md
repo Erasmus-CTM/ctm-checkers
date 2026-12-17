@@ -98,6 +98,7 @@ diff (docs/goldens.md).
 
 ### Fixes
 
+- **The README links to the new documentation site** (documentation only, no change to the code). The README points to the new documentation (draft).
 - **Calls that cost far more than their size are held back, no golden row changes.** Only `factorial`, `factorial2`, `gamma`, `fibonacci` and
   `lucas` are sized by the number of bits of their value (so `factorial(20000)` and `20000*factorial(19999)` are still the same number). The
   others are sized by what they cost: `binomial(n, k)` and `rf(x, k)`, `ff(x, k)` by the smaller of `k` and `n - k` (or by `k`), so

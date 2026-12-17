@@ -1,5 +1,7 @@
 # ctm-checkers
 
+New documentation (draft): [https://erasmus-ctm.github.io/ctm-assessment/docs/](https://erasmus-ctm.github.io/ctm-assessment/docs/)
+
 The Python checker library of [CTM Assessment](https://github.com/Erasmus-CTM/ctm-assessment):
 the grading code shared by math-exercise and ctm-stack, run in the browser
 (Pyodide) and at build time. It is an internal library: course authors install
