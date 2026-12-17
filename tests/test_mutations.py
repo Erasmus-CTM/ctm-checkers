@@ -26,9 +26,10 @@ STACK = r'^stack/'
 # name: (module, text, replacement, occurrences, the tables that must fail on their own)
 MUTATIONS = {
     # The step-2 U1 rules.
-    'round-half-even': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (EXPORTED, RECORDED)),
-    'tolerance-strict': ('math_exercise/checks.py', 'return abs(sv - cv) <= parse_tolerance(', 'return abs(sv - cv) < parse_tolerance(', 1,
-                         (EXPORTED, RECORDED)),
+    'round-half-even': ('math_exercise/numeric.py', 'sp.floor(sp.Abs(value)*scale + sp.Rational(1, 2))',
+                        'sp.floor(sp.Abs(value)*scale + sp.Rational(1, 2) - sp.Rational(1, 10**60))', 1, (EXPORTED, RECORDED)),
+    'round-half-even-float': ('math_exercise/numeric.py', 'ROUND_HALF_UP', 'ROUND_HALF_EVEN', 2, (RECORDED,)),
+    'tolerance-strict': ('math_exercise/numeric.py', 'return bool(margin <= 0)', 'return bool(margin < 0)', 1, (EXPORTED, RECORDED)),
     # Rules that no row reached before.
     'sigfigs-off-by-one': ('math_exercise/numeric.py', 'd = n - int(floor(log10(abs(x)))) - 1', 'd = n - int(floor(log10(abs(x))))', 1, (RECORDED,)),
     'round-17-digits': ('math_exercise/numeric.py', "format(float(x), '.15g')", "format(float(x), '.17g')", 1, (RECORDED,)),
@@ -49,16 +50,15 @@ MUTATIONS = {
                              'return "{" + ", ".join(_js_string(str(key)) + ": "', 1, (RECORDED,)),
     'matrix-dimensions': ('math_exercise/custom.py', 'if len(matrix_raw) != rows * cols:', 'if False:', 1, (RECORDED,)),
     'equivalence-tolerance': ('math_exercise/checks.py', '_NOISE = 1e-10', '_NOISE = 1e-6', 1, (RECORDED,)),
-    'default-tolerance': ('math_exercise/checks.py', 'max(1e-8 * abs(cv), 1e-15', 'max(1e-8 * max(1.0, abs(cv)), 1e-15', 1, (RECORDED,)),
-    'imaginary-part': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
-                       'if False:', 1, (RECORDED,)),
+    'default-tolerance': ('math_exercise/numeric.py', 'within_exact(s, c, sp.Abs(c) * sp.Rational(1, 10 ** 8))',
+                          'within_exact(s, c, sp.Max(1, sp.Abs(c)) * sp.Rational(1, 10 ** 8))', 1, (RECORDED,)),
+    'imaginary-part': ('math_exercise/checks.py', 'return False, False', 'pass', 1, (RECORDED,)),
     'inf-local': ('math_exercise/parsing.py', '_local.setdefault("inf", oo)', 'pass', 1, (RECORDED,)),
     'split-brackets': ('math_exercise/parsing.py', 'if ch in "([{": depth += 1', 'if ch in "(": depth += 1', 1, (RECORDED,)),
     'graph-duplicate-edges': ('graph.py', 'key = (source, target) if directed else tuple(sorted((source, target)))', 'key = (source, target)', 1,
                               (RECORDED,)),
     # Three more rules that no row reached.
-    'imaginary-threshold': ('math_exercise/checks.py', 'if abs(sv.imag) > 1e-9 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-9 * min(1.0, abs(cv)):',
-                            'if abs(sv.imag) > 1e-3 * min(1.0, abs(sv)) or abs(cv.imag) > 1e-3 * min(1.0, abs(cv)):', 1, (RECORDED,)),
+    'imaginary-threshold': ('math_exercise/numeric.py', 'else 1e-30', 'else 1e-6', 1, (RECORDED,)),
     'graph-boolean-ids': ('graph.py', 'if type(node_id) is not int or node_id in known:', 'if not isinstance(node_id, int) or node_id in known:', 1,
                           (RECORDED,)),
     'js-number-small-exponent': ('math_exercise/custom.py', 'if -6 < n <= 0:', 'if -7 < n <= 0:', 1, (RECORDED,)),

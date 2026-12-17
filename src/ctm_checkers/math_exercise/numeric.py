@@ -248,10 +248,58 @@ def too_big_power(expression, bits=DECIMAL_BITS):
     return worst[0] > bits
 
 
+def exact_numbers(student, correct, local, max_exponent=64):
+    """The answer and the key as SymPy numbers with no decimal in them (0.1 is 1/10, a decimal that N() made is the rational
+    it holds), built as written; None when that cannot be done within bounds: a literal of more than 64 digits or with an
+    exponent above max_exponent, a power of very many digits, a Sum, Integral or Limit that SymPy cannot evaluate, or a text
+    that is not a number."""
+    import re
+    import sympy as sp
+    from .parsing import parse_expr, EXACT_TRANSFORMATIONS
+    try:
+        # The bound on the literals of the answer and the key: as rationals, 1e999999999 would be a billion-digit integer.
+        for literal in re.findall(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", student + " " + correct):
+            mantissa, _, exponent = literal.lower().partition("e")
+            if len(mantissa) > 64 or (exponent and abs(int(exponent)) > max_exponent):
+                return None
+        s, c = (exact_value(parse_expr(text, local_dict=held_back(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False))
+                for text in (student, correct))
+        if s is None or c is None or too_big_power(s) or too_big_power(c):
+            return None
+        s, c = evaluated_if_unbounded(built(s)), evaluated_if_unbounded(built(c))
+        if s.has(sp.Integral, sp.Sum, sp.Limit) or c.has(sp.Integral, sp.Sum, sp.Limit):
+            return None            # not solved in closed form: the floating-point comparison decides (a 60-digit read may run for minutes)
+        if not (s.is_number and c.is_number):
+            return None
+        return s, c
+    except Exception:
+        return None
+
+
+def within_exact(s, c, tolerance, percent=False):
+    """True or False: |s - c| <= tolerance (inclusive), exactly for rationals and at 60 digits otherwise; for a percentage the
+    tolerance is that share of |c|. None when it cannot be decided (an infinite or undefined value)."""
+    import sympy as sp
+    if percent:
+        tolerance = sp.Abs(c) * tolerance / 100
+    if tolerance.is_negative:
+        return None
+    margin = sp.Abs(s - c) - tolerance
+    if margin.is_Rational:
+        return bool(margin <= 0)
+    # An infinite margin, or a Sum, Integral or Limit that SymPy could not evaluate, is not
+    # evaluated to 60 digits: that can take unboundedly long. The values decide in floating point.
+    if margin.has(sp.oo, -sp.oo, sp.zoo, sp.nan, sp.Sum, sp.Integral, sp.Limit):
+        return None
+    value = margin.evalf(60)
+    if not (value.is_real and value.is_finite):
+        return None
+    return bool(value <= 0)
+
+
 def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
     """True or False, or None when the exact comparison does not apply."""
     import sympy as sp
-    from .parsing import parse_expr
     from decimal import Decimal, DecimalException
     try:
         text = spec.strip()
@@ -263,37 +311,100 @@ def exact_within_tolerance(student, correct, spec, local, max_exponent=64):
         if not written.is_finite() or abs(written.as_tuple().exponent) > max_exponent or len(written.as_tuple().digits) > 64:
             return None
         tolerance = sp.Rational(number)
-        # The same bound on the literals of the answer and the key: as
-        # rationals, 1e999999999 would be a billion-digit integer.
-        import re
-        for literal in re.findall(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", student + " " + correct):
-            mantissa, _, exponent = literal.lower().partition("e")
-            if len(mantissa) > 64 or (exponent and abs(int(exponent)) > max_exponent):
-                return None
-        from .parsing import EXACT_TRANSFORMATIONS
-        s, c = (exact_value(parse_expr(text, local_dict=held_back(local), transformations=EXACT_TRANSFORMATIONS, evaluate=False))
-                for text in (student, correct))
-        if s is None or c is None or too_big_power(s) or too_big_power(c):
+        pair = exact_numbers(student, correct, local, max_exponent)
+        if pair is None:
             return None            # the floating-point comparison decides
-        s, c = evaluated_if_unbounded(built(s)), evaluated_if_unbounded(built(c))
-        if s.has(sp.Integral, sp.Sum, sp.Limit) or c.has(sp.Integral, sp.Sum, sp.Limit):
-            return None            # not solved in closed form: the floating-point comparison decides (a 60-digit read may run for minutes)
-        if percent:
-            tolerance = sp.Abs(c) * tolerance / 100
-        if tolerance.is_negative or not (s.is_number and c.is_number):
-            return None
-        margin = sp.Abs(s - c) - tolerance
-        if margin.is_Rational:
-            return bool(margin <= 0)
-        # An infinite margin, or a Sum, Integral or Limit that SymPy could not evaluate, is not
-        # evaluated to 60 digits: that can take unboundedly long. The values decide in floating point.
-        if margin.has(sp.oo, -sp.oo, sp.zoo, sp.nan, sp.Sum, sp.Integral, sp.Limit):
-            return None
-        value = margin.evalf(60)
-        if not (value.is_real and value.is_finite):
-            return None
-        return bool(value <= 0)
+        return within_exact(pair[0], pair[1], tolerance, percent)
     except (Exception, DecimalException):
+        return None
+
+
+# The default rule of numeric mode: the answer may differ from the key by 1e-8 of the key's size, boundary included.
+DEFAULT_RELATIVE = 10 ** -8
+
+
+def default_within(pair):
+    """within_exact for the default rule of numeric mode, from the pair of exact_numbers."""
+    import sympy as sp
+    s, c = pair
+    return within_exact(s, c, sp.Abs(c) * sp.Rational(1, 10 ** 8))
+
+
+class CannotCheck(Exception):
+    """A number that cannot be read to the places that a rounding rule asks for."""
+
+
+_READ_LIMIT = 10000         # decimal digits (the size of a number and the places asked for) that a rounding check will read
+
+
+def round_rational(value, kind, n):
+    """A rational rounded half away from zero to n decimal places (kind "places") or n significant figures (kind "figures"),
+    as an exact rational."""
+    import sympy as sp
+    value = sp.Rational(value)
+    if kind == "figures":
+        if n <= 0:
+            raise ValueError("significant figures must be positive")
+        if value == 0:
+            return sp.Integer(0)
+        magnitude = abs(value)
+        e = len(str(magnitude.p)) - len(str(magnitude.q))
+        while sp.Integer(10) ** e > magnitude:
+            e -= 1
+        while sp.Integer(10) ** (e + 1) <= magnitude:
+            e += 1
+        n = n - e - 1
+    return round_exact(value, n)
+
+
+def rounded_number(e, kind, n):
+    """The exact number e (real up to evaluation noise) rounded as round_rational does, exactly for a rational and from a
+    high-precision reading for any other number. The reading is taken at two precisions and must give the same rounding;
+    if not, the number is simplified once; if that does not settle it, CannotCheck. Never a rounding of a 15-digit reading."""
+    import sympy as sp
+    if e.is_Rational:
+        return round_rational(e, kind, n)
+    rough = e.evalf(15)
+    part = rough if rough.is_real else sp.re(rough)
+    exponent = 0
+    if part != 0:
+        exponent = int(sp.floor(sp.log(abs(part), 10)))
+    if abs(exponent) > _READ_LIMIT or (kind == "places" and abs(n) > _READ_LIMIT):
+        raise CannotCheck("the number is too large or too small to be read to the places asked for")
+    needed = (max(exponent, 0) + n if kind == "places" else n) + 1
+    results = []
+    for extra in (40, 90):
+        value = e.evalf(max(needed, 1) + extra)
+        real = value if value.is_real else value.as_real_imag()[0]
+        results.append(round_rational(sp.Rational(real), kind, n))
+    if results[0] == results[1]:
+        return results[0]
+    simple = sp.simplify(e)
+    if simple.is_Rational:
+        return round_rational(simple, kind, n)
+    raise CannotCheck("the number lies too close to a rounding boundary to be read")
+
+
+def imaginary_noise(text):
+    """The size below which an imaginary part of a number is evaluation noise, not a part that was written: tiny when the
+    value is exact, 1e-14 when the text builds a decimal by N(...), Float(...) or evalf (15 digits)."""
+    import re
+    return 1e-14 if re.search(r"\b(N|Float|evalf)\b", text) else 1e-30
+
+
+def has_imaginary(e, text):
+    """True if the exact number e has an imaginary part that is not evaluation noise (4 + 1e-10*I has; exp(I*pi) + 1 has not);
+    False if it is real; None if it cannot be read."""
+    import sympy as sp
+    if e.is_real is True:
+        return False
+    try:
+        value = e.evalf(50)
+        real, imag = value.as_real_imag()
+        if not (real.is_finite and imag.is_finite):
+            return None
+        return bool(abs(imag) > imaginary_noise(text) * max(1, abs(real)))
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
