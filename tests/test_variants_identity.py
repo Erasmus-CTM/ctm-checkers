@@ -127,16 +127,17 @@ def test_dot_form_and_attributes_of_the_fence_are_read(tmp_path):
     assert identity.uses(tmp_path, "e") == [("a.qmd", "ctm-stack", 10)]
 
 
-def test_a_history_saved_for_another_page_that_still_uses_the_label_is_refused(tmp_path):
-    # The other page is not a page the scan can read (here: a Markdown file), but the history says it owns the label.
+def test_a_history_that_belongs_to_another_page_with_another_question_is_named_in_the_message(tmp_path):
     old = tmp_path / "old.md"
     old.write_text("```{math-exercise}\n#| label: moved\n#| variables: a\n```\n")
     page(tmp_path, "new.qmd", MATH_BLOCK % "moved")
     manifest = tmp_path / "_variants/moved.yml"
     manifest.parent.mkdir()
     manifest.write_text(json.dumps(identity.stamp(history.empty("moved"), "old.md", "math-exercise")))
-    with pytest.raises(VariantError, match=r"old\.md \(math exercise\)"):
+    with pytest.raises(VariantError) as caught:
         identity.guard(tmp_path, "moved", file="new.qmd", component="math-exercise", manifest="_variants/moved.yml")
+    assert "new.qmd (math exercise, line 3)" in str(caught.value) and "old.md (math exercise, line 1)" in str(caught.value)
+    assert "The saved history belongs to old.md (math exercise, line 1), so rename the label in the other one" in str(caught.value)
     # Once the old page no longer uses the label, the history goes with the question that is moved.
     old.write_text("nothing here\n")
     assert identity.guard(tmp_path, "moved", file="new.qmd", component="math-exercise", manifest="_variants/moved.yml") == "new.qmd"
@@ -202,3 +203,178 @@ def test_examples_in_comments_and_raw_html_are_not_questions(tmp_path):
     page(tmp_path, "a.qmd", "<!--\n" + example + "-->\n", "<pre>\n" + example + "</pre>\n", "<!-- one line -->\n", example)
     assert identity.uses(tmp_path, "shown") == [("a.qmd", "math-exercise", 25)]
     identity.guard(tmp_path, "shown", file="a.qmd", component="math-exercise")
+
+
+def save(root, label, file, component):
+    path = Path(root) / "_variants" / (label + ".yml")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(identity.stamp(history.empty(label), file, component)))
+    return "_variants/%s.yml" % label
+
+
+def build(root, label, file, component="math-exercise"):
+    return identity.guard(root, label, file=file, component=component, manifest="_variants/%s.yml" % label)
+
+
+def test_the_same_question_added_on_an_earlier_page_after_a_save_is_not_a_clash(tmp_path):
+    page(tmp_path, "test.qmd", MATH_BLOCK % "m", STACK_BLOCK % "s")
+    save(tmp_path, "m", "test.qmd", "math-exercise")
+    save(tmp_path, "s", "test.qmd", "ctm-stack")
+    page(tmp_path, "a-english.qmd", MATH_BLOCK % "m", STACK_BLOCK % "s")
+    for name in ("test.qmd", "a-english.qmd"):
+        assert build(tmp_path, "m", name) == "test.qmd"
+        assert build(tmp_path, "s", name, "ctm-stack") == "test.qmd"
+
+
+def test_a_page_that_held_the_history_but_is_not_built_any_more_hands_it_over(tmp_path):
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd', '!old.qmd']\n")
+    page(tmp_path, "old.qmd", MATH_BLOCK % "m")
+    page(tmp_path, "new.qmd", MATH_BLOCK % "m")
+    save(tmp_path, "m", "old.qmd", "math-exercise")
+    assert build(tmp_path, "m", "new.qmd") == "new.qmd"
+    # The old page keeps the block only as an example, or in a comment.
+    page(tmp_path, "old.qmd", "````markdown\n" + MATH_BLOCK % "m" + "````\n")
+    (tmp_path / "_quarto.yml").unlink()
+    assert build(tmp_path, "m", "new.qmd") == "new.qmd"
+    page(tmp_path, "old.qmd", "<!--\n" + MATH_BLOCK % "m" + "-->\n")
+    assert build(tmp_path, "m", "new.qmd") == "new.qmd"
+
+
+def test_a_saved_history_names_its_owner_in_the_message(tmp_path):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "t")
+    page(tmp_path, "b.qmd", MATH_OTHER % "t")
+    save(tmp_path, "t", "b.qmd", "math-exercise")
+    with pytest.raises(VariantError, match=r"The saved history belongs to b\.qmd \(math exercise, line 3\), so rename the label in the other one"):
+        build(tmp_path, "t", "a.qmd")
+
+
+def test_a_profile_file_never_replaces_the_pages_of_the_project(tmp_path):
+    # The review layout: a profile that renders one page, and a base configuration without a list.
+    page(tmp_path, "a.qmd", MATH_BLOCK % "p")
+    page(tmp_path, "b.qmd", MATH_OTHER % "p")
+    page(tmp_path, "review.qmd", "# Review\n")
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: website\n")
+    (tmp_path / "_quarto-variants-review.yml").write_text("project:\n  render: [review.qmd]\n")
+    assert [item[0] for item in identity.uses(tmp_path, "p")] == ["a.qmd", "b.qmd"]
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "p", "a.qmd")
+
+
+def test_markdown_pages_and_globs_without_a_slash_are_pages(tmp_path):
+    page(tmp_path, "c.md", MATH_BLOCK % "g")
+    page(tmp_path, "sub/deep/b.qmd", MATH_OTHER % "g")
+    assert [item[0] for item in identity.uses(tmp_path, "g")] == ["c.md", "sub/deep/b.qmd"]
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd']\n")
+    assert [item[0] for item in identity.uses(tmp_path, "g")] == ["sub/deep/b.qmd"]
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd', '*.md', '!deep']\n")
+    assert [item[0] for item in identity.uses(tmp_path, "g")] == ["c.md"]
+
+
+def test_fences_in_lists_and_quotes_and_other_class_forms_are_read(tmp_path):
+    indented = "1. Step\n\n   ```{math-exercise}\n   #| label: i\n   #| variables: |\n   #|   a = pick([1, 2])\n   Find _[1].\n   ```\n"
+    quoted = "> ```{.stack-question}\n> #| label: q\n> #| file: question.xml\n> ```\n"
+    wide = "```{.wide .math-exercise}\n#| label: w\n#| variables: a\nx\n```\n"
+    bare = "```math-exercise\n#| label: b\n#| variables: a\nx\n```\n"
+    page(tmp_path, "a.qmd", indented, quoted, wide, bare)
+    assert identity.uses(tmp_path, "i") == [("a.qmd", "math-exercise", 5)]
+    assert identity.uses(tmp_path, "q")[0][:2] == ("a.qmd", "ctm-stack")
+    assert identity.uses(tmp_path, "w") and identity.uses(tmp_path, "b")
+    # Four spaces outside a list are a code block, not a question.
+    page(tmp_path, "code.qmd", "Text\n\n    ```{math-exercise}\n    #| label: c\n    #| variables: a\n    ```\n")
+    assert identity.uses(tmp_path, "c") == []
+
+
+def test_stack_cards_that_differ_in_a_multi_line_option_are_different_questions(tmp_path):
+    card = "```{.stack-question}\n#| label: k\n#| file: question.xml\n#| checker: |\n#|   def check(response, symbols):\n#|     return %s\n```\n"
+    page(tmp_path, "a.qmd", card % "True")
+    page(tmp_path, "b.qmd", card % "True")
+    build(tmp_path, "k", "a.qmd", "ctm-stack")
+    page(tmp_path, "c.qmd", card % "False")
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "k", "a.qmd", "ctm-stack")
+    tests = "```{.stack-question}\n#| label: k2\n#| file: question.xml\n#| tests:\n#|   - name: one\n#|     answers: [%s]\n```\n"
+    page(tmp_path, "d.qmd", tests % "x")
+    page(tmp_path, "e.qmd", tests % "y")
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "k2", "d.qmd", "ctm-stack")
+
+
+def test_a_comment_that_starts_in_the_middle_of_a_line_hides_a_question(tmp_path):
+    page(tmp_path, "a.qmd", "Text <!-- hidden\n" + MATH_BLOCK % "h" + "-->\n", "Text <!-- note --> more\n", MATH_BLOCK % "h")
+    assert identity.uses(tmp_path, "h") == [("a.qmd", "math-exercise", 15)]
+
+
+def test_an_include_in_code_or_a_comment_is_not_followed(tmp_path):
+    page(tmp_path, "_inc/t.qmd", MATH_OTHER % "n")
+    page(tmp_path, "a.qmd", MATH_BLOCK % "n", "````markdown\n{{< include _inc/t.qmd >}}\n````\n", "<!-- {{< include _inc/t.qmd >}} -->\n",
+         "Use `{{< include _inc/t.qmd >}}` or {{{< include _inc/t.qmd >}}} to include.\n")
+    assert identity.uses(tmp_path, "n") == [("a.qmd", "math-exercise", 3)]
+    page(tmp_path, "b.qmd", "{{< include _inc/t.qmd >}}\n")
+    assert [item[0] for item in identity.uses(tmp_path, "n")] == ["_inc/t.qmd", "a.qmd"]
+
+
+def test_an_included_card_loads_its_xml_from_the_page_that_includes_it(tmp_path):
+    page(tmp_path, "_inc/card.qmd", STACK_BLOCK % "x")
+    page(tmp_path, "one/a.qmd", "{{< include ../_inc/card.qmd >}}\n")
+    page(tmp_path, "one/b.qmd", "{{< include ../_inc/card.qmd >}}\n")
+    assert build(tmp_path, "x", "one/a.qmd", "ctm-stack") == "_inc/card.qmd"
+    page(tmp_path, "two/c.qmd", "{{< include ../_inc/card.qmd >}}\n")
+    with pytest.raises(VariantError, match=r"_inc/card\.qmd \(STACK question, line 3, included in one/a\.qmd\) and _inc/card\.qmd \(STACK question, line 3, included in two/c\.qmd\)"):
+        build(tmp_path, "x", "one/a.qmd", "ctm-stack")
+
+
+def old_times(root):
+    for path in Path(root).rglob("*"):
+        if path.is_file():
+            import os
+            os.utime(path, (1_000_000_000, 1_000_000_000))
+
+
+def test_the_project_is_scanned_once_and_again_when_a_page_changes(tmp_path, monkeypatch):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "c1")
+    old_times(tmp_path)
+    assert identity.uses(tmp_path, "c1") == [("a.qmd", "math-exercise", 3)]
+    assert (tmp_path / ".quarto/ctm-variant-labels.json").is_file()
+    monkeypatch.setattr(identity, "_pages", lambda root: (_ for _ in ()).throw(AssertionError("scanned again")))
+    assert identity.uses(tmp_path, "c1") == [("a.qmd", "math-exercise", 3)]
+    monkeypatch.undo()
+    page(tmp_path, "b.qmd", MATH_OTHER % "c1")
+    assert [item[0] for item in identity.uses(tmp_path, "c1")] == ["a.qmd", "b.qmd"]
+    # A page changed a moment ago is never kept, so a quick edit of the same size is seen.
+    page(tmp_path, "a.qmd", MATH_BLOCK.replace("pick([1, 2, 3])", "pick([1, 2, 4])") % "c1")
+    assert len(identity.uses(tmp_path, "c1")) == 2
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "c1", "a.qmd")
+
+
+def test_a_project_with_too_many_page_files_is_reported(tmp_path, monkeypatch):
+    for name in ("a", "b", "c"):
+        page(tmp_path, name + ".qmd", MATH_BLOCK % name)
+    monkeypatch.setattr(identity, "MAX_FILES", 2)
+    with pytest.raises(VariantError, match="more than 2 page files.*underscore"):
+        build(tmp_path, "a", "a.qmd")
+
+
+def test_a_history_with_a_key_this_version_does_not_know_still_loads():
+    value = dict(history.empty("q"), future={"x": 1})
+    assert history.validate(value) == value
+    with pytest.raises(VariantError):
+        history.validate({k: v for k, v in history.empty("q").items() if k != "events"})
+
+
+def test_a_saved_stack_history_still_builds_when_the_same_card_is_added_on_an_earlier_page(tmp_path):
+    source = STACK_BLOCK.split("\n", 1)[1].rsplit("\n```", 1)[0] % "twin"
+    shutil.copy2(XML, tmp_path / "question.xml")
+    page(tmp_path, "test.qmd", STACK_BLOCK % "twin")
+    options, question = parse_source(source)
+
+    def payload(name, **more):
+        return dict(version=1, projectRoot=str(tmp_path), file=name, sourceFile=name, label="twin", manifest="_variants/twin.yml",
+                    source=source, options=options, question=question, **more)
+
+    saved = request(payload("test.qmd", action="generate", baseHash=None, renderMode="review"))
+    page(tmp_path, "a-english.qmd", STACK_BLOCK % "twin")
+    for name in ("test.qmd", "a-english.qmd"):
+        assert request(payload(name, action="resolve", baseHash=None, renderMode="review"))["baseHash"] == saved["baseHash"]
+    again = request(payload("a-english.qmd", action="generate", baseHash=saved["baseHash"], renderMode="review"))
+    assert json.loads((tmp_path / "_variants/twin.yml").read_text())["owner"]["file"] == "test.qmd" and again["records"]

@@ -98,17 +98,27 @@ diff (docs/goldens.md).
 
 ### Fixes
 
-- **Two questions with the same label can no longer share one review history.** A generated question keeps its history in `_variants/<label>.yml`,
-  one file per label for the whole project. Two pages, or a math exercise and a STACK card, with the same label therefore shared one history, and
-  their approvals got mixed up. The build now stops before anything is generated or saved, in plain words, and names both places: "The label
-  "triangle" is used by more than one question: lessons/a.qmd (math exercise, line 12) and lessons/b.qmd (STACK question, line 4) ... Rename the
-  label in one of them". The new `ctm_variants.identity` finds the questions of a project in the pages that Quarto builds: those that
-  `project: render:` lists in `_quarto.yml` or a profile file, the chapters of a book, or with no list every `.qmd` file outside folders that start
-  with `_` or `.`, and the files they `{{< include >}}`. A handwritten exercise without `variables:`, an example inside a longer fence, and a
-  folder of drafts or test pages that the project does not render are not questions; one question in an included file used by several pages
-  counts once, and the same question on several pages (one page per language, say) is one question that shares one history, as it should. A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
-  uses the label. A history saved before this keeps its approvals, builds as before, and gets its `owner` the next time it is saved: no manual
-  migration. The STACK component calls it; math-exercise calls it from its own wrapper. Tests: `tests/test_variants_identity.py`.
+- **Two different questions with the same label can no longer share one review history.** A generated question keeps its history in
+  `_variants/<label>.yml`, one file per label for the whole project. Two pages, or a math exercise and a STACK card, with the same label therefore
+  shared one history, and their approvals got mixed up. The build now stops before anything is generated or saved, in plain words, and names both
+  places with their line numbers and the page that holds the saved history: "The label "triangle" is used by more than one question:
+  lessons/a.qmd (math exercise, line 12) and lessons/b.qmd (STACK question, line 4) ... The saved history belongs to lessons/a.qmd ..., so
+  rename the label in the other one". The new `ctm_variants.identity` finds the questions in the pages that Quarto builds: the pages that
+  `project: render:` in `_quarto.yml` lists (a pattern without a `/`, such as `*.qmd`, matches at every depth) or the chapters of a book, or, with no list,
+  every `.qmd` and `.md` file outside folders that start with `_` or `.`; a profile file (`_quarto-<profile>.yml`) adds its pages and never
+  replaces the base set; and the files they `{{< include >}}`. Fenced blocks in list items and block quotes count; examples inside a longer fence, an
+  HTML comment (also one that starts in mid-line), a raw HTML block or an indented code block, and includes written there, do not. A handwritten
+  exercise without `variables:`, and a folder of drafts or test pages that the project does not render, are not questions. The same question
+  on several pages (one page per language of one text, say) is one question and shares one history. "The same" means the same block text for a math
+  exercise (spaces do not count), and the same XML file (read from the page that is built) and the same options, multi-line `checker:` and `tests:`
+  included, for a STACK card. A translated copy is another question and needs its own label. A history now records the question that saved it
+  (`owner`: its file and component); the owner stays the owner while its page holds the question, and a page that no longer builds or no longer
+  shows the question hands the history over. A history saved before this keeps its approvals, builds as before, and gets its `owner` the next time
+  it is saved: no manual migration. The project is searched once and the result is kept in `.quarto/ctm-variant-labels.json` until a page changes;
+  a project with more than 50000 page files is reported, not skipped. A history that records an `owner` can only be read by this ctm-checkers or
+  newer: an older one stops with "invalid review history/version". Update the CTM Assessment bundle (its pins for ctm-checkers, math-exercise and
+  ctm-stack) together. This version reads a history with keys it does not know and ignores them, so later additions are safe. The STACK component
+  calls the check; math-exercise calls it from its own wrapper. Tests: `tests/test_variants_identity.py`.
 
 - **At `approval: agent`, "approved by an agent only" is a note, not a warning.** The level was chosen on purpose, so the message
   "N of N published variants were approved by an agent only" no longer counts as a warning, and a strict build (`ctm-assessment: strict: true`)
