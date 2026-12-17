@@ -49,7 +49,7 @@
     name: "ctm-checkers-stack",
     part: "stack",
     version: "0.15.0.dev0",
-    api: "1.1",
+    api: "1.2",
     dependency: "0.15.0.dev0+1acb94f2",
     wheel: "ctm_checkers_stack-0.15.0.dev0-py3-none-any.whl",
     sha256: "1acb94f280542e9669f979fd911caf59ed3d3c7826a2db51079ca36a7c38cdda",

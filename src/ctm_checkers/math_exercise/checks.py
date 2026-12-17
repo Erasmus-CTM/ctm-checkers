@@ -10,7 +10,7 @@ from math import isfinite
 from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
-from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
+from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 
 
 def canon_form(expr, form):
@@ -153,7 +153,7 @@ def has_decimals(student, correct, a, b):
     return bool(a.atoms(Float) or b.atoms(Float) or re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", student + " " + correct))
 
 
-def agree(student, correct, a, b, local, noise=_NOISE, exact_value=False):
+def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     """True if the answer and the key are the same number, a and b being the two parsed as usual.
 
     With no decimal number in either, same_number decides. With one, the difference is taken on the exact values
@@ -177,16 +177,25 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_value=False):
     if pair is None:
         return bool(a == b)
     ar, br = pair
-    if exact_value:
-        # `exact-value`: no allowance for the noise of a decimal number. Every decimal is the rational it is written as, and the
-        # two values are the same only when their difference is exactly 0 (0.5 is 1/2, 0.33333333333 is not 1/3).
+    if exact_only:
+        # `decimals: exact`: no allowance for the noise of a decimal number. Every decimal is the rational it is written as, and the
+        # two values are the same only when their difference is exactly 0 (0.5 is 1/2, 0.33333333333 is not 1/3). Where SymPy cannot
+        # decide whether a difference is 0 (cos(2*pi/7) + cos(4*pi/7) + cos(6*pi/7) against -0.5), the 50-digit reading that exact
+        # answers without decimals get decides, and a power of millions of digits is read at 30 digits.
         if too_big_power(ar) or too_big_power(br):
-            return bool(a == b)
+            if unreadable_power(ar) or unreadable_power(br):
+                return bool(a == b)
+            try:
+                value = Add(ar, Mul(S.NegativeOne, br, evaluate=False), evaluate=False).evalf(30)
+                return bool(value.is_Number and abs(value) <= Rational(1, 10 ** 25) * max(S.One, _size(br)))
+            except (OverflowError, TypeError, ValueError, ZeroDivisionError):
+                return False
         ar, br = built(ar), built(br)
         if ar.has(Limit, Derivative) or br.has(Limit, Derivative):
             ar, br = _evaluated(ar), _evaluated(br)
         try:
-            return bool(simplify(ar - br) == 0)
+            difference = simplify(ar - br)
+            return bool(difference == 0) or (isinstance(difference, Expr) and same_number(ar, br, difference))
         except (OverflowError, TypeError, ValueError):
             return False
     written = written_scale(correct, exact=True)
@@ -321,16 +330,17 @@ def num_equal(sv, cv, request, exact=None):
 
 
 def _same_domain_texts(student, correct, local, a, b):
-    """The `same-domain` test, on the two texts parsed without simplification (SymPy would cancel (x - 1)/(x - 1) while parsing, and
-    the answer would lose the point where it is undefined). The values parsed as usual are the fallback."""
-    from .domain import same_domain
+    """The `check-domain` test, on the two texts parsed without simplification (SymPy would cancel (x - 1)/(x - 1) while parsing, and
+    the answer would lose the point where it is undefined). The values parsed as usual are the fallback. None when the domains agree
+    where it looked, else the first difference (domain.domain_difference)."""
+    from .domain import domain_difference
 
     def unevaluated(text, fallback):
         try:
             return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS, evaluate=False)
         except Exception:
             return fallback
-    return same_domain(unevaluated(student, a), unevaluated(correct, b))
+    return domain_difference(unevaluated(student, a), unevaluated(correct, b))
 
 
 def check(request):
@@ -345,9 +355,15 @@ def check(request):
             ok = s == c
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _local = build_locals(request["vars"], request.get("assume", ""))
-        exact_value = request.get("exact_value") is True
-        same_domain = request.get("same_domain") is True
+        _local = build_locals(request["vars"], request.get("var_kinds", ""))
+        # The written form (reject, exact, form) is judged on the text as SymPy parses it with no assumption: with one, SymPy rewrites
+        # sqrt(x**2) as Abs(x) (x for a positive x) while parsing, and a copy of the task would look like the simplified answer.
+        _plain = build_locals(request["vars"], plain=True) if request.get("var_kinds", "").strip() or parse_vars(request["vars"])[1] else _local
+        decimals = request.get("decimals", "close")
+        if decimals not in ("close", "exact"):
+            raise ValueError("unknown decimals '%s' (use close or exact)" % (decimals,))
+        exact_only = decimals == "exact"
+        check_domain = request.get("check_domain") is True
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
@@ -359,10 +375,10 @@ def check(request):
                 found = None
                 for position in unmatched:
                     ci = c_items[position]
-                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_value=exact_value)
+                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
-                    if same and same_domain and not _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
+                    if same and check_domain and _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
                         same = False
                     if same:
                         found = position
@@ -416,13 +432,18 @@ def check(request):
                     ok = agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_value=exact_value)
+        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
         if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
-        if same_domain and not _same_domain_texts(request["student"], request["correct"], _local, _ms, _mc):
-            return {"status": "wrong", "score": 0.0}
+        if check_domain:
+            difference = _same_domain_texts(request["student"], request["correct"], _local, _ms, _mc)
+            if difference:
+                # the point is named for the student: {"point": [["x", "1"]], "answer_defined": false}
+                return {"status": "wrong", "score": 0.0, "domain": difference}
+        if _plain is not _local:
+            _ms, _mc = parse_checked(request["student"], _plain), parse_checked(request["correct"], _plain)
         if mode == "exact":
             if not same_form(_ms, _mc):
                 return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
@@ -439,7 +460,7 @@ def check(request):
             elif _ms != canon_form(_ms, request["form"]):
                 return {"status": "not_form", "score": request["form_credit"] if request["partial_credit"] else 0.0}
         if request["reject"].strip():
-            _mr  = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+            _mr  = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
             if str(_ms) == str(_mr):
                 return {"status": "rejected", "score": 0.0}
         return {"status": "correct", "score": 1.0}

@@ -5,7 +5,7 @@
 __version__ = "0.15.0.dev0"
 # Major levels describe incompatibilities; a string preserves an additive
 # minor level exactly (1.10 must not become the floating-point number 1.1).
-API = "1.1"
+API = "1.2"
 
 # The STACK engine (ctm_checkers.stack) comes in a wheel of its own
 # (ctm_checkers_stack-<version>-py3-none-any.whl), so that pages with

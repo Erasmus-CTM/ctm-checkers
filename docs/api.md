@@ -22,7 +22,7 @@ one's `ctm_checkers/` to the package (`pkgutil.extend_path`); installed with
 pip, both land in one folder. The two engines never import each other (H2).
 
 `ctm_checkers.__version__` is the package version, `ctm_checkers.API` the
-contract level (now the string `"1.1"`). A major level marks an incompatible
+contract level (now the string `"1.2"`). A major level marks an incompatible
 change; a minor level adds contracts. ctm-libs accepts an API-1 consumer
 with 1.1, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`.
 Python 3.9 or later; SymPy 1.13 or later (the tables are
@@ -159,8 +159,9 @@ their names without `_math_`:
 | `_math_student`, `_math_correct`, `_math_vars`, `_math_mode`, `_math_reject`, `_math_tolerance`, `_math_decplaces`, `_math_sigfigs`, `_math_form` | `student`, `correct`, `vars`, `mode`, `reject`, `tolerance`, `decplaces`, `sigfigs`, `form` (strings) |
 | `_math_partial_credit` | `partial_credit` (boolean) |
 | `_math_form_credit` | `form_credit` (a finite number; an integral value arrives as `int`, as Pyodide converted it) |
-| (new) `assume` | `assume` (a string: `real`, `positive`, `nonnegative`, `integer`, or `x positive, y integer`; only when set) |
-| (new) `same-domain`, `exact-value` | `same_domain`, `exact_value` (booleans; only when true) |
+| — (API 1.2) | `var_kinds` (a string such as `x positive, n integer`: what is known about a variable, which `vars` may also say inline; only when set) |
+| — (API 1.2) | `check_domain` (a boolean, only when true: the answer must be defined at the same real points as the key; a refusal carries `domain`: `{"point": [["x", "1"]], "answer_defined": false}`) |
+| — (API 1.2) | `decimals` (`"exact"`, only when set: no decimal allowance; the default is `"close"`) |
 | `_math_response_json` (JSON text) | `response` (the same JSON as a value) |
 | `_math_checker` | `checker` |
 

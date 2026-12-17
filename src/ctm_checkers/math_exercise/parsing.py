@@ -72,9 +72,9 @@ def split_top(s, sep=","):
     return [p.strip() for p in parts if p.strip() != ""]
 
 
-# The assumptions a teacher may declare for a variable (`assume:`). Each word is a SymPy assumption; "positive" and "integer" also imply
-# "real". The words that are not listed here are refused, so that a misspelling is not graded as no assumption.
-ASSUMPTIONS = {
+# What a teacher may say about a variable in `vars`: `vars: x real, n integer`. Each word is a SymPy assumption; "positive" and "integer"
+# also imply "real". A variable with no word may be any complex number, as always.
+KINDS = {
     "real": {"real": True},
     "positive": {"positive": True},
     "nonnegative": {"nonnegative": True},
@@ -82,39 +82,62 @@ ASSUMPTIONS = {
 }
 
 
-def parse_assume(assume, names):
-    """The assumptions that `assume` declares, as {name: {assumption: True}} for the variables `names`.
+def parse_vars(text):
+    """The variables of a `vars` text and what is said about each: (names, {name: kind word}).
 
-    `assume: real` applies to every variable of `vars`. `assume: x positive, y integer` names the variable of each assumption (a
-    variable may be named in several entries, and an entry may name several variables: `x y real`). Nothing is assumed
-    for a variable that is not mentioned. A word that is not an assumption, or a variable that `vars` does not declare, raises ValueError."""
-    declared = {}
-    text = assume.strip() if isinstance(assume, str) else ""
-    if not text:
-        return declared
-    for entry in text.split(","):
+    Entries are separated by commas or spaces, and a kind word stands directly after its variable (`x real, y positive`, `x y`).
+    A kind word with no variable before it, a second kind word for one variable and a word that looks like a misspelt kind
+    (`x reals`) raise ValueError, with the message that the teacher reads."""
+    import difflib
+    names, kinds, last = [], {}, None
+    tokens = text.replace(",", " ").split() if isinstance(text, str) else []
+    for token in tokens:
+        word = token.lower()
+        if word in KINDS:
+            if last is None:
+                raise ValueError("vars: the word '%s' must stand after a variable, for example 'x %s'" % (token, word))
+            if last in kinds:
+                raise ValueError("vars: '%s' has two kinds ('%s' and '%s'); write one for each variable" % (last, kinds[last], word))
+            kinds[last] = word
+            continue
+        close = difflib.get_close_matches(word, list(KINDS), n=1, cutoff=0.8)
+        if close:
+            raise ValueError("vars: '%s' is not a kind of number. Did you mean '%s'? The kinds are real, positive, nonnegative and integer" % (token, close[0]))
+        if token not in names:
+            names.append(token)
+        last = token
+    return names, kinds
+
+
+def normalized_kinds(kinds):
+    """The kinds of a variable as one text, `x real, n integer` (what the request field var_kinds holds)."""
+    return ", ".join("%s %s" % (name, kind) for name, kind in kinds.items())
+
+
+def parse_kinds(text, names):
+    """The kinds of the request field var_kinds (`x real, n integer`) as {name: kind word}; a name that is not a variable of `vars` raises ValueError."""
+    kinds = {}
+    for entry in (text or "").split(","):
         words = entry.split()
         if not words:
             continue
-        word = words[-1].lower()
-        if word not in ASSUMPTIONS:
-            raise ValueError("unknown assumption '%s' (use real, positive, nonnegative or integer)" % words[-1])
-        targets = words[:-1] or list(names)
-        for name in targets:
-            if name not in names:
-                raise ValueError("'%s' is in assume but not in vars" % name)
-            declared.setdefault(name, {}).update(ASSUMPTIONS[word])
-    return declared
+        if len(words) != 2 or words[1].lower() not in KINDS:
+            raise ValueError("var_kinds: write each entry as a variable and a kind, 'x positive, n integer'")
+        if words[0] not in names:
+            raise ValueError("'%s' has a kind but is not in vars" % words[0])
+        kinds[words[0]] = words[1].lower()
+    return kinds
 
 
-# The names an answer may use: the exercise's variables (`vars`, separated by
-# spaces or commas) as symbols, and `inf` for oo unless it is a variable.
-# `assume` (see parse_assume) gives some of the symbols an assumption; it is used for the key and the answer alike.
-def build_locals(vars, assume=""):
+# The names an answer may use: the exercise's variables (`vars`) as symbols, and `inf` for oo unless it is a variable. A kind word in
+# `vars`, or the request's var_kinds, gives the symbol its assumption; the key and the answer are read with the same symbols.
+def build_locals(vars, kinds="", plain=False):
     _local = {}
-    names = [_v.strip() for _v in vars.replace(",", " ").split() if _v.strip()] if vars.strip() else []
-    declared = parse_assume(assume, names)
+    names, given = parse_vars(vars)
+    given.update(parse_kinds(kinds, names))
+    if plain:       # the same names with no kind: for judging how an answer is written (see checks.check)
+        given = {}
     for _v in names:
-        _local[_v] = symbols(_v, **declared.get(_v, {}))
+        _local[_v] = symbols(_v, **KINDS[given[_v]]) if _v in given else symbols(_v)
     _local.setdefault("inf", oo)
     return _local
