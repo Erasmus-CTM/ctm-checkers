@@ -266,7 +266,7 @@ def test_markdown_pages_and_globs_without_a_slash_are_pages(tmp_path):
     assert [item[0] for item in identity.uses(tmp_path, "g")] == ["c.md", "sub/deep/b.qmd"]
     (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd']\n")
     assert [item[0] for item in identity.uses(tmp_path, "g")] == ["sub/deep/b.qmd"]
-    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd', '*.md', '!deep']\n")
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.qmd', '*.md', '!sub/deep']\n")
     assert [item[0] for item in identity.uses(tmp_path, "g")] == ["c.md"]
 
 
@@ -378,3 +378,27 @@ def test_a_saved_stack_history_still_builds_when_the_same_card_is_added_on_an_ea
         assert request(payload(name, action="resolve", baseHash=None, renderMode="review"))["baseHash"] == saved["baseHash"]
     again = request(payload("a-english.qmd", action="generate", baseHash=saved["baseHash"], renderMode="review"))
     assert json.loads((tmp_path / "_variants/twin.yml").read_text())["owner"]["file"] == "test.qmd" and again["records"]
+
+
+def test_a_render_list_follows_quarto_for_names_globs_and_folders(tmp_path):
+    # These lists were checked against `quarto inspect` (1.8.27) on the same files.
+    for name in ("examples.qmd", "sub/examples.qmd", "sub/deep/examples.qmd", "sub/other.qmd", "other/x.qmd", "a.qmd"):
+        page(tmp_path, name, MATH_BLOCK % "r")
+
+    def listed(*patterns):
+        (tmp_path / "_quarto.yml").write_text("project:\n  render: " + json.dumps(list(patterns)) + "\n")
+        return [item[0] for item in identity.uses(tmp_path, "r")]
+
+    assert listed("examples.qmd") == ["examples.qmd"]  # a plain name is the file at the top, not one in a subfolder
+    assert listed("*.qmd") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
+    assert listed("sub/*.qmd") == ["sub/examples.qmd", "sub/other.qmd"]
+    assert listed("examples.qmd", "sub") == ["examples.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
+    assert listed("ex*.qmd") == ["examples.qmd", "sub/deep/examples.qmd", "sub/examples.qmd"]
+    assert listed("*.qmd", "!examples.qmd") == ["a.qmd", "other/x.qmd", "sub/other.qmd"]
+    assert listed("*.qmd", "!deep") == listed("*.qmd")  # without a closing / a name is a path from the top: no folder called deep there
+    assert listed("*.qmd", "!deep/") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/examples.qmd", "sub/other.qmd"]
+    assert listed("*.qmd", "!sub") == ["a.qmd", "examples.qmd", "other/x.qmd"]
+    assert listed("*.qmd", "!x.qmd") == ["a.qmd", "examples.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]
+    assert listed("*.qmd", "!sub/deep") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/examples.qmd", "sub/other.qmd"]
+    assert listed("*.qmd", "!sub/*.qmd") == ["a.qmd", "examples.qmd", "other/x.qmd", "sub/deep/examples.qmd"]
+    assert listed("*.qmd", "!/a.qmd") == ["examples.qmd", "other/x.qmd", "sub/deep/examples.qmd", "sub/examples.qmd", "sub/other.qmd"]

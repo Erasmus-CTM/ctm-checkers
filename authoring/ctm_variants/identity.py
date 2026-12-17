@@ -181,30 +181,43 @@ def _candidates(root):
 def _expand(root, patterns, candidates):
     """The files that a ``render:`` list names. A name that begins with ``!`` takes files out again.
 
-    Like Quarto, a pattern without a ``/`` (``*.qmd``, ``drafts``) matches at every depth.
+    The rules are Quarto's own (checked with ``quarto inspect``). For a name that adds pages: without ``*``, ``?`` or ``[`` it
+    is a path from the project folder, one file or every page in a folder (``examples.qmd`` is the file at the top, not one in
+    a subfolder); a pattern with one of those characters and no ``/`` (``*.qmd``) is matched against the file name at every
+    depth; a pattern with a ``/`` (``lessons/*.qmd``) is matched from the project folder, and ``*`` does not cross a ``/``.
+    A name that takes pages out matches a file name at every depth, a folder written with a closing ``/`` (``drafts/``) at every
+    depth, and otherwise a path from the project folder. Pages of a folder that the list adds by its plain name stay.
     """
-    chosen, removed = set(), set()
+    chosen, removed, folders = set(), set(), set()
     for pattern in patterns if isinstance(patterns, list) else [patterns]:
         if not isinstance(pattern, str):
             continue
         negative = pattern.startswith("!")
-        pattern = pattern.lstrip("!").strip().rstrip("/")
-        if not pattern or pattern.startswith("/") or ".." in Path(pattern).parts:
+        pattern = pattern.lstrip("!").strip().lstrip("/")
+        slash = pattern.endswith("/")
+        pattern = pattern.rstrip("/")
+        if not pattern or ".." in Path(pattern).parts:
             continue
+        plain = not any(mark in pattern for mark in "*?[")
         found = set()
-        if "/" not in pattern:
-            for path in candidates:
-                parts = path.relative_to(root).parts
-                if any(fnmatch.fnmatch(part, pattern) for part in parts):
-                    found.add(path)
+        if negative and "/" not in pattern:
+            found |= {path for path in candidates if fnmatch.fnmatch(path.name, pattern)}
+            found |= {path for path in candidates if slash and any(fnmatch.fnmatch(part, pattern) for part in path.relative_to(root).parts[:-1])}
+            paths = [root / pattern]
+        elif plain:
+            paths = [root / pattern]
+        elif "/" not in pattern:
+            paths = [path for path in candidates if fnmatch.fnmatch(path.name, pattern)]
         else:
-            for path in root.glob(pattern):
-                if path.is_dir():
-                    found.update(item for item in path.rglob("*") if item.suffix in PAGE_SUFFIXES and item.is_file())
-                elif path.suffix in PAGE_SUFFIXES:
-                    found.add(path)
+            paths = list(root.glob(pattern))
+        for path in paths:
+            if path.is_dir():
+                pages = {item for item in path.rglob("*") if item.suffix in PAGE_SUFFIXES and item.is_file()}
+                (folders if plain and not negative else found).update(pages)
+            elif path.suffix in PAGE_SUFFIXES and path.is_file():
+                found.add(path)
         (removed if negative else chosen).update(found)
-    return chosen - removed
+    return (chosen - removed) | folders
 
 
 def _listed(root, config, candidates):

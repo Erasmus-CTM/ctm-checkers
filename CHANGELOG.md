@@ -104,7 +104,7 @@ diff (docs/goldens.md).
   places with their line numbers and the page that holds the saved history: "The label "triangle" is used by more than one question:
   lessons/a.qmd (math exercise, line 12) and lessons/b.qmd (STACK question, line 4) ... The saved history belongs to lessons/a.qmd ..., so
   rename the label in the other one". The new `ctm_variants.identity` finds the questions in the pages that Quarto builds: the pages that
-  `project: render:` in `_quarto.yml` lists (a pattern without a `/`, such as `*.qmd`, matches at every depth) or the chapters of a book, or, with no list,
+  `project: render:` in `_quarto.yml` lists (read as Quarto reads it: `*.qmd` matches at every depth, `examples.qmd` is the file at the top, `lessons/*.qmd` starts at the top, `!drafts/` takes out a folder at every depth) or the chapters of a book, or, with no list,
   every `.qmd` and `.md` file outside folders that start with `_` or `.`; a profile file (`_quarto-<profile>.yml`) adds its pages and never
   replaces the base set; and the files they `{{< include >}}`. Fenced blocks in list items and block quotes count; examples inside a longer fence, an
   HTML comment (also one that starts in mid-line), a raw HTML block or an indented code block, and includes written there, do not. A handwritten
