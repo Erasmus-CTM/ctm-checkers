@@ -102,9 +102,11 @@ diff (docs/goldens.md).
   one file per label for the whole project. Two pages, or a math exercise and a STACK card, with the same label therefore shared one history, and
   their approvals got mixed up. The build now stops before anything is generated or saved, in plain words, and names both places: "The label
   "triangle" is used by more than one question: lessons/a.qmd (math exercise, line 12) and lessons/b.qmd (STACK question, line 4) ... Rename the
-  label in one of them". The new `ctm_variants.identity` finds the questions of a project from its `.qmd` pages (a handwritten exercise without
-  `variables:`, an example inside a longer fence and the generated folders are not questions; one question in an included file used by several
-  pages counts once). A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
+  label in one of them". The new `ctm_variants.identity` finds the questions of a project in the pages that Quarto builds: those that
+  `project: render:` lists in `_quarto.yml` or a profile file, the chapters of a book, or with no list every `.qmd` file outside folders that start
+  with `_` or `.`, and the files they `{{< include >}}`. A handwritten exercise without `variables:`, an example inside a longer fence, and a
+  folder of drafts or test pages that the project does not render are not questions; one question in an included file used by several pages
+  counts once. A history now records the question that saved it (`owner`: its file and component) and refuses another file that still
   uses the label. A history saved before this keeps its approvals, builds as before, and gets its `owner` the next time it is saved: no manual
   migration. The STACK component calls it; math-exercise calls it from its own wrapper. Tests: `tests/test_variants_identity.py`.
 
