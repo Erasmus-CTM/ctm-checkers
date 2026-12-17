@@ -11,6 +11,7 @@ from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Exp
 
 from .numeric import evaluated as _evaluated, exact_value, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, numeric_not_reduced, parse_expr, split_top
+from .written import form_problem, has_unreduced_fraction, same_written
 
 
 def canon_form(expr, form):
@@ -392,24 +393,38 @@ def check(request):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
             return {"status": "wrong", "score": 0.0}
+        _lost = request["form_credit"] if request["partial_credit"] else 0.0
         if mode == "exact":
-            if not same_form(_ms, _mc):
-                return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
-            # SymPy auto-reduces Rationals on parse, so an un-reduced
-            # numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
-            # invisible to the string check above; "exact" is meant to
-            # be the strictest mode, so catch it on the raw text too.
-            if not _ms.free_symbols and numeric_not_reduced(request["student"]):
-                return {"status": "not_exact", "score": request["form_credit"] if request["partial_credit"] else 0.0}
+            # The value is right. Exact mode asks for the written form too, read from what the student typed, not from the parse
+            # that has already combined 3.1+0.04 into 3.14 and 3/12 into 1/4 (written.py). A text that cannot be read that way
+            # keeps the older comparison of the parsed expressions.
+            alike = same_written(request["student"], request["correct"], _local)
+            unreduced = has_unreduced_fraction(request["student"], _local)
+            if alike is None or unreduced is None:
+                alike = same_form(_ms, _mc)
+                # SymPy auto-reduces Rationals on parse, so an un-reduced numeric fraction (e.g. "2/4" inside "1/4 + 2/4") is
+                # invisible to the comparison above; "exact" is meant to be the strictest mode, so catch it on the raw text too.
+                unreduced = not _ms.free_symbols and numeric_not_reduced(request["student"])
+            if not alike or unreduced:
+                return {"status": "not_exact", "score": _lost}
         if request["form"].strip():
+            # lowest_terms and single_fraction are read from what the student typed first (written.py); the value-based test that
+            # follows keeps what it always caught (an answer that is a fraction of polynomials with a common factor, say).
+            problem = form_problem(request["student"], request["form"], _local)
+            if problem:
+                return {"status": "not_form", "score": _lost}
             if request["form"] == "lowest_terms" and not _ms.free_symbols:
-                if numeric_not_reduced(request["student"]):
-                    return {"status": "not_form", "score": request["form_credit"] if request["partial_credit"] else 0.0}
+                if problem is None and numeric_not_reduced(request["student"]):
+                    return {"status": "not_form", "score": _lost}
             elif _ms != canon_form(_ms, request["form"]):
-                return {"status": "not_form", "score": request["form_credit"] if request["partial_credit"] else 0.0}
+                return {"status": "not_form", "score": _lost}
         if request["reject"].strip():
-            _mr  = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
-            if str(_ms) == str(_mr):
+            # The one expression that is refused is matched as it is written, not by its value: 4*x is not refused for 2*x+2*x.
+            refused = same_written(request["student"], request["reject"], _local)
+            if refused is None:
+                _mr = parse_expr(request["reject"], local_dict=_local, transformations=TRANSFORMATIONS)
+                refused = str(_ms) == str(_mr)
+            if refused:
                 return {"status": "rejected", "score": 0.0}
         return {"status": "correct", "score": 1.0}
     except Exception as _me:

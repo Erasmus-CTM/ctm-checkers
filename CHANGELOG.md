@@ -10,6 +10,23 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **WRITTEN-FORM: exact mode, `lowest_terms`, `single_fraction` and `reject` read the answer as the student typed it; no golden row changes (the new rules are tested in `tests/test_written_form.py`).**
+  These rules read SymPy's parse, which has already combined `3.1+0.04` into `3.14`, `(3)/(12)` into `1/4` and `1/x+1/x` into `2/x`. The value is
+  still compared on that parse. The form is now read from a second parse that combines nothing and keeps every number as typed
+  (`math_exercise/written.py`).
+  - `exact` mode: with the key `3.14`, the answers `3.1+0.04`, `3.14/1`, `3.1400`, `3.14e0`, `3.14+0` and `314/100` are the right value in
+    another written form (`not_exact`, and the form credit with `partial-credit`). The same text in another order, spacing or notation of the
+    product (`2x`, `2*x`, `x*2`; `.5` for `0.5`) still counts. A fraction that is not reduced is refused anywhere in the answer, in brackets
+    (`(2)/(4)`) and with symbols (`2*x/4`) too. Other modes do not read the form.
+  - `lowest_terms`: `(3)/(12)` and `2.5/10` for the key `1/4`, and `2*x/(4*y)`, `3*x/(6*y)` and `x*y/(2*y*y)` for `x/(2*y)`, have a factor
+    (a whole number, or an expression) in common above and below the line, or a decimal number in a fraction: `not_form`. `0.25` is
+    still accepted for `1/4`.
+  - `single_fraction`: `1/x+1/x` for `2/x`, `1/2+1/3` for `5/6` and `1+1/x` for `(x+1)/x` have a sum with a fraction in it: `not_form`.
+  - `reject`: the rejected expression is matched as written (any order of the terms and factors, any spacing), no longer by its value, so
+    `4*x` is correct for `reject: 2*x+2*x` and only `2*x+2*x` (and `x*2+2*x`) is refused.
+  - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) report a `reject` that is written like the author's own answer,
+    which no student could give.
+
 - **SMALL-VALUES: small exact numbers and constants are no longer the same as zero or as each other; one golden row changes
   (`math_exercise/requests-supplement` `3681105d367c1848`, `numeric` mode, no rule, key `0`, answer `5e-9`: correct 1.0 before, wrong 0.0 now).**
   Three checks treated any difference below a fixed absolute amount as "the same number", which made a small key accept nearly anything small.

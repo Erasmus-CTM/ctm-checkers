@@ -144,6 +144,25 @@ def _teacher_fields(question):
     return keys
 
 
+def refused_keys(options, keys):
+    """The author's own answers that the `reject` option would refuse: a key written the way the rejected expression is written
+    (`reject: 2*x+2*x` for the key `2*x+2*x`) is refused to every student, so it is reported to the author instead."""
+    reject = str(options.get("reject", "")).strip()
+    if not reject or options.get("mode", "equivalent") in ("string", "string_ci", "set", "custom"):
+        return []
+    from .parsing import build_locals
+    from .written import same_written
+    local = build_locals(options.get("vars", ""))
+    return [key for key in keys if isinstance(key, str) and key.strip() and same_written(key, reject, local)]
+
+
+def _require_unrefused_keys(options, keys):
+    refused = refused_keys(options, keys)
+    if refused:
+        raise ValueError("reject: {} is written the same way as the answer you gave ({}), so the page would refuse your own answer. "
+                         "Change `reject` to the unfinished expression only, or change the answer.".format(options["reject"].strip(), refused[0].strip()))
+
+
 def run_question(options, base, *, variables=None, teacher=None, variant=None):
     """Declarative cases use real grading; legacy assertions stay unchanged.
 
@@ -188,6 +207,7 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
             raise ValueError("question context requires resolved variables and named teacher values")
         context = question_context(fields, variables, teacher, variant)
     teacher_text = [] if context is not None else [str(value) if isinstance(value, str) else input_text(value) for value in keys]
+    _require_unrefused_keys(options, teacher_text)
     defaults = {key: str(options.get(key, "")) for key in (
         "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
     partial = options.get("partial-credit", False) in (True, "true")
@@ -336,6 +356,14 @@ def run(argv):
         questions = [(path, question) for path in map(Path, argv) for question in authored_questions(path)]
     tested = untested = 0
     for path, options in questions:
+        try:
+            keys = _teacher_fields(options.get('question', ''))
+        except ValueError:
+            keys = []
+        try:
+            _require_unrefused_keys(options, keys)
+        except ValueError as error:
+            raise RuntimeError(f'{path or "Quarto"}: {options.get("label", "(unlabelled exercise)")}: {error}') from error
         if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
             untested += options.get('mode') == 'custom'
             continue
