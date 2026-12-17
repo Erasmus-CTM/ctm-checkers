@@ -1,15 +1,21 @@
-"""The optional same-domain check (`same-domain: true`).
+"""The optional domain check (`check-domain: true`).
 
 Ordinary equivalence treats (x**2 - 1)/(x - 1) and x + 1 as the same, because their difference simplifies to 0. That suits a
 simplification task. When the domain is part of the task, this check also asks that the key and the answer are defined at the same
 real points.
 
-SymPy cannot decide in general where an expression is defined, so the check looks at real points where a difference is most likely: the
-real zeros that SymPy finds of every denominator, of every root and logarithm argument, and of the cosine or sine under a tangent or cotangent
-(with a point on each side), and a few ordinary points. An expression is defined at a point when every step of it is a finite real
-number there (so sqrt(x)**2 is not defined for negative x). The check can only reject answers that differ at a point it
-tried: a difference at a zero that SymPy cannot find (exp(x) - x - 2), or that it is not asked to find because the denominator is a
-polynomial of degree above 10 or a very large expression, is not seen. The work is bounded (a few seconds at most), so no answer holds the page."""
+SymPy cannot decide in general where an expression is defined, so the check looks at real points where a difference is most likely:
+the real zeros of every denominator, of every root and logarithm argument, and of the cosine or sine under a tangent or cotangent
+(each with the points half a unit to either side and the points between neighbouring zeros), and a few ordinary points. An
+expression is defined at a point when every step of it is a finite real number there (so sqrt(x)**2 is not defined for negative x).
+
+Where the zeros are found: a rational function (a fraction of polynomials) exactly, up to degree 24, on the whole real line; any
+other base (sin(x) - 1/3, exp(x/10) - 50) by a scan for sign changes, closely between -30 and 30, then more coarsely out to 300, and
+for a base with exp or log out to 3000. The check can only reject answers that differ at a point it tried: a zero outside the scan,
+a zero where the base only touches 0 without changing sign (sin(x) - 1), two zeros closer than the scan step, and a base of more than
+150 operations are not seen. Of the bases it takes first those found in only one of the two expressions, at most 12. The work is
+bounded (a few seconds at most), so no answer holds the page. Of the differences found, the one nearest to 0 is named."""
+import math
 import time
 from itertools import product
 
@@ -134,7 +140,10 @@ _MAX_DEGREE = 24           # a polynomial of higher degree is not solved: the po
 _MAX_OPERATIONS = 150      # nor is a base of more operations than this
 _MAX_BASES = 12
 _BUDGET_SECONDS = 3.0      # the whole check: it stops looking when the time is used up (what it saw so far stands)
-_SCAN = (-30, 30)          # where the zeros of a base that is not a rational function are looked for (by sign changes)
+# where the zeros of a base that is not a rational function (or of a polynomial of high degree) are looked for, by sign changes:
+# (from, to, steps); the last range only for a base with exp or log, which can have a zero far out
+_SCAN = ((-30, 30, 1200), (30, 300, 540), (-300, -30, 540))
+_FAR_SCAN = ((300, 3000, 600), (-3000, -300, 600))
 
 
 def _rational_roots(base, symbol):
@@ -149,22 +158,23 @@ def _rational_roots(base, symbol):
             return None
         polynomial = Poly(numerator, symbol)
         if polynomial.degree() > _MAX_DEGREE:
-            return []
+            return None          # (then the scan below looks for the zeros)
         return list(set(real_roots(polynomial)))
     except Exception:
         return None
 
 
 def _numeric_roots(base, symbol):
-    """The real zeros between -30 and 30 of any other base (sin(x) - 1/3, exp(x) - x - 2), found as sign changes on a grid and
-    refined to 40 digits, so that the base is zero (below 1e-30) at the point. A zero where the sign does not change is not found."""
+    """The real zeros of any other base (sin(x) - 1/3, exp(x) - x - 2), found as sign changes on a grid (see _SCAN) and refined to
+    40 digits, so that the base is zero (below 1e-30) at the point. A zero where the sign does not change is not found."""
     import mpmath
-    from sympy import Float, count_ops, lambdify
+    from sympy import Float, count_ops, exp, lambdify
     if count_ops(base) > _MAX_OPERATIONS:
         return []
     found = []
     try:
         base = base.doit()      # (the text is parsed unevaluated: 1/7 must be a rational number here, not a float division)
+        ranges = _SCAN + (_FAR_SCAN if base.has(exp, log) or any(isinstance(n, Pow) and n.base == S.Exp1 for n in base.atoms(Pow)) else ())
         with mpmath.workdps(50):
             function = lambdify(symbol, base, "mpmath")
 
@@ -179,41 +189,42 @@ def _numeric_roots(base, symbol):
                     return y if mpmath.isfinite(y) else None
                 except Exception:
                     return None
-            low, high = _SCAN
-            steps = 1200
-            previous = None
-            for i in range(steps + 1):
-                x = mpmath.mpf(low) + mpmath.mpf(high - low) * i / steps
-                y = value(x)
-                if y is not None and previous is not None and previous[1] * y <= 0:
-                    try:
-                        root = mpmath.findroot(lambda t: function(t), (previous[0], x), solver="anderson", tol=1e-40, maxsteps=100) \
-                            if y != 0 and previous[1] != 0 else (x if y == 0 else previous[0])
-                        root = mpmath.mpmathify(root)
-                        if isinstance(root, mpmath.mpc):
-                            root = root.real
-                        residual = value(root)
-                        if residual is not None and abs(residual) < mpmath.mpf(10) ** -30 and previous[0] - 1 <= root <= x + 1:
-                            found.append(Float(mpmath.nstr(root, 45), 45))
-                    except Exception:
-                        pass
-                previous = (x, y) if y is not None else None
-                if len(found) >= _MAX_ROOTS:
-                    break
+            for low, high, steps in ranges:
+                previous = None
+                for i in range(steps + 1):
+                    x = mpmath.mpf(low) + mpmath.mpf(high - low) * i / steps
+                    y = value(x)
+                    if y is not None and previous is not None and previous[1] * y <= 0:
+                        try:
+                            root = mpmath.findroot(lambda t: function(t), (previous[0], x), solver="anderson", tol=1e-40, maxsteps=100) \
+                                if y != 0 and previous[1] != 0 else (x if y == 0 else previous[0])
+                            root = mpmath.mpmathify(root)
+                            if isinstance(root, mpmath.mpc):
+                                root = root.real
+                            residual = value(root)
+                            if residual is not None and abs(residual) < mpmath.mpf(10) ** -30 and previous[0] <= root <= x:
+                                found.append(Float(mpmath.nstr(root, 45), 45))
+                        except Exception:
+                            pass
+                    previous = (x, y) if y is not None else None
+                    if len(found) >= 12 * _MAX_ROOTS:
+                        break
     except Exception:
         return found
     return found
 
 
 def _real_roots(base, symbol):
-    """The real zeros of the base in the symbol that can be found: exactly for a rational function, by a scan between -30 and 30 for
+    """The real zeros of the base in the symbol that can be found: exactly for a rational function, by a scan (see _SCAN) for
     the rest. SymPy's solver is not used: on a base of high degree, or an unusual one, it can take minutes."""
     roots = _rational_roots(base, symbol)
     if roots is None:
         roots = _numeric_roots(base, symbol)
     roots = [root for root in roots if isinstance(root, Expr) and root.is_real]
+    roots.sort(key=lambda root: abs(float(root)))      # (the zeros nearest to 0 are the ones kept)
+    roots = roots[:_MAX_ROOTS]
     roots.sort(key=lambda root: float(root))
-    return roots[:_MAX_ROOTS]
+    return roots
 
 
 def _points(expressions):
@@ -237,7 +248,11 @@ def _points(expressions):
     else:
         for shift in range(5):
             add({symbol: samples[i][(shift + i) % len(samples[i])] for i, symbol in enumerate(symbols_)})
-    bases = [base for expr in expressions for base in _special_bases(expr)][:_MAX_BASES]
+    per_expression = [_special_bases(expr) for expr in expressions]
+    # first the bases found in only one expression (that is where the domains can differ), then the shared ones
+    bases = [base for bases_ in per_expression for base in bases_ if sum(base in other for other in per_expression) == 1]
+    bases += [base for bases_ in per_expression for base in bases_ if sum(base in other for other in per_expression) > 1 and base not in bases]
+    bases = bases[:_MAX_BASES]
     for base in bases:
         for symbol in base.free_symbols:
             if time.monotonic() - started > _BUDGET_SECONDS:
@@ -260,30 +275,74 @@ def _points(expressions):
     return points
 
 
+def _decimal(number):
+    """A number of 4 significant digits, written out (10000000, 0.0001234), never as 1e+07."""
+    if number == 0:
+        return "0"
+    if abs(number) >= 10 ** 4:
+        return "%.0f" % number
+    digits = max(0, 3 - int(math.floor(math.log10(abs(number)))))
+    return ("%.*f" % (digits, number)).rstrip("0").rstrip(".") if digits else "%.0f" % number
+
+
 def show_value(value):
-    """A point for a student to read: an exact value when it is simple (1, -2, 1/2), else a decimal of 4 digits."""
-    if isinstance(value, Rational) and value.q <= 12 and abs(value.p) <= 10 ** 6:
+    """A point for a student to read. Exact when it is simple: a whole number or a fraction of small size (1, -2, 1/2, -7/13), a
+    multiple of pi (π/2, -π, 3π/2). Anything else is a decimal, written with a leading "≈" (the page then writes `x ≈ 1.414`)."""
+    from fractions import Fraction
+    if isinstance(value, Integer) or (isinstance(value, Rational) and value.q <= 1000 and abs(value.p) <= 10 ** 9):
         return str(value)
     try:
         number = float(value)
+        high = Rational(value.evalf(40)) if isinstance(value, Expr) else None
     except (TypeError, ValueError):
         return str(value)
-    return "%.4g" % number
+    if high is not None and math.isfinite(number) and abs(number) < 1e15:
+        from sympy import pi
+        small = Fraction(int(high.p), int(high.q)).limit_denominator(1000)
+        if abs(high - Rational(small.numerator, small.denominator)) < 1e-25 * max(1, abs(number)):
+            return str(Rational(small.numerator, small.denominator))
+        ratio = high / Rational(pi.evalf(40))
+        multiple = Fraction(int(ratio.p), int(ratio.q)).limit_denominator(12)
+        if multiple != 0 and abs(multiple) <= 24 and abs(ratio - Rational(multiple.numerator, multiple.denominator)) < 1e-25:
+            top = "\u03c0" if abs(multiple.numerator) == 1 else "%d\u03c0" % abs(multiple.numerator)
+            text = top if multiple.denominator == 1 else top + "/%d" % multiple.denominator
+            return ("-" if multiple < 0 else "") + text
+    return "\u2248 " + _decimal(number)
+
+
+def _differs(a, b, point):
+    return defined_at(a, point) != defined_at(b, point)
+
+
+def _size(point):
+    """How far from 0 a point is (the largest of its coordinates): the nearest difference is the one to name."""
+    try:
+        return max([abs(float(v)) for v in point.values()] or [0.0])
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def domain_difference(a, b):
-    """None if the two expressions are defined at the same real points among those tried (see the module text). Otherwise the first
-    difference: {"point": [[name, text], ...], "answer_defined": bool}, where a is the answer and b the key. Anything that is not a plain
-    expression (a matrix, a set) has no domain here and has no difference."""
+    """None if the two expressions are defined at the same real points among those tried (see the module text). Otherwise the
+    difference nearest to 0: {"point": [[name, text], ...], "answer_defined": bool}, where a is the answer and b the key; the point
+    names only the variables the difference depends on. Anything that is not a plain expression (a matrix, a set) has no domain here
+    and has no difference."""
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         return None
     started = time.monotonic()
-    for point in _points([a, b]):
+    points = sorted(_points([a, b]), key=lambda point: (_size(point), any(v < 0 for v in point.values() if v.is_real)))      # (on a tie the positive point)
+    for point in points:
         if time.monotonic() - started > 2 * _BUDGET_SECONDS:
             break           # what was seen stands: the check never holds the page for long
-        answer, key = defined_at(a, point), defined_at(b, point)
-        if answer != key:
-            shown = [[str(symbol), show_value(point[symbol])] for symbol in sorted(point, key=str)]
+        if _differs(a, b, point):
+            answer = defined_at(a, point)
+            involved = []
+            for symbol in point:
+                others = [v for v in _samples(symbol) if v != point[symbol]][:4]
+                if any(not _differs(a, b, {**point, symbol: other}) for other in others):
+                    involved.append(symbol)
+            named = involved or list(point)
+            shown = [[str(symbol), show_value(point[symbol])] for symbol in sorted(named, key=str)]
             return {"point": shown, "answer_defined": answer}
     return None
 

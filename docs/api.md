@@ -160,7 +160,7 @@ their names without `_math_`:
 | `_math_partial_credit` | `partial_credit` (boolean) |
 | `_math_form_credit` | `form_credit` (a finite number; an integral value arrives as `int`, as Pyodide converted it) |
 | — (API 1.2) | `var_kinds` (a string such as `x positive, n integer`: what is known about a variable, which `vars` may also say inline; only when set) |
-| — (API 1.2) | `check_domain` (a boolean, only when true: the answer must be defined at the same real points as the key; a refusal carries `domain`: `{"point": [["x", "1"]], "answer_defined": false}`) |
+| — (API 1.2) | `check_domain` (a boolean, only when true: the answer must be defined at the same real points as the key; a refusal carries `domain`: `{"point": [["x", "1"]], "answer_defined": false}`; a text that starts with "≈ " is a decimal, as in `["x", "≈ 1.414"]`) |
 | — (API 1.2) | `decimals` (`"exact"`, only when set: no decimal allowance; the default is `"close"`) |
 | `_math_response_json` (JSON text) | `response` (the same JSON as a value) |
 | `_math_checker` | `checker` |

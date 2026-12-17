@@ -86,23 +86,19 @@ def parse_vars(text):
     """The variables of a `vars` text and what is said about each: (names, {name: kind word}).
 
     Entries are separated by commas or spaces, and a kind word stands directly after its variable (`x real, y positive`, `x y`).
-    A kind word with no variable before it, a second kind word for one variable and a word that looks like a misspelt kind
-    (`x reals`) raise ValueError, with the message that the teacher reads."""
-    import difflib
+    Only the four kind words, written in lowercase, are kinds. Every other word is a variable, as it always was (`x_real`, `rel`,
+    `Real`, `theta`): a misspelt kind is caught when the page is built, not here, so no valid variable name is refused. A kind
+    word with no variable before it, or a second kind for one variable, raises ValueError, with the message that the teacher reads."""
     names, kinds, last = [], {}, None
     tokens = text.replace(",", " ").split() if isinstance(text, str) else []
     for token in tokens:
-        word = token.lower()
-        if word in KINDS:
+        if token in KINDS:
             if last is None:
-                raise ValueError("vars: the word '%s' must stand after a variable, for example 'x %s'" % (token, word))
+                raise ValueError("vars: the word '%s' must stand after a variable, for example 'x %s'" % (token, token))
             if last in kinds:
-                raise ValueError("vars: '%s' has two kinds ('%s' and '%s'); write one for each variable" % (last, kinds[last], word))
-            kinds[last] = word
+                raise ValueError("vars: '%s' has two kinds ('%s' and '%s'); write one for each variable" % (last, kinds[last], token))
+            kinds[last] = token
             continue
-        close = difflib.get_close_matches(word, list(KINDS), n=1, cutoff=0.8)
-        if close:
-            raise ValueError("vars: '%s' is not a kind of number. Did you mean '%s'? The kinds are real, positive, nonnegative and integer" % (token, close[0]))
         if token not in names:
             names.append(token)
         last = token

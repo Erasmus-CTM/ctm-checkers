@@ -77,8 +77,6 @@ def test_assume_does_not_change_an_answer_without_a_difference():
 
 
 @pytest.mark.parametrize('variables,message', [
-    ('x reals', "'reals' is not a kind of number. Did you mean 'real'"),
-    ('x postive', "Did you mean 'positive'"),
     ('real x', "must stand after a variable"),
     ('x real positive', "two kinds"),
     ('x positive y integer', None),
@@ -97,10 +95,20 @@ def test_parse_vars_reads_the_old_spellings_as_before():
     assert parse_vars('x y   z') == (['x', 'y', 'z'], {})
     assert parse_vars('alpha, theta_1, r2, Delta') == (['alpha', 'theta_1', 'r2', 'Delta'], {})
     assert parse_vars('x real, y positive,z') == (['x', 'y', 'z'], {'x': 'real', 'y': 'positive'})
-    assert parse_vars('n INTEGER') == (['n'], {'n': 'integer'})
     assert normalized_kinds({'x': 'real', 'n': 'integer'}) == 'x real, n integer'
     assert sorted(build_locals('x real, y')) == ['inf', 'x', 'y']
     assert build_locals('x real, y')['x'].is_real and build_locals('x real, y')['y'].is_real is None
+
+
+@pytest.mark.parametrize('variables,names', [
+    ('x, x_real', ['x', 'x_real']), ('r, rel', ['r', 'rel']), ('inter', ['inter']), ('Real', ['Real']), ('rea', ['rea']),
+    ('realx', ['realx']), ('theta', ['theta']), ('x reals', ['x', 'reals']), ('n INTEGER', ['n', 'INTEGER']), ('x postive', ['x', 'postive']),
+])
+def test_only_the_exact_kind_words_are_kinds_so_every_other_name_reads_as_before(variables, names):
+    # (a misspelt kind is caught when the page is built; here no valid variable name is ever refused)
+    assert parse_vars(variables) == (names, {})
+    key = '+'.join(names)
+    assert check({**BASE, 'vars': variables, 'student': key + '+' + names[0], 'correct': key + '+' + names[0]})['status'] == 'correct'
 
 
 def test_the_request_field_var_kinds_gives_the_same_kinds():
@@ -369,7 +377,7 @@ def test_the_refusal_names_the_point_where_only_the_key_has_a_gap():
 def test_a_point_that_is_not_simple_is_shown_as_a_decimal():
     difference = domain('x+1', '(x+1)*(x^3-x-1)/(x^3-x-1)')
     assert difference['answer_defined'] is False and difference['point'][0][0] == 'x'
-    assert difference['point'][0][1] == '1.325'
+    assert difference['point'][0][1] == '\u2248 1.325'
 
 
 def test_several_variables_are_all_named():
@@ -387,3 +395,43 @@ def test_no_domain_note_when_the_domains_agree_or_the_option_is_off():
 def test_gaps_of_bases_that_are_not_polynomials_are_found():
     for base in ('atan(x)-x/3-1/7', 'sqrt(x^2+1)-x-1/7', 'tan(x)-x', 'x^x-3'):
         assert grade('x+1', f'(x+1)*({base})/({base})', check_domain=True) == 'wrong', base
+
+
+# ---- the point that is named, and where the check looks ---------------------------------------------------------------------------
+
+def test_the_difference_nearest_to_zero_is_named_and_a_multiple_of_pi_is_written_with_pi():
+    assert domain('sin(x)', 'tan(x)*cos(x)') == {'point': [['x', '\u03c0/2']], 'answer_defined': False}
+    assert domain('x+1', '(x+1)*(x-2)/(x-2)')['point'] == [['x', '2']]
+    assert domain('x+1', '(x+1)*(x+7)/(x+7)*(x-20)/(x-20)')['point'] == [['x', '-7']]
+
+
+@pytest.mark.parametrize('base,text', [
+    ('13*x+7', '-7/13'), ('x', '0'), ('(x-1)*2', '1'), ('x^2-2', '\u2248 1.414'), ('x-10^7', '10000000'), ('sin(x)', '0'),
+    ('cos(x)', '\u03c0/2'), ('cos(x)^2*x-x', '0'),
+])
+def test_how_a_point_is_written(base, text):
+    key = '(x+1)*(%s)/(%s)' % (base, base)
+    assert domain('x+1', key)['point'][0][1] in (text, text.replace('1.414', '-1.414'))
+
+
+def test_only_the_variables_of_the_difference_are_named():
+    difference = domain('x+y', '(x+y)*(x-1)/(x-1)', vars='x, y')
+    assert difference['point'] == [['x', '1']]
+
+
+def test_a_gap_of_a_polynomial_of_degree_above_24_is_found_by_the_scan():
+    gap = '(x^25-1)'
+    assert domain('x+1', '(x+1)*%s/%s' % (gap, gap)) == {'point': [['x', '1']], 'answer_defined': False}
+
+
+@pytest.mark.parametrize('base,where', [
+    ('exp(x/10)-50', '\u2248 39.12'), ('exp(x/100)-5', '\u2248 160.9'), ('log(x^2+1)-10', '\u2248 148.4'), ('exp(x/1000)-9', '\u2248 2197'),
+])
+def test_a_gap_far_from_zero_is_found_for_exp_and_log_and_for_sums(base, where):
+    difference = domain('x', 'x*(%s)/(%s)' % (base, base))
+    assert difference is not None and difference['point'][0][1] == where
+
+
+def test_the_bases_that_only_one_side_has_come_first():
+    shared = '+'.join('(x-%d)/(x-%d)' % (k, k) for k in range(2, 14))
+    assert domain('x+' + shared, 'x+' + shared + '+(x-30)/(x-30)-1')['point'] == [['x', '30']]
