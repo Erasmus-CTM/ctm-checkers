@@ -425,6 +425,28 @@ Write one fraction: _[%s]
         self.assertEqual((code, errors), (0, ''))
 
 
+class DecimalKeyTests(unittest.TestCase):
+    def test_lowest_terms_reads_decimals_only_in_sums_products_and_bases(self):
+        v = dict(vars='x', form='lowest_terms')
+        for key in ('exp(0.1*x)/2', 'x^0.5/2', 'sin(0.5*x)/x', 'x/2^0.5'):
+            with self.subTest(key=key):
+                self.assertEqual(status(key, key, **v), 'correct')
+        for key, answer in [('(x+1)/(x+2)', '(x+1.0)/(x+2)'), ('(2*x+1)/4', '(x+0.5)/2'), ('x/2', '0.5*x/1'), ('1/4', '2.5/10')]:
+            with self.subTest(answer=answer):
+                self.assertEqual(status(key, answer, **v), 'not_form')
+        self.assertEqual(status('exp(0.1*x)/2', 'exp(0.2*x)/2', **v), 'wrong')
+
+    def test_exact_mode_counts_only_whole_number_fractions_as_unreduced(self):
+        for key in ('1.5/x', 'x/2.5', '0.5*x/2', '2.5/10', '(x+0.5)/2'):
+            with self.subTest(key=key):
+                self.assertEqual(status(key, key, mode='exact', vars='x'), 'correct')
+        for key, answer in [('1.5/x', '3.0/(2*x)'), ('x/2.5', 'x/2.50'), ('0.5*x/2', 'x/4')]:
+            with self.subTest(answer=answer):
+                self.assertEqual(status(key, answer, mode='exact', vars='x'), 'not_exact')
+        self.assertEqual(status('x/2', '2*x/4', mode='exact', vars='x'), 'not_exact')
+        self.assertEqual(status('1/4', '2/8', mode='exact'), 'not_exact')
+
+
 class AuthorCheckTests(unittest.TestCase):
     """A reject that matches the author's own answer is reported when the questions are tested."""
 

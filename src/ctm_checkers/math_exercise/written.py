@@ -367,11 +367,11 @@ def not_in_lowest_terms(tree, strict=False):
         if strict and (sum(1 for factor in _args(node, Mul) if _negative_power(factor) is not None) > 1
                        or any(_has_division(factor) for factor in above + below)):
             return True
-        if strict and any(_is_decimal(inner) for factor in above + below for inner in _nodes(factor)):
-            return True         # a decimal number anywhere in the numerator or denominator (x+0.5)/2
+        if strict and any(_is_decimal(inner) for factor in above + below for inner in _structure(factor)):
+            return True         # a decimal number in the sums, products and bases of the numerator or denominator ((x+0.5)/2), not in a function or an exponent
         top, top_decimal, top_rest = _whole_part(above)
         bottom, bottom_decimal, bottom_rest = _whole_part(below)
-        if top_decimal or bottom_decimal or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):
+        if (strict and (top_decimal or bottom_decimal)) or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):
             return True
         if not (top_rest or bottom_rest):
             continue

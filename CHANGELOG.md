@@ -44,8 +44,9 @@ diff (docs/goldens.md).
   - `reject` also refuses the trivial rewrites it refused before (`(1+x)*(1+x)` and `(x+1)(x+1)` for `(x+1)**2`), and the rejected expression with
     a term `0` or a factor `1` added (`2*x+2*x+0`), but never an answer written like the key; so `4*x` is correct for `reject: 2*x+2*x`.
   - More notation counts as the same in exact mode: `root(x,n)` and `x^(1/n)` (`root(x,2)` and `sqrt(x)`), `1/sqrt(x)` and `x^(-1/2)`, `1/exp(x)`,
-    `exp(-x)` and `E^(-x)`. `(-3)/(-4)` is not `3/4`: a double minus is not simplified. `lowest_terms` also refuses a decimal number anywhere in a
-    numerator or denominator (`(x+1.0)/(x+2)`, `(x+0.5)/2`). `reject` uses the plain comparison of the parsed values when an answer is too long to read.
+    `exp(-x)` and `E^(-x)`. `(-3)/(-4)` is not `3/4`: a double minus is not simplified. `lowest_terms` also refuses a decimal number in the sums, products and
+    bases of a numerator or denominator (`(x+1.0)/(x+2)`, `(x+0.5)/2`), not in a function or an exponent (`exp(0.1*x)/2`, `x^0.5/2`). Exact mode counts only
+    whole-number fractions as unreduced (`1.5/x`, `x/2.5`, `0.5*x/2` are correct as keys). `reject` uses the plain comparison of the parsed values when an answer is too long to read.
   - Limits that stay: a factor of more than 64 terms once written out is left to SymPy's `cancel`, which can refuse a correct reduced answer such as
     `((x+1)^7+1)/(x+2)`; and an exact-mode or lowest_terms key made of hundreds of linear factors takes several seconds to compare.
   - Question tests (`question-tests.py`, `#| tests:`, also for a question without tests) grade each key as an answer to itself: a key that
