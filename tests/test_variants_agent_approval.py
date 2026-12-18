@@ -54,9 +54,10 @@ class Levels(unittest.TestCase):
         value = person(self.base, self.items, "a")
         value = by_agent(value, self.items, "b")
         self.assertEqual(self.publish(value, "required")["ids"], ["a"])
-        self.assertTrue(any("approved by an agent only are not published" in w for w in self.publish(value, "required")["warnings"]))
+        self.assertEqual(self.publish(value, "required")["warnings"],
+                         ["1 current variant approved by an agent only is not published at approval: required"])
         only_agent = by_agent(self.base, self.items, "b")
-        with self.assertRaisesRegex(VariantError, "needs at least one current approved variant.*only an agent"):
+        with self.assertRaisesRegex(VariantError, "needs at least one current approved variant.*1 current variant has only an agent"):
             self.publish(only_agent, "required")
         self.assertEqual(self.publish(only_agent, "required", mode="review")["ids"], ["a", "b", "c", "d"])
 
@@ -65,7 +66,7 @@ class Levels(unittest.TestCase):
         self.assertEqual(self.publish(value, "agent")["ids"], ["a", "b"])
         # An agent-only approval at this level is chosen on purpose: a note, never a warning (a strict build stops on warnings).
         chosen = self.publish(value, "agent")
-        self.assertEqual(chosen["notes"], ["1 of 2 published variants were approved by an agent only"])
+        self.assertEqual(chosen["notes"], ["1 of 2 published variants was approved by an agent only"])
         self.assertFalse(any("agent" in w for w in chosen["warnings"]), chosen["warnings"])
         self.assertEqual(self.publish(person(self.base, self.items, "a"), "agent")["notes"], [])
         # Where it is a real problem the warning stays: at required they are left out; at optional there is no note.
@@ -76,6 +77,20 @@ class Levels(unittest.TestCase):
         self.assertEqual(self.publish(person(self.base, self.items, "d"), "agent")["ids"], ["d"])
         with self.assertRaisesRegex(VariantError, "agent variants publishing needs at least one"):
             self.publish(self.base, "agent")
+
+    def test_messages_agree_with_the_count_without_changing_approval_levels(self):
+        first = by_agent(self.base, self.items, "a")
+        both = by_agent(first, self.items, "b")
+        self.assertEqual(self.publish(self.base, "optional")["warnings"][0], "0 current approved variants; target 1")
+        self.assertEqual(self.publish(first, "agent")["notes"], ["1 of 1 published variant was approved by an agent only"])
+        self.assertEqual(self.publish(both, "agent")["notes"], ["2 of 2 published variants were approved by an agent only"])
+        self.assertEqual(self.publish(both, "agent", target=3)["warnings"], ["2 current approved variants; target 3"])
+        with self.assertRaisesRegex(VariantError, "2 current variants have only an agent"):
+            self.publish(both, "required")
+        mixed = person(both, self.items, "c")
+        self.assertEqual(self.publish(mixed, "required", target=2)["warnings"],
+                         ["1 current approved variant; target 2",
+                          "2 current variants approved by an agent only are not published at approval: required"])
 
     def test_rejection_by_anyone_keeps_a_variant_out_of_every_level(self):
         value = by_agent(self.base, self.items, "a", "rejected", reason="a = b")
@@ -371,7 +386,7 @@ class StrictCheck(unittest.TestCase):
         self.assertEqual(producer.check(report, approval="agent")[0].split(": ", 1)[0], "q")
         person_value = person(proposed(*items), items, "a")
         self.assertEqual(producer.check({"questions": [{"label": "q", "manifest": person_value, "records": items}]}),
-                         ["q: 1 current approved variants; target 25"])
+                         ["q: 1 current approved variant; target 25"])
 
     def run_check(self, config, manifest):
         """producer.main in --check mode with GitHub and git stubbed, against a trusted configuration."""

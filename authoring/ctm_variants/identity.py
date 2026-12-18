@@ -30,7 +30,7 @@ SKIPPED = {"node_modules", "site_libs", "venv", "env", "renv", "packrat", "rscon
 # Folders that are left out of the change check as well: output and caches of the build.
 # Outside these build folders, the change check also sees potential includes and explicitly named pages.
 GENERATED = {"node_modules", "site_libs", "_site", "_book", "_freeze", ".quarto", ".git", "_extensions"}
-PAGE_SUFFIXES = (".qmd", ".md")
+PAGE_SUFFIXES = (".qmd", ".md", ".Rmd", ".rmd", ".ipynb")
 # Intermediate Markdown that Quarto or knitr can leave beside a rendered page (keep-md: true).
 # Built-in output names follow Quarto 1.8's format aliases; an exact render-list name is still allowed.
 _INTERMEDIATE_MD = re.compile(
@@ -41,7 +41,7 @@ _INTERMEDIATE_MD = re.compile(
     r"slidy|tei|texinfo|textile|typst|xwiki|zimwiki)\.md$", re.I)
 MAX_FILES, MAX_BYTES = 50000, 4 * 1024 * 1024
 CACHE = Path(".quarto") / "ctm-variant-labels.json"
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 _FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*(?P<info>.*?)\s*$")
 _QUOTE = re.compile(r"^(?: {0,3}>[ ]?)*")
@@ -213,7 +213,7 @@ def _chapters(value):
 def _page_name(path):
     name = path.name
     if (not name.endswith(PAGE_SUFFIXES) or name.startswith((".", "_"))
-            or name.lower() in ("readme.md", "readme.qmd")):
+            or name.lower() in ("readme.md", "readme.qmd") or name in ("README.Rmd", "README.rmd")):
         return False
     match = _INTERMEDIATE_MD.search(name)
     if not match:
@@ -221,7 +221,7 @@ def _page_name(path):
     # Quarto also treats e.g. page-html.md as an intermediate of page.qmd. Without such a companion,
     # a hyphenated name may simply be an ordinary document.
     return name[match.start()] == "-" and not any(path.with_name(name[:match.start()] + suffix).is_file()
-                                                  for suffix in (*PAGE_SUFFIXES, ".Rmd", ".rmd", ".ipynb"))
+                                                  for suffix in PAGE_SUFFIXES)
 
 
 def _candidates(root):
@@ -304,7 +304,7 @@ def _pages(root):
     """The pages Quarto builds for a project, before includes: the base set plus what profile files add.
 
     The base set is what ``_quarto.yml`` lists (``project: render:`` or the chapters of a book), or, when it lists
-    nothing, every ``.qmd`` and ``.md`` file outside folders that begin with ``_`` or ``.`` (a folder of drafts, tests or
+    nothing, the Markdown, R Markdown and notebook pages outside folders that begin with ``_`` or ``.`` (a folder of drafts, tests or
     old copies that the project does not render is therefore not searched). A profile file
     (``_quarto-<profile>.yml``) only adds pages: it never takes the place of the base set.
     """
@@ -318,11 +318,14 @@ def _pages(root):
         found |= set(candidates)
     for config in sorted(root.glob("_quarto-*.y*ml")):
         found |= _listed(root, config, candidates)[0]
-    return sorted(path.resolve() for path in found)
+    # Quarto treats a notebook beside a same-named .qmd as intermediate output.
+    # An explicitly built standalone notebook is still checked by _uses.
+    return sorted(path.resolve() for path in found
+                  if path.suffix != ".ipynb" or not path.with_suffix(".qmd").is_file())
 
 
 def _signature(root):
-    """A short code for the files that decide the answer (pages and configuration files: path, size, modification time)."""
+    """A short code for the files that decide the answer (path, size, modification and status change times)."""
     # A new implementation must not reuse the old index, even when the project files are unchanged.
     digest, count, newest = hashlib.sha256(Path(__file__).read_bytes()), 0, 0
     for folder, names, files in os.walk(root):
@@ -341,23 +344,59 @@ def _signature(root):
                         "used only once cannot finish. Move files that are not used in the course (old copies, documentation "
                         "from installed tools) outside the project folder, then build again.".format(MAX_FILES))
                 newest = max(newest, stat.st_mtime_ns)
-                digest.update("{}\0{}\0{}\n".format(path.relative_to(root).as_posix(), stat.st_size, stat.st_mtime_ns).encode())
+                digest.update("{}\0{}\0{}\0{}\n".format(path.relative_to(root).as_posix(), stat.st_size,
+                                                        stat.st_mtime_ns, stat.st_ctime_ns).encode())
     return digest.hexdigest(), newest
+
+
+def _markdown_parts(path):
+    """Yield (cell number, Markdown) without interpreting notebook code, metadata or output."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix != ".ipynb":
+        yield None, text
+        return
+    try:
+        cells = json.loads(text)["cells"]
+        if not isinstance(cells, list):
+            raise ValueError
+        for number, cell in enumerate(cells, 1):
+            if cell["cell_type"] != "markdown":
+                continue
+            source = cell["source"]
+            if isinstance(source, list):
+                source = "".join(source)
+            if not isinstance(source, str):
+                raise ValueError
+            yield number, source
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        raise VariantError("Cannot check variant labels in {}. Save a valid Jupyter notebook and try again.".format(path)) from exc
+
+
+def markdown_source(path):
+    """The authored Markdown to pass to Pandoc for an explicitly selected source file."""
+    return "\n\n".join(source for _, source in _markdown_parts(path))
 
 
 def _scan_file(path, memo):
     """The question blocks and includes of one file (read once per build)."""
     if path not in memo:
-        blocks, includes = [], []
+        blocks, includes, offset = [], [], 0
         try:
-            if path.stat().st_size <= MAX_BYTES:
-                for item in _scan(path.read_text(encoding="utf-8")):
+            # A small notebook page can have megabytes of embedded images and other outputs.
+            if path.suffix != ".ipynb" and path.stat().st_size > MAX_BYTES:
+                memo[path] = (blocks, includes)
+                return memo[path]
+            for cell, text in _markdown_parts(path):
+                # Fences and comments in one cell must not swallow questions in another.
+                for item in _scan(text):
                     if item[0] == "block":
-                        blocks.append(item[1:])
+                        blocks.append((cell, offset, *item[1:]))
                     else:
                         includes.append(item[1])
-        except (OSError, UnicodeDecodeError):
-            pass
+                if cell is not None:
+                    offset += text.count("\n") + 2
+        except (OSError, UnicodeDecodeError) as exc:
+            raise VariantError("Cannot read {} to check variant labels.".format(path)) from exc
         memo[path] = (blocks, includes)
     return memo[path]
 
@@ -384,12 +423,14 @@ def _entries(root, top, memo):
             continue
         seen.add(path)
         blocks, includes = _scan_file(path, memo)
-        for line, component, lines in blocks:
+        for cell, offset, line, component, lines in blocks:
             options = _options(lines)
             label = options.get("label")
             if label and (component == "ctm-stack" or "variables" in options):
                 found.append({"file": path.relative_to(root).as_posix(), "via": top.relative_to(root).as_posix(),
-                              "component": component, "line": line, "label": label, "key": _key(component, lines, top)})
+                              "component": component, "line": offset + line, "label": label, "key": _key(component, lines, top)})
+                if cell is not None:
+                    found[-1].update(cell=cell, cell_line=line)
         for name in includes:
             target = ((root / name.lstrip("/")) if name.startswith("/") else path.parent / name).resolve()
             if target.suffix in PAGE_SUFFIXES and target.is_file():
@@ -419,8 +460,6 @@ def _index(root):
             continue
         entries += _entries(root, top, memo)
     # A file that changed in the last two seconds could change again without a new modification time: do not keep it.
-    # As with any size/mtime cache, a replacement that restores both attributes (for example with touch -r)
-    # needs the cache removed to force a fresh scan.
     if newest < time.time_ns() - 2_000_000_000:
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -453,7 +492,8 @@ def uses(project_root, label, also=()):
     A math exercise has a history only when it generates variables; every STACK
     question has one. Only the files that Quarto builds count (see ``_pages``).
     Returns a sorted list of (file, component, line), with the file as a path
-    relative to the project. The same question reached through several pages is listed once.
+    relative to the project. Notebook lines refer to the Markdown returned by
+    markdown_source. The same question reached through several pages is listed once.
     """
     return sorted({(item["file"], item["component"], item["line"]) for item in _uses(Path(project_root).resolve(), label, also)})
 
@@ -469,7 +509,9 @@ def relative(project_root, file):
 
 
 def _place(item):
-    where = "{} ({}, line {}".format(item["file"], COMPONENTS.get(item["component"], item["component"]), item["line"])
+    location = ("cell {}, line {}".format(item["cell"], item["cell_line"]) if "cell" in item
+                else "line {}".format(item["line"]))
+    where = "{} ({}, {}".format(item["file"], COMPONENTS.get(item["component"], item["component"]), location)
     return where + (", included in {})".format(item["via"]) if item["via"] != item["file"] else ")")
 
 
@@ -477,7 +519,7 @@ def _clash(label, items, manifest, owner):
     """The message for a label that two different questions use."""
     places = [_place(item) for item in items]
     names = ", ".join(places[:-1]) + " and " + places[-1] if len(places) > 2 else " and ".join(places)
-    kept = [item for item in items if owner and item["file"] == owner["file"]]
+    kept = [item for item in items if owner and item["file"] == owner["file"] and item["component"] == owner["component"]]
     if len(kept) == 1:
         advice = ("The saved history belongs to {}, so rename the label in the other one to keep its approvals "
                   "(a new label starts with an empty history for that question), then build again.".format(_place(kept[0])))
@@ -507,7 +549,10 @@ def guard(project_root, label, *, file, component, manifest=None):
     found = sorted(_uses(root, label, also=[here]), key=lambda item: (item["file"], item["line"], item["via"]))
     different = {}
     for item in found:
-        different.setdefault(item["key"], item)
+        # When several pages copy one question, name the owner in any clash message.
+        key = item["component"], item["key"]
+        if key not in different or (owner and item["file"] == owner["file"] and item["component"] == owner["component"]):
+            different[key] = item
     if len(different) > 1:
         raise _clash(label, list(different.values()), shown, owner)
     files = [item["file"] for item in found]

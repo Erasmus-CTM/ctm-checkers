@@ -150,7 +150,8 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
         if approval == "required":
             message = "required variants publishing needs at least one current approved variant"
             if agent_only:
-                message += " (a person's approval; {} current variants have only an agent's approval, which counts at approval: agent)".format(len(agent_only))
+                message += " (a person's approval; {} current {} only an agent's approval, which counts at approval: agent)".format(
+                    len(agent_only), "variant has" if len(agent_only) == 1 else "variants have")
         else:
             message = "agent variants publishing needs at least one current approved variant (by a person or an agent)"
         raise VariantError(message)
@@ -158,13 +159,16 @@ def publication(entries, candidates, *, approval="required", render_mode="publis
                 ((approval == "optional" or render_mode != "publish") and item["id"] not in rejected)]
     warnings, notes = [], []
     if len(approved) < target:
-        warnings.append("{} current approved variants; target {}".format(len(approved), target))
+        warnings.append("{} current approved variant{}; target {}".format(len(approved), "" if len(approved) == 1 else "s", target))
     if any(key not in approved for key in selected):
         warnings.append("unapproved variants are visible in explicit optional/review mode")
     if approval == "required" and agent_only:
-        warnings.append("{} current variants approved by an agent only are not published at approval: required".format(len(agent_only)))
+        warnings.append("{} current {} approved by an agent only {} not published at approval: required".format(
+            len(agent_only), "variant" if len(agent_only) == 1 else "variants", "is" if len(agent_only) == 1 else "are"))
     if approval == "agent" and agent_only:
-        notes.append("{} of {} published variants were approved by an agent only".format(len(agent_only), len(approved)))
+        notes.append("{} of {} published {} {} approved by an agent only".format(
+            len(agent_only), len(approved), "variant" if len(approved) == 1 else "variants",
+            "was" if len(agent_only) == 1 else "were"))
     return {"ids": selected, "warnings": warnings, "notes": notes}
 
 

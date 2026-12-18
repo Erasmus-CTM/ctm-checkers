@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "authoring"))
 
-from ctm_variants import history, identity
+from ctm_variants import history, identity, producer
 from ctm_variants.model import VariantError
 from ctm_variants.stack_component import parse_source, request
 
@@ -24,6 +24,89 @@ def page(root, name, *blocks):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# Page\n\n" + "\n".join(blocks))
     return path
+
+
+def notebook(root, name, *cells):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cells = [item if isinstance(item, dict) else {"cell_type": "markdown", "source": item, "metadata": {}}
+             for item in cells]
+    path.write_text(json.dumps({"nbformat": 4, "nbformat_minor": 4, "cells": cells, "metadata": {}}))
+    return path
+
+
+def test_notebook_markdown_cells_only_and_distinct_locations(tmp_path):
+    example = STACK_BLOCK % "x"
+    notebook(tmp_path, "lesson.ipynb",
+             {"cell_type": "code", "source": example, "outputs": [{"text": example}], "metadata": {"example": example}},
+             {"cell_type": "raw", "source": example},
+             "````markdown\n" + example,  # an open example in this cell cannot hide the next cell
+             ("# Exercise\n\n" + MATH_BLOCK % "x").splitlines(keepends=True), MATH_OTHER % "x")
+    assert [item[1] for item in identity.uses(tmp_path, "x")] == ["math-exercise", "math-exercise"]
+    with pytest.raises(VariantError) as caught:
+        build(tmp_path, "x", "lesson.ipynb")
+    assert "lesson.ipynb (math exercise, cell 4, line 3)" in str(caught.value)
+    assert "lesson.ipynb (math exercise, cell 5, line 1)" in str(caught.value)
+
+
+def test_notebook_outputs_do_not_hide_a_clash_with_r_markdown(tmp_path):
+    page(tmp_path, "a.Rmd", MATH_BLOCK % "x")
+    notebook(tmp_path, "b.ipynb", {"cell_type": "code", "source": "", "outputs": [{"text": "x" * identity.MAX_BYTES}]},
+             STACK_BLOCK % "x")
+    with pytest.raises(VariantError, match=r"a\.Rmd \(math exercise, line 3\).*b\.ipynb \(STACK question, cell 2, line 1\)"):
+        build(tmp_path, "x", "a.Rmd")
+
+
+def test_notebook_and_r_markdown_follow_render_selection_includes_and_standalone_builds(tmp_path):
+    page(tmp_path, "_includes/lesson.rmd", MATH_BLOCK % "x")
+    page(tmp_path, "chapter/a.Rmd", MATH_BLOCK % "x")
+    notebook(tmp_path, "chapter/b.ipynb", "{{< include ../_includes/lesson.rmd >}}")
+    notebook(tmp_path, "chapter/old.ipynb", MATH_OTHER % "x")
+    notebook(tmp_path, ".ipynb_checkpoints/draft.ipynb", MATH_OTHER % "x")
+    page(tmp_path, "chapter/README.Rmd", MATH_OTHER % "x")
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.Rmd', '*.ipynb', '!old.ipynb']\n")
+    save(tmp_path, "x", "chapter/a.Rmd", "math-exercise")
+    assert [row[0] for row in identity.uses(tmp_path, "x")] == ["_includes/lesson.rmd", "chapter/a.Rmd"]
+    assert build(tmp_path, "x", "chapter/b.ipynb") == "chapter/a.Rmd"
+    with pytest.raises(VariantError, match="chapter/old.ipynb") as caught:
+        build(tmp_path, "x", "chapter/old.ipynb")
+    assert "The saved history belongs to chapter/a.Rmd" in str(caught.value)
+
+
+def test_a_notebook_beside_a_matching_qmd_is_an_intermediate_until_built_directly(tmp_path):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "x")
+    notebook(tmp_path, "a.ipynb", MATH_OTHER % "x")
+    assert identity.uses(tmp_path, "x") == [("a.qmd", "math-exercise", 3)]
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "x", "a.ipynb")
+
+
+@pytest.mark.parametrize("content", ["invalid JSON", "{}", '{"cells":[{"cell_type":"markdown","source":[1]}]}'])
+def test_a_selected_unreadable_notebook_does_not_silently_bypass_the_check(tmp_path, content):
+    (tmp_path / "bad.ipynb").write_text(content)
+    page(tmp_path, "a.qmd", MATH_BLOCK % "x")
+    with pytest.raises(VariantError, match="bad.ipynb.*valid Jupyter notebook"):
+        build(tmp_path, "x", "a.qmd")
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: [a.qmd]\n")
+    assert build(tmp_path, "x", "a.qmd") == "a.qmd"
+
+
+def test_stack_source_discovery_and_save_find_only_notebook_markdown(tmp_path):
+    shutil.copy2(XML, tmp_path / "question.xml")
+    notebook(tmp_path, "stack.ipynb", {"cell_type": "code", "source": STACK_BLOCK % "example"},
+             (STACK_BLOCK % "real").splitlines(keepends=True))
+    found = producer.discover(tmp_path, ["*.ipynb"], parse_source)
+    assert [item["label"] for item in found] == ["real"]
+    payload = dict(found[0], version=1, projectRoot=str(tmp_path), sourceFile="stack.ipynb",
+                   manifest="_variants/real.yml", action="generate", baseHash=None, renderMode="review")
+    saved = request(payload)
+    assert saved["manifest"]["owner"] == {"file": "stack.ipynb", "component": "ctm-stack"}
+    path = tmp_path / payload["manifest"]
+    before = path.read_bytes()
+    page(tmp_path, "exercise.Rmd", MATH_BLOCK % "real")
+    with pytest.raises(VariantError, match="more than one question"):
+        request(dict(payload, baseHash=saved["baseHash"]))
+    assert path.read_bytes() == before
 
 
 def test_two_pages_with_one_label_are_found_and_named(tmp_path):
@@ -213,6 +296,11 @@ def test_an_old_history_without_an_owner_keeps_its_approvals_and_gets_an_owner_w
     assert json.loads(path.read_text())["owner"]["file"] == "page.qmd"
     assert [e["status"] for e in json.loads(path.read_text())["decisions"]] == ["approved"]
     assert again["deployableIds"]
+    before = path.read_bytes()
+    notebook(tmp_path, "other.ipynb", MATH_BLOCK % "stack-one")
+    with pytest.raises(VariantError, match="more than one question"):
+        request(dict(base, action="generate", baseHash=again["baseHash"], renderMode="review"))
+    assert path.read_bytes() == before
 
 
 def test_a_stack_request_with_a_label_used_elsewhere_stops_before_any_history_is_written(tmp_path):
@@ -389,6 +477,24 @@ def test_the_project_is_scanned_once_and_again_when_a_page_changes(tmp_path, mon
     assert len(identity.uses(tmp_path, "c1")) == 2
     with pytest.raises(VariantError, match="more than one question"):
         build(tmp_path, "c1", "a.qmd")
+
+
+@pytest.mark.parametrize("name", ["lesson.ipynb", "lesson.Rmd", "lesson.rmd"])
+def test_project_cache_tracks_new_edited_and_removed_notebooks_and_r_markdown(tmp_path, name):
+    write = notebook if name.endswith(".ipynb") else page
+    page(tmp_path, "a.qmd", MATH_BLOCK % "x")
+    old_times(tmp_path)
+    assert len(identity.uses(tmp_path, "x")) == 1
+    assert (tmp_path / identity.CACHE).is_file()
+    path = write(tmp_path, name, MATH_BLOCK % "x")
+    old_times(tmp_path)
+    assert len(identity.uses(tmp_path, "x")) == 2
+    write(tmp_path, name, MATH_OTHER % "x")
+    old_times(tmp_path)  # same file size and restored modification time
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "x", "a.qmd")
+    path.unlink()
+    assert len(identity.uses(tmp_path, "x")) == 1
 
 
 def test_a_project_with_too_many_page_files_is_reported(tmp_path, monkeypatch):
