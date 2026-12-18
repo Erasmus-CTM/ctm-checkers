@@ -10,6 +10,10 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Rounding irrational values close to a midpoint.** The checker subtracts the exact half unit before deciding which way to round a close value. At two decimal places `1.005 + sqrt(2)*1e-110` rounds to `1.01`. Numeric literals up to 10,000 digits retain their digits even when Python limits integer text conversion. A longer literal in a key gives a precision error. See `tests/test_numeric_set_grading.py`.
+- **Written fractions and long exact answers.** The checker tests large factors at a linear divisor's root when a polynomial gcd would require a large expansion. It reports an inconclusive check instead of expanding the fraction. Long sums and products keep their written form. Exact keys that exceed learner input limits give an author error. See `tests/test_written_form.py`.
+- **Question tests check built-in keys against themselves.** The direct question command checks static keys even without authored cases. Resolved variants use their own teacher answers. See `tests/test_question_tests.py`. These three changes leave all 9,500 recorded results unchanged.
+
 - Decimal coefficients and small rational values keep their exact domain exclusions. See `tests/test_assumptions_domain_exact_value.py`.
 - A faulty teacher key is excluded from a mixed question even when its field is blank or unreadable. An explicitly rejected answer cannot earn credit for its form. See `tests/test_question_tests.py` and `tests/test_written_form.py`. These changes leave the 9,500 recorded results unchanged.
 

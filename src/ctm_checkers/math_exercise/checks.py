@@ -9,7 +9,7 @@ from math import isfinite
 
 from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
-from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
+from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
@@ -116,21 +116,24 @@ def same_form(a, b):
         return bool(a == b)
 
 
-def parse_checked(text, local):
+def parse_checked(text, local, numeric=False):
     """The parse of an answer or key: as usual, except that a text with a power that would build a number of very many digits
     ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits."""
     from .parsing import EXACT_TRANSFORMATIONS
+    prefix = (long_literals,) if numeric and len(text) > 640 else ()
     try:
         # (an integer or a fraction is built up to about 10**7 bits, a number with a decimal in it up to 10**5)
         bits = DECIMAL_BITS if _decimal_text(text) else DECIMAL_FREE_BITS
-        held = parse_expr(text, local_dict=held_back(local, bits), transformations=EXACT_TRANSFORMATIONS, evaluate=False)
+        held = parse_expr(text, local_dict=held_back(local, bits), transformations=prefix + EXACT_TRANSFORMATIONS, evaluate=False)
         if too_big_power(held, bits):
             held = exact_value(held)
             if held is not None:
                 return held
+    except CannotCheck:
+        raise
     except Exception:
         pass
-    return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS)
+    return parse_expr(text, local_dict=dict(local), transformations=prefix + TRANSFORMATIONS)
 
 
 def _exact_pair(student, correct, local):
@@ -460,6 +463,23 @@ def _check_key_precision(request, local):
         exact_numeric(dict(request, student="0"), local)
 
 
+def _check_written_limits(request, plain):
+    """Check written key limits before even a blank or incorrect answer is scored."""
+    if request["mode"] == "exact":
+        from .inputs import admit_text
+        try:
+            admit_text(request["correct"], request["vars"])
+        except ValueError:
+            raise CannotCheck("the exact key exceeds the input limits or uses unsupported notation") from None
+    if request["mode"] in ("exact", "equivalent") and (request["mode"] == "exact" or request["form"] == "lowest_terms"):
+        key = request["correct"]
+        if ("/" in key or "-" in key) and ("^" in key or "**" in key or len(key) > 128):
+            from .written import not_in_lowest_terms
+            tree = written(key, plain)
+            if tree is not None:
+                not_in_lowest_terms(tree, strict=request["form"] == "lowest_terms")
+
+
 def ungraded_field(request, result):
     """A blank or unreadable field still counts unless its key is itself unusable.
 
@@ -475,8 +495,9 @@ def ungraded_field(request, result):
         # An invalid variable declaration has its own author diagnostic.
         return {"status": "error", "message": str(problem)}
     try:
+        _check_written_limits(request, build_locals(request["vars"], plain=True))
         texts = split_top(request["correct"]) if mode == "set" else [request["correct"]]
-        values = [parse_checked(text, local) for text in texts]
+        values = [parse_checked(text, local, numeric=mode == "numeric") for text in texts]
         if not values or any(value is S.NaN for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
         if mode == "numeric":
@@ -545,8 +566,12 @@ def check(request):
         # Numeric mode checks numerical values, not identities under assumptions about variables.
         if mode == "numeric":
             _local = _plain
-        _ms = parse_checked(request["student"], _local)
-        _mc = parse_checked(request["correct"], _local)
+        _check_written_limits(request, _plain)
+        try:
+            _ms = parse_checked(request["student"], _local, numeric=mode == "numeric")
+        except CannotCheck:
+            return ungraded_field(request, {"status": "wrong", "score": 0.0})
+        _mc = _ms if request["student"] == request["correct"] else parse_checked(request["correct"], _local, numeric=mode == "numeric")
         if _mc is S.NaN:
             return {"status": "error", "message": "the key could not be evaluated"}
 
