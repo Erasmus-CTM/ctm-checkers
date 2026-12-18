@@ -503,4 +503,21 @@ def test_authored_context_matrix_and_list_teacher_are_data_not_learner_inputs():
     run_question(q, ".", variables={}, teacher={"Matrix α": Matrix([[1,2]]), "List field": [Rational(1,3), 2]})
 
 
-
+@pytest.mark.parametrize("mode,key", [
+    ("numeric", "x"), ("numeric", "exp(100000)"), ("numeric", "0/0"), ("numeric", "3+"),
+    ("equivalent", "3+"), ("set", "1,3+"), ("exact", "3+"),
+])
+@pytest.mark.parametrize("partial", [True, False])
+def test_bad_key_remains_excluded_even_when_its_field_is_skipped_or_refused(mode, key, partial):
+    answers = ("2", "", "(", "2+", "x=", "x", "I", "oo", "0/0")
+    q = question(mode, teacher=["7", key], decplaces="2",
+                 **{"field-labels": "a,b", "partial-credit": partial},
+                 tests=[dict(name="attempt " + str(i), answers=["7", Raw(answer)],
+                             expect=["correct", "invalid"], score=1)
+                        for i, answer in enumerate(answers)])
+    for case in run_question(q, "."):
+        assert case["actual"]["status"] == "correct"
+        assert case["actual"]["key_errors"][0].startswith("field b (")
+    q["tests"] = [dict(name="skipped", answers=["7", Raw("")], expect="correct")]
+    with pytest.raises(AssertionError, match="cannot check the key for field b"):
+        run_question(q, ".")

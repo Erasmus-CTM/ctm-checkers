@@ -10,6 +10,9 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- Decimal coefficients and small rational values keep their exact domain exclusions. See `tests/test_assumptions_domain_exact_value.py`.
+- A faulty teacher key is excluded from a mixed question even when its field is blank or unreadable. An explicitly rejected answer cannot earn credit for its form. See `tests/test_question_tests.py` and `tests/test_written_form.py`. These changes leave the 9,500 recorded results unchanged.
+
 - **Question tests give the same marks for unfinished answers as the page.** A blank or unreadable field earns zero while other fields keep their share with partial credit. If no field can be graded, the attempt is invalid. A numerical key the page cannot check is left out of the score and reported at build time. See `tests/test_question_tests.py`.
 - **POLYNOMIAL-FORM. Expansion and factorisation take account of what the student wrote.** For example, `2*(x+1)` is factored and `2*x+2` is expanded. A change of sign in both factors or inside a square can still be fully factored. A command such as `expand((x+1)^2)` does not provide the requested written form. Fractions such as `0/5` must be reduced to zero. See `tests/test_written_form.py`.
 - **A small coefficient in a formula keeps its significance.** For the key `1.0+1e-12*x`, the constant answer `1` is wrong. Rounding can still change the last digits of a coefficient. See `tests/test_constants_and_range.py`.

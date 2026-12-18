@@ -238,6 +238,15 @@ class RejectTests(unittest.TestCase):
         self.assertEqual(status('x+1', '1+x', vars='x', reject='x+1'), 'rejected')
         self.assertEqual(status('x+1', 'x+1', vars='x', reject='(x+1)*1'), 'correct')
 
+    def test_rejected_copy_earns_no_form_credit(self):
+        key = '(x-3)*(x+3)'
+        for rule in (dict(form='factored'), dict(mode='exact')):
+            opts = dict(rule, vars='x', reject='x^2-9', partial_credit=True, form_credit=0.4)
+            for copy in ('x^2-9', '-9+x^2'):
+                self.assertEqual(verdict(key, copy, **opts), {'status': 'rejected', 'score': 0.0})
+            self.assertEqual(verdict(key, key, **opts)['score'], 1)
+            self.assertEqual(verdict(key, '(x-3)^2+6*(x-3)', **opts)['score'], 0.4)
+
     def test_reject_in_exact_mode(self):
         self.assertEqual(status('4*x', '4*x', mode='exact', vars='x', reject='2*x+2*x'), 'correct')
         self.assertEqual(status('2*x+2*x', '2*x+2*x', mode='exact', vars='x', reject='2*x+2*x'), 'rejected')

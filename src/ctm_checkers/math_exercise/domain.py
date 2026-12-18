@@ -19,7 +19,7 @@ import math
 import time
 from itertools import product
 
-from sympy import Add, Expr, Function, Integer, Mul, Pow, Rational, S, Symbol, cos, cot, csc, log, nan, oo, sec, sin, tan, zoo
+from sympy import Add, Expr, Float, Function, Integer, Mul, Pow, Rational, S, Symbol, cos, cot, csc, log, nan, oo, sec, sin, tan, zoo
 
 _ORDINARY = (Integer(-3), Rational(-1, 2), Rational(1, 2), Integer(2), Rational(7, 3))
 _WHOLE = (Integer(-3), Integer(-1), Integer(0), Integer(1), Integer(2), Integer(5))
@@ -60,11 +60,12 @@ def _real_or_none(value):
 
 
 def _is_zero(value):
-    """True if the number is 0, also when SymPy does not reduce it to 0 itself (read at 40 digits, below 1e-30)."""
+    """Respect exact nonzero values. Allow a small residual at numerical roots and for unresolved identities."""
     if not value.is_number:
         return False
-    if value.is_zero:
-        return True
+    zero = value.is_zero
+    if zero is not None and not value.has(Float):
+        return zero
     try:
         return abs(complex(value.evalf(40))) < 1e-30
     except (TypeError, ValueError, OverflowError):
@@ -187,7 +188,7 @@ def _numeric_roots(base, symbol):
     """The real zeros of any other base (sin(x) - 1/3, exp(x) - x - 2), found as sign changes on a grid (see _SCAN) and refined to
     40 digits, so that the base is zero (below 1e-30) at the point. A zero where the sign does not change is not found."""
     import mpmath
-    from sympy import Float, count_ops, exp, lambdify
+    from sympy import count_ops, exp, lambdify
     if count_ops(base) > _MAX_OPERATIONS:
         return []
     found = []

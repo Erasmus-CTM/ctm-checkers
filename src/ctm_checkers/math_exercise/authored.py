@@ -201,6 +201,7 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
     from sympy import Number
     import math
     from . import check, check_custom
+    from .checks import ungraded_field
     from .inputs import admit
     from .parsing import build_locals
     tests = _tests(options["tests"])
@@ -298,14 +299,14 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
         for field, correct in zip(fields, teacher_text):
             request = dict(defaults, mode=mode, student=input_text(payload["answers"][field]).strip(),
                            correct=correct, partial_credit=partial, form_credit=form_credit)
-            if not request["student"]:
-                checked[field] = {"status": "empty", "score": 0}
+            if not request["student"] or not correct.strip():
+                checked[field] = ungraded_field(request, {"status": "empty", "score": 0})
                 continue
             try:
                 admit(request)
                 checked[field] = check(request)
             except ValueError as error:
-                checked[field] = {"status": "error", "message": str(error)}
+                checked[field] = ungraded_field(request, {"status": "error", "message": str(error)})
         if not checked:
             raise ValueError("declarative built-in tests need answer fields")
         # Match the page's aggregateResults. An empty or unreadable answer earns

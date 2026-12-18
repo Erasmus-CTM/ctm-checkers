@@ -437,13 +437,56 @@ def _same_domain_texts(student, correct, local, a, b):
     the answer would lose the point where it is undefined). The values parsed as usual are the fallback. None when the domains agree
     where it looked, else the first difference (domain.domain_difference)."""
     from .domain import domain_difference
+    from .parsing import EXACT_TRANSFORMATIONS
 
     def unevaluated(text, fallback):
-        try:
-            return parse_expr(text, local_dict=dict(local), transformations=TRANSFORMATIONS, evaluate=False)
-        except Exception:
-            return fallback
+        # Keep written decimals exact at the root too. In floating point 0.1*3 - 0.3 is nonzero.
+        for transforms in (EXACT_TRANSFORMATIONS, TRANSFORMATIONS):
+            try:
+                return parse_expr(text, local_dict=dict(local), transformations=transforms, evaluate=False)
+            except Exception:
+                continue
+        return fallback
     return domain_difference(unevaluated(student, a), unevaluated(correct, b))
+
+
+def _check_key_precision(request, local):
+    """When the answer prevents normal rounding, the key must still be checkable.
+
+    Only rounding the key may raise CannotCheck in exact_numeric. A fixed zero
+    lets the same rules run without reading any part of the learner's answer.
+    """
+    if request["decplaces"].strip() or request["sigfigs"].strip():
+        exact_numeric(dict(request, student="0"), local)
+
+
+def ungraded_field(request, result):
+    """A blank or unreadable field still counts unless its key is itself unusable.
+
+    Only inspect the authored text here. In particular the answer may have been refused
+    before parsing. Generated practice has its own key validation and admission rules.
+    """
+    mode = request["mode"]
+    if mode in ("string", "string_ci") or request.get("generated"):
+        return result
+    try:
+        local = build_locals(request["vars"], request.get("var_kinds", ""), plain=mode == "numeric")
+    except ValueError as problem:
+        # An invalid variable declaration has its own author diagnostic.
+        return {"status": "error", "message": str(problem)}
+    try:
+        texts = split_top(request["correct"]) if mode == "set" else [request["correct"]]
+        values = [parse_checked(text, local) for text in texts]
+        if not values or any(value is S.NaN for value in values):
+            return {"status": "error", "message": "the key could not be evaluated"}
+        if mode == "numeric":
+            complex(evaluated_if_unbounded(values[0]).evalf())
+            _check_key_precision(request, local)
+    except CannotCheck as problem:
+        return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
+    except Exception:
+        return {"status": "error", "message": "the key could not be evaluated"}
+    return result
 
 
 def check(request):
@@ -458,6 +501,8 @@ def check(request):
             ok = s == c
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
+        if not request["student"].strip():
+            return ungraded_field(request, {"status": "empty", "score": 0.0})
         _local = build_locals(request["vars"], request.get("var_kinds", ""))
         # The written form (reject, exact, form) is judged on the text as SymPy parses it with no assumption: with one, SymPy rewrites
         # sqrt(x**2) as Abs(x) (x for a positive x) while parsing, and a copy of the task would look like the simplified answer.
@@ -472,6 +517,8 @@ def check(request):
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
             s_items = [parse_checked(p, _local) for p in s_parts]
             c_items = [parse_checked(p, _local) for p in c_parts]
+            if not c_items or any(item is S.NaN for item in c_items):
+                return {"status": "error", "message": "the key could not be evaluated"}
             known = {}
 
             def same_item(index, position):
@@ -500,6 +547,8 @@ def check(request):
             _local = _plain
         _ms = parse_checked(request["student"], _local)
         _mc = parse_checked(request["correct"], _local)
+        if _mc is S.NaN:
+            return {"status": "error", "message": "the key could not be evaluated"}
 
         if mode == "numeric":
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
@@ -513,9 +562,12 @@ def check(request):
             try:
                 sv = complex(es)
             except (TypeError, ValueError):
-                return {"status": "error", "message": "the answer could not be evaluated"}
+                return ungraded_field(request, {"status": "error", "message": "the answer could not be evaluated"})
             try:
                 decided = exact_numeric(request, _local)
+                if decided is None or not decided[1]:
+                    # A nonfinite or non-real answer can bypass the normal key rounding.
+                    _check_key_precision(request, _local)
             except CannotCheck as problem:
                 return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
             ok = None
@@ -573,6 +625,25 @@ def check(request):
         # Written comparisons and their value-based fallbacks must not use kinds.
         if _plain is not _local and (mode == "exact" or request["form"].strip() or request["reject"].strip()):
             _ms, _mc = parse_checked(request["student"], _plain), parse_checked(request["correct"], _plain)
+        # An explicitly rejected copy earns no form credit, even when it also fails the requested form.
+        if request["reject"].strip():
+            # The expression that is refused is matched as it is written, so 4*x is not refused for 2*x+2*x. Trivial rewrites of it
+            # ((1+x)*(1+x) for (x+1)**2, +0, *1) are caught by the value rule, which never refuses the key's own parse.
+            refused = same_written(request["student"], request["reject"], _plain)
+            if refused is None:
+                # (an answer or a rejected text that cannot be read: the plain comparison of the values as SymPy parses them)
+                # (when only the rejected text cannot be read, the key's own value is still never refused)
+                _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
+                refused = str(_ms) == str(_mr) and (written(request["student"], _plain) is None or str(_mr) != str(_mc))
+            elif not refused and not same_written(request["student"], request["correct"], _plain):
+                # not the key as written: also the rejected expression with a term 0 or a factor 1 added, or one that has its value
+                # as SymPy parses it ((1+x)*(1+x) for (x+1)**2), unless that is the key's own value
+                refused = same_trivially(request["student"], request["reject"], _plain)
+                if not refused:
+                    _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
+                    refused = str(_ms) == str(_mr) and str(_mr) != str(_mc)
+            if refused:
+                return {"status": "rejected", "score": 0.0}
         _lost = request["form_credit"] if request["partial_credit"] else 0.0
         if mode == "exact":
             # The value is right. Exact mode asks for the written form too, read from what the student typed, not from the parse
@@ -599,24 +670,8 @@ def check(request):
                         return {"status": "not_form", "score": _lost}
                 elif _ms != canon_form(_ms, request["form"]):
                     return {"status": "not_form", "score": _lost}
-        if request["reject"].strip():
-            # The expression that is refused is matched as it is written, so 4*x is not refused for 2*x+2*x. Trivial rewrites of it
-            # ((1+x)*(1+x) for (x+1)**2, +0, *1) are caught by the value rule, which never refuses the key's own parse.
-            refused = same_written(request["student"], request["reject"], _plain)
-            if refused is None:
-                # (an answer or a rejected text that cannot be read: the plain comparison of the values as SymPy parses them)
-                # (when only the rejected text cannot be read, the key's own value is still never refused)
-                _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
-                refused = str(_ms) == str(_mr) and (written(request["student"], _plain) is None or str(_mr) != str(_mc))
-            elif not refused and not same_written(request["student"], request["correct"], _plain):
-                # not the key as written: also the rejected expression with a term 0 or a factor 1 added, or one that has its value
-                # as SymPy parses it ((1+x)*(1+x) for (x+1)**2), unless that is the key's own value
-                refused = same_trivially(request["student"], request["reject"], _plain)
-                if not refused:
-                    _mr = parse_expr(request["reject"], local_dict=_plain, transformations=TRANSFORMATIONS)
-                    refused = str(_ms) == str(_mr) and str(_mr) != str(_mc)
-            if refused:
-                return {"status": "rejected", "score": 0.0}
         return {"status": "correct", "score": 1.0}
     except Exception as _me:
-        return {"status": "error", "message": str(_me)}
+        error = {"status": "error", "message": str(_me)}
+        # Keep the low-level parser diagnostic when the request supplied no key at all.
+        return ungraded_field(request, error) if request.get("correct") else error
