@@ -242,6 +242,11 @@ def run_declarative(tests, grade, *, fields=(), variables=None, resolve=None):
                     raise ValueError("expected fields must match answer fields")
                 for field, verdict in expected.items():
                     _expect(actual.get("fields", {}).get(field, {}), verdict, where + "/" + field)
+            elif actual.get("key_errors"):
+                # A key left out of the grade must never make an ordinary
+                # "correct" test pass silently. Field expectations above
+                # already require an explicit error for that field.
+                raise AssertionError("cannot check the key for " + ", ".join(actual["key_errors"]))
             elif expected is not None:
                 _expect(actual, expected, where)
             if "score" in case or "partial" in case:

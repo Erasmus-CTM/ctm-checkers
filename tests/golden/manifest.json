@@ -105,6 +105,13 @@
     "0.13.0"
    ]
   },
+  "POLYNOMIAL-FORM": {
+   "python": "3.12",
+   "version": "0.22.0",
+   "versions": [
+    "0.22.0"
+   ]
+  },
   "S-01": {
    "python": "3.12",
    "version": "0.3.0",

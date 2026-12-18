@@ -308,13 +308,28 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
                 checked[field] = {"status": "error", "message": str(error)}
         if not checked:
             raise ValueError("declarative built-in tests need answer fields")
-        if any(result["status"] in ("error", "empty") for result in checked.values()):
-            return {"status": "invalid", "score": 0, "fields": checked}
-        score = sum(result.get("score", 0) for result in checked.values()) / len(checked)
+        # Match the page's aggregateResults. An empty or unreadable answer earns
+        # zero, but the other answers keep their marks. A key that the checker
+        # cannot evaluate is left out of the denominator and must be reported.
+        graded, key_errors = [], []
+        for field, result in checked.items():
+            if result["status"] == "error":
+                message = result.get("message", "")
+                if message.startswith("This answer cannot be checked:") or message == "the key could not be evaluated":
+                    key_errors.append("field {} ({})".format(field, message))
+                    continue
+                result["score"] = 0
+            graded.append(result)
+        details = {"fields": checked}
+        if key_errors:
+            details["key_errors"] = key_errors
+        if not any(result["status"] not in ("error", "empty") for result in graded):
+            return {"status": "invalid", "score": 0, **details}
+        score = sum(result["score"] for result in graded) / len(graded)
         if not partial and score < 1:
             score = 0
         status = "correct" if score >= 1 else "partial" if score > 0 else "wrong"
-        return {"status": status, "score": score, "fields": checked}
+        return {"status": status, "score": score, **details}
     return run_declarative(tests, grade, fields=fields, variables=local)
 
 

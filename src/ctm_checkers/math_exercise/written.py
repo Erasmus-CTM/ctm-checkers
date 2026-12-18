@@ -11,7 +11,7 @@ Every function returns None when the written text cannot be read this way; the c
 from math import gcd
 import tokenize
 
-from sympy import Add, Basic, Function, Integer, Mul, Pow, S, Symbol, gcd as poly_gcd
+from sympy import Add, Basic, Dummy, Function, Integer, Mul, Pow, Rational, S, Symbol, expand, factor, signsimp, gcd as poly_gcd
 from sympy.parsing.sympy_parser import (
     auto_symbol, convert_xor, factorial_notation, implicit_multiplication_application, lambda_notation, parse_expr,
     repeated_decimals,
@@ -269,7 +269,6 @@ def sum_of_fractions(tree):
 
 def _restore(node):
     """The numbers as typed back as numbers."""
-    from sympy import Rational
     marks = {}
     for symbol in node.atoms(Symbol):
         text = _number_text(symbol)
@@ -371,7 +370,10 @@ def not_in_lowest_terms(tree, strict=False):
             return True         # a decimal number in the sums, products and bases of the numerator or denominator ((x+0.5)/2), not in a function or an exponent
         top, top_decimal, top_rest = _whole_part(above)
         bottom, bottom_decimal, bottom_rest = _whole_part(below)
-        if (strict and (top_decimal or bottom_decimal)) or (top > 0 and bottom > 0 and gcd(top, bottom) > 1):
+        if (strict and (top_decimal or bottom_decimal)) or (bottom > 0 and gcd(top, bottom) > 1):
+            return True
+        if top == 0 and bottom_rest:
+            # Zero divided by a nonconstant expression reduces to zero.
             return True
         if not (top_rest or bottom_rest):
             continue
@@ -415,17 +417,90 @@ def exact_same(student, key, local):
         return None
 
 
-def form_problem(text, form, local):
-    """True if the answer as written is not in the form (lowest_terms or single_fraction); False if it is; None when the written form
+def _product_is_factored(tree):
+    """Reading 2*(x+1)*(x+2) can distribute the 2 over just the first sum.
+    Check the sums in the written product separately so that the order and
+    signs of its factors do not matter. A sum such as 2*x+2 or x^2-4 still
+    needs factoring even when the rest of the product is fully factored.
+    """
+    if not isinstance(tree, Mul) or not any(isinstance(part, Add) for part in _args(tree, Mul)):
+        return False
+    for part in _structure(tree):
+        if isinstance(part, Add):
+            value, = polynomial_parts(_restore(part))
+            if not value.is_Add or signsimp(value) != signsimp(factor(value)):
+                return False
+    return True
+
+
+def polynomial_parts(*expressions):
+    """Treat each function call as one quantity when comparing polynomial terms.
+
+    For example, expanding a polynomial in sin((x+1)^2) should leave the
+    argument of the sine alone. Equal calls have the same symbol throughout.
+    """
+    calls = {fn: Dummy() for expr in expressions for fn in expr.atoms(Function) if fn.free_symbols}
+    return tuple(expr.xreplace(calls) for expr in expressions)
+
+
+def constant_term(expr):
+    """Read a polynomial's constant even when it is hidden in a product.
+    For example (x+1)^2 has constant 1, but (x+1)^2-1 has constant 0.
+    Do not substitute zero into a denominator or build a huge power.
+    """
+    if not expr.free_symbols:
+        return expr
+    value, = polynomial_parts(expr)
+    if value.is_polynomial() and _terms(value) <= _MOST_TERMS:
+        return value.xreplace(dict.fromkeys(value.free_symbols, S.Zero))
+    return expr.as_independent(*expr.free_symbols, as_Add=True)[0]
+
+
+def same_coefficient_terms(answer, key, difference, allowance):
+    """Only a small change to an existing coefficient counts as decimal noise.
+    In particular x+1e-12*x^2 has an extra term compared with x.
+    """
+    def close(a, b, d):
+        left, right = a.as_coefficients_dict(), b.as_coefficients_dict()
+        return all(term in left and term in right and abs(amount) <= allowance(abs(right[term]))
+                   for term, amount in d.as_coefficients_dict().items())
+
+    # A factored and an expanded version of the same polynomial can have
+    # different terms until multiplied out. Terms can also cancel.
+    # Bound that extra work and otherwise compare matching terms directly.
+    parts = polynomial_parts(answer, key, difference)
+    if any(not expr.is_polynomial() or _terms(expr) > _MOST_TERMS for expr in parts):
+        return close(answer, key, difference)
+    return close(*(expand(expr) for expr in parts))
+
+
+def form_problem(text, form, local, value=None):
+    """True if the answer as written is not in the required form. False if it is. None when the written form
     does not decide (another form, an answer that cannot be read, a fraction too large to search for a common factor): the value-based
     rule decides then. A sum with a fraction in it (1+1/4, 1/x+1/x) is neither one fraction nor in lowest terms; a division inside a
     function or an exponent (exp(-x)) is not a written division."""
-    if form not in ("lowest_terms", "single_fraction"):
+    if form not in ("lowest_terms", "single_fraction", "expanded", "factored"):
         return None
     tree = written(text, local)
     if tree is None:
         return None
     try:
+        if form in ("expanded", "factored"):
+            # A command to compute the form isn't the written result.
+            if any(type(node).__name__ in ("expand", "factor", "simplify") for node in _structure(tree)):
+                return True
+            if value is None:
+                return None
+            value, = polynomial_parts(value)
+            if form == "expanded":
+                if any(isinstance(node, Mul) and any(isinstance(arg, Add) for arg in node.args)
+                       for node in _structure(tree)):
+                    return True
+                return value != expand(value)
+            factored = factor(value)
+            if value == factored or signsimp(value) == signsimp(factored):
+                return False
+            return not _product_is_factored(tree)
         if form == "single_fraction":
             return sum_of_fractions(tree)
         if sum_of_fractions(tree):

@@ -201,6 +201,42 @@ def test_overall_aggregation_matches_browser_partial_credit_option(partial, expe
     run_question(q, ".")
 
 
+@pytest.mark.parametrize("answer,detail", [("", "empty"), ("  ", "empty"), ("7+", "error"),
+                                            ("(", "error"), ("sin(", "error"), ("x=", "error")])
+@pytest.mark.parametrize("partial,status,score", [(True, "partial", 0.5), (False, "wrong", 0)])
+def test_mixed_attempt_keeps_the_other_fields_marks(answer, detail, partial, status, score):
+    q = question(teacher=["1", "2"], **{"field-labels": "a,b", "partial-credit": partial},
+                 tests=[dict(name="mixed", answers=["1", Raw(answer)], expect=status, score=score),
+                        dict(name="details", answers=[Raw(answer), "2"],
+                             expect=[{"status": detail, "score": 0}, "correct"], score=score)])
+    run_question(q, ".")
+    q["tests"][0]["expect"] = "invalid"
+    with pytest.raises(AssertionError, match="expected invalid"):
+        run_question(q, ".")
+
+
+def test_a_wrong_answer_counts_as_an_attempt_but_all_unreadable_does_not():
+    q = question(question="vec[1,2]", **{"field-labels": "a,b", "partial-credit": True},
+                 tests=[dict(name="wrong", answers=["3", Raw("(")], expect="wrong", score=0),
+                        dict(name="nothing to check", answers=[Raw(""), Raw("7+")], expect="invalid", score=0)])
+    run_question(q, ".")
+
+
+@pytest.mark.parametrize("key", ["exp(100000)", "x"])
+@pytest.mark.parametrize("partial", [True, False])
+def test_a_key_that_cannot_be_checked_is_reported_and_excluded_from_the_score(key, partial):
+    q = question("numeric", teacher=["1", key], decplaces="2",
+                 **{"field-labels": "a,b", "partial-credit": partial},
+                 tests=[dict(name="key error", answers=["1", "2"], expect=["correct", "invalid"], score=1)])
+    actual = run_question(q, ".")[0]["actual"]
+    assert actual["status"] == "correct" and actual["fields"]["b"]["status"] == "error"
+    q["tests"][0]["expect"] = "correct"
+    with pytest.raises(AssertionError, match="cannot check the key for field b"):
+        run_question(q, ".")
+    q["tests"][0].update(answers=[Raw(""), "2"], expect=["empty", "invalid"], score=0)
+    assert run_question(q, ".")[0]["actual"]["status"] == "invalid"
+
+
 @pytest.mark.parametrize("text", ["", "  "])
 def test_empty_fields_are_not_sent_to_python_grading(text, monkeypatch):
     import ctm_checkers.math_exercise as math
