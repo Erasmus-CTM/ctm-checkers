@@ -417,31 +417,20 @@ def exact_same(student, key, local):
         return None
 
 
-def _scalar_times_sum(tree, factored):
-    """Did SymPy distribute a number when it read an already factored answer?
-
-    For 2*(x+1) the usual parse is 2*x+2. The value check is done, so it
-    suffices to check that the student took the whole numerical factor out
-    of the sum, up to sign. For 2*(2*x+2) the required factor is still 4.
+def _product_is_factored(tree):
+    """Reading 2*(x+1)*(x+2) can distribute the 2 over just the first sum.
+    Check the sums in the written product separately so that the order and
+    signs of its factors do not matter. A sum such as 2*x+2 or x^2-4 still
+    needs factoring even when the rest of the product is fully factored.
     """
-    if not isinstance(tree, Mul):
+    if not isinstance(tree, Mul) or not any(isinstance(part, Add) for part in _args(tree, Mul)):
         return False
-    coefficient, rest = factored.as_coeff_Mul()
-    if not isinstance(rest, Add):
-        return False
-    count, scalar = 0, S.One
-    for part in _args(tree, Mul):
+    for part in _structure(tree):
         if isinstance(part, Add):
-            count += 1
-        elif part == S.NegativeOne:
-            continue
-        elif _number_text(part) is not None:
-            scalar *= Rational(_number_text(part))
-        elif _negative_power(part) == 1 and _number_text(part.base) is not None:
-            scalar /= Rational(_number_text(part.base))
-        else:
-            return False
-    return count == 1 and abs(scalar) == abs(Rational(str(coefficient)))
+            value, = polynomial_parts(_restore(part))
+            if not value.is_Add or signsimp(value) != signsimp(factor(value)):
+                return False
+    return True
 
 
 def polynomial_parts(*expressions):
@@ -454,13 +443,13 @@ def polynomial_parts(*expressions):
     return tuple(expr.xreplace(calls) for expr in expressions)
 
 
-def same_coefficient_terms(answer, key, difference, limit):
+def same_coefficient_terms(answer, key, difference, allowance):
     """Only a small change to an existing coefficient counts as decimal noise.
     In particular x+1e-12*x^2 has an extra term compared with x.
     """
     def close(a, b, d):
         left, right = a.as_coefficients_dict(), b.as_coefficients_dict()
-        return all(term in left and term in right and not amount.is_integer and abs(amount) <= limit
+        return all(term in left and term in right and abs(amount) <= allowance(abs(right[term]))
                    for term, amount in d.as_coefficients_dict().items())
 
     if close(answer, key, difference):
@@ -499,7 +488,7 @@ def form_problem(text, form, local, value=None):
             factored = factor(value)
             if value == factored or signsimp(value) == signsimp(factored):
                 return False
-            return not _scalar_times_sum(tree, factored)
+            return not _product_is_factored(tree)
         if form == "single_fraction":
             return sum_of_fractions(tree)
         if sum_of_fractions(tree):

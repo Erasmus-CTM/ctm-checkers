@@ -98,6 +98,23 @@ class PolynomialFormTests(unittest.TestCase):
             with self.subTest(key=key, answer=answer):
                 self.assertEqual(status(key, answer, **opts), 'not_form')
 
+    def test_each_factor_is_checked_before_numbers_are_distributed(self):
+        opts = dict(vars='x', form='factored')
+        for key, answer in [('2*(x+1)*(x+2)', '(x+2)*2*(x+1)'),
+                            ('(x+1)/(-2)', '-(x+1)/2'),
+                            ('2*(x+1)*x', 'x*2*(x+1)'),
+                            ('2*(x+1)^2', '2*(x+1)*(x+1)'),
+                            ('2*(1-x)*(2-x)', '2*(x-2)*(x-1)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, key, **opts), 'correct')
+                self.assertEqual(status(key, answer, **opts), 'correct')
+        for key, answer in [('4*(x+1)*(x+2)', '2*(2*x+2)*(x+2)'),
+                            ('4*(x+1)*(x+2)', '2*(x+1)*(2*x+4)'),
+                            ('2*(x+1)*(x-2)*(x+2)', '2*(x+1)*(x^2-4)'),
+                            ('2*(x+1)*(x-2)^2*(x+2)^2', '2*(x+1)*(x^2-4)^2')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **opts), 'not_form')
+
     def test_factors_can_have_a_different_choice_of_sign(self):
         opts = dict(vars='x y', form='factored')
         for key, answer in [('(x-1)^2', '(1-x)^2'), ('-(x-1)^3', '(1-x)^3'),

@@ -163,7 +163,7 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     allowed: a difference up to noise (1e-10, in a set 1e-8) of the size of the KEY, when that is below 1, and never less
     than 1e-14 of its size (6.022e23 and 6.022*10**23 are the same number), so 1.602e-19 and -1.602e-19, or 0 and
     6.626e-34, differ, but 0.1 + 0.2 - 0.3 and 0 do not. The size is that of the key alone: for a number its value (or the
-    decimals it adds and subtracts, see written_scale), for an expression with a symbol its smallest nonzero coefficient, so
+    decimals it adds and subtracts, see written_scale), for a formula each term's own coefficient, so
     that the constant of a formula (6.674e-11 in 6.674e-11*m/r**2) is never taken for noise. The sizes are SymPy numbers,
     never floats, so a key beyond the range of a float has no infinite allowance. When the exact values cannot be built
     (a decimal beyond the bounds), only the same expression is the same number: nothing is compared in floating point."""
@@ -214,14 +214,14 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
         ar, br = _evaluated(ar), _evaluated(br)
     dr = ar - br
     try:
-        # the size of the key: its smallest nonzero coefficient when it has a symbol (a SymPy number)
-        coefficients = [abs(n) for n in br.atoms(Number) if n != 0 and n.is_finite]
         if br.free_symbols:
             # A larger decimal in a different term cannot supply an absolute
             # allowance for a small coefficient such as 1e-12 in 1.0+1e-12*x.
             written = S.Zero
         if dr.free_symbols:
-            scale = max(min(coefficients, default=S.One), written)
+            # Only the early rejection uses the largest allowance. When a
+            # coefficient changes, its own size decides the actual comparison.
+            scale = max((abs(n) for n in br.atoms(Number) if n.is_finite), default=S.One)
             limit = _allowed(noise, scale)
             # A difference that is far from 0 at a point is not noise, and that is known without simplifying it (the
             # simplification of a trigonometric identity with a huge integer in it can take seconds).
@@ -238,7 +238,7 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
                 if not dr.free_symbols <= ar.free_symbols & br.free_symbols:
                     return False
                 # a decimal coefficient left over by a symbol that cancels (4e-17*x for 0.30000000000000004*x - 0.3*x)
-                return same_coefficient_terms(ar, br, dr, limit)
+                return same_coefficient_terms(ar, br, dr, lambda size: _allowed(noise, size))
         # a number: read at 30 digits (SymPy raises the precision to see through a cancellation, and simplify of a
         # difference with a huge integer in it can take seconds)
         value = dr if dr.is_Rational else dr.evalf(30)
@@ -246,7 +246,9 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
             value = simplify(dr).evalf(30)
         if non_finite(value):
             return abs(complex(value)) < noise
-        scale = _size(br) if br.is_number else min(coefficients, default=S.Zero)
+        # If the symbols cancelled, compare the constant terms. A small
+        # coefficient of y cannot change the allowance for the constant.
+        scale = _size(br if br.is_number else br.as_independent(*br.free_symbols, as_Add=True)[0])
         if abs(value) <= _allowed(noise, max(scale, written)):
             return True
         # An exact 0 that SymPy does not reduce by itself (sin(1)**2 + cos(1)**2 - 1.0, log(2.5) + log(4) - log(10)) reads at 30

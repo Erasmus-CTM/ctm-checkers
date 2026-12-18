@@ -103,6 +103,19 @@ class ExactConstantsTests(unittest.TestCase):
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.3*x', vars='x'), 'correct')
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.31*x', vars='x'), 'wrong')
 
+    def test_rounding_uses_the_size_of_each_coefficient_independently(self):
+        for mode in ('equivalent', 'set'):
+            for key, answer in [('0.3*x+1e-12*y', '0.30000000000000004*x+1e-12*y'),
+                                ('0.3+1e-12*y', '0.30000000000000004+1e-12*y'),
+                                ('0.3*x+1e-12*y', '0.30000000000000004*x+1.00000000000001e-12*y'),
+                                ('0.3*x+1e-12*x^2', '0.30000000000000004*x+1e-12*x^2')]:
+                with self.subTest(mode=mode, key=key, answer=answer):
+                    self.assertEqual(status(mode, answer, key, vars='x y'), 'correct')
+                    self.assertEqual(status(mode, answer, key, vars='x y', decimals='exact'), 'wrong')
+            for answer in ('0.30000000000000004*x+2e-12*y', '0.3*x-1e-12*y', '0.3*x', '0.31*x+1e-12*y'):
+                with self.subTest(mode=mode, answer=answer):
+                    self.assertEqual(status(mode, answer, '0.3*x+1e-12*y', vars='x y'), 'wrong')
+
     def test_a_small_coefficient_cannot_disappear_beside_a_larger_decimal(self):
         for mode in ('equivalent', 'set'):
             for key, answer in [('1.0 + 1e-12*x', '1'), ('1.0*x + 1e-12', 'x'),
