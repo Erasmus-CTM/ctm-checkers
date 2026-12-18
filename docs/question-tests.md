@@ -86,8 +86,8 @@ continue to use their own tests.
 
 For an exact answer, keep the key within the learner input limits of 4,096
 characters and 2,048 tokens. Numeric key literals support up to 10,000 digits.
-For `lowest_terms` and exact answers, very large polynomial factors can be
-checked against a linear divisor by substitution. If a common factor cannot
+For `lowest_terms` and exact answers, sparse polynomials can be checked against an integer divisor by combining
+coefficients. A linear divisor can be tested by substitution. If a common factor cannot
 be checked within the expansion limit, simplify the fraction in the key.
 
 Code and the newly authored fixtures are AGPL-3.0-or-later. No course-derived

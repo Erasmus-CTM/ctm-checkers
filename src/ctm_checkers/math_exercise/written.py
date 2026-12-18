@@ -395,6 +395,39 @@ def _large_factor(factor):
         for power in factor.atoms(Pow))
 
 
+def _integer_factor(large, small):
+    """Check a sum of monomials against an integer without expanding powers.
+
+    Combine equal monomials modulo the divisor first. For example x**257+x
+    has content 1 even though every integer substitution is even, whereas
+    x**257+x*x**256 has content 2.
+    """
+    divisor = int(small)
+    coefficients = {}
+    for term in (_args(large, Add) if isinstance(large, Add) else (large,)):
+        coefficient, powers = 1, {}
+        for factor in (_args(term, Mul) if isinstance(term, Mul) else (term,)):
+            base, exponent = factor.as_base_exp()
+            text = _number_text(exponent)
+            if _is_integer_text(text):
+                exponent = int(text)
+            elif isinstance(exponent, Integer) and exponent >= 0:
+                exponent = int(exponent)
+            else:
+                return None
+            text = _number_text(base)
+            if _is_integer_text(text) or isinstance(base, Integer):
+                coefficient = coefficient * pow(int(text or base), exponent, divisor) % divisor
+            elif isinstance(base, Symbol) and text is None:
+                if exponent:
+                    powers[base] = powers.get(base, 0) + exponent
+            else:
+                return None
+        monomial = frozenset(powers.items())
+        coefficients[monomial] = (coefficients.get(monomial, 0) + coefficient) % divisor
+    return gcd(divisor, *coefficients.values()) > 1
+
+
 def _linear_factor(large, small):
     """Test a primitive linear divisor at its root without expanding the other factor."""
     if _large_factor(small):
@@ -440,7 +473,8 @@ def not_in_lowest_terms(tree, strict=False):
     common (3/12, 2*x/(4*y), 6*x/9), or the same factor (x*(x+1)/(x*y), (x+1)**3000/(x+1)**2999), or a whole number or factor in common
     with a sum ((2*x+2)/4), or have a decimal number in them (2.5/10). A decimal number on its own (0.25) is not a fraction.
     The same written base above and below the line is found without writing anything out. A common factor is looked for
-    (sympy.gcd) only when numerator and denominator are small once written out. For larger factors try the factor theorem.
+    (sympy.gcd) only when numerator and denominator are small once written out. For larger factors check sparse
+    coefficients against an integer or try the factor theorem with a linear divisor.
     If that is inconclusive, report the limit without expanding the fraction. With strict, a quotient that is not one fraction is a fault as well: a fraction
     of fractions ((3/5)/(4/5)) and a chain of divisions (x/2/y)."""
     undecided = False
@@ -477,7 +511,7 @@ def not_in_lowest_terms(tree, strict=False):
                     continue
                 if _large_factor(upper) or _large_factor(lower):
                     large, small = (upper, lower) if _large_factor(upper) else (lower, upper)
-                    shared = _linear_factor(large, small)
+                    shared = _integer_factor(large, small) if small.is_Integer else _linear_factor(large, small)
                     if shared is None:
                         raise CannotCheck("the fraction is too large to check for common factors")
                     if shared:

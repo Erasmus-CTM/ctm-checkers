@@ -344,6 +344,17 @@ class SizeTests(unittest.TestCase):
                     self.assertEqual(self.timed(reduced, reduced, vars='x', **opts), 'correct')
                     self.assertEqual(self.timed(reducible, reducible, vars='x', **opts), lost)
 
+    def test_large_sparse_polynomials_and_integer_factors(self):
+        for opts, lost in [(dict(form='lowest_terms'), 'not_form'), (dict(mode='exact'), 'not_exact')]:
+            for key in ('(x^257+1)/2', '2/(x^257+1)', '(x^257+x)/2', '(3*x^257+2*x)/6', '(x^50000*y+7*y^257)/3'):
+                with self.subTest(key=key, opts=opts):
+                    self.assertEqual(self.timed(key, key, vars='x y', **opts), 'correct')
+            for key in ('(2*x^257+2)/2', '(x^257+x*x^256)/2', '(-x^257+x*x^256+2)/4',
+                        '(x^257*y+7*y*x^257)/4', '6/(4*x^257+2)'):
+                with self.subTest(key=key, opts=opts):
+                    self.assertEqual(self.timed(key, key, vars='x y', **opts), lost)
+        self.assertEqual(self.timed('x^257+1', '(2*x^257+2)/2', vars='x', form='lowest_terms'), 'not_form')
+
     def test_an_unresolved_fraction_is_reported_without_expanding_it(self):
         key = '((x+1)^5000+1)/(x^2+3)'
         for opts in (dict(form='lowest_terms'), dict(mode='exact')):
