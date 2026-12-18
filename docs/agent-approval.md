@@ -21,10 +21,11 @@ different question, even across components and file types. Identical copies of
 a question can share its label, including copies reached through an include.
 
 Before generating or saving, the authoring tools check the project's selected
-`.qmd`, `.md`, `.Rmd`, `.rmd` and `.ipynb` pages, their includes and any page
-built separately. The notebook check reads Markdown cells and skips code, raw
-cells, outputs and metadata. A notebook beside a same-named `.qmd` is treated
-as an intermediate file unless you build the notebook separately.
+`.qmd`, `.md`, `.Rmd` and `.ipynb` pages, their includes and any page built
+separately. Page extensions are case-insensitive. The notebook check reads
+Markdown cells and skips code, raw cells, outputs and metadata. A notebook
+beside a same-named `.qmd` is treated as an intermediate file unless you
+build the notebook separately.
 
 If two questions use the same label, the message names both locations. In a
 notebook, count cells from 1, then count lines from 1 inside the indicated

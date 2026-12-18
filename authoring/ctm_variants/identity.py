@@ -30,7 +30,7 @@ SKIPPED = {"node_modules", "site_libs", "venv", "env", "renv", "packrat", "rscon
 # Folders that are left out of the change check as well: output and caches of the build.
 # Outside these build folders, the change check also sees potential includes and explicitly named pages.
 GENERATED = {"node_modules", "site_libs", "_site", "_book", "_freeze", ".quarto", ".git", "_extensions"}
-PAGE_SUFFIXES = (".qmd", ".md", ".Rmd", ".rmd", ".ipynb")
+PAGE_SUFFIXES = (".qmd", ".md", ".rmd", ".ipynb")
 # Intermediate Markdown that Quarto or knitr can leave beside a rendered page (keep-md: true).
 # Built-in output names follow Quarto 1.8's format aliases; an exact render-list name is still allowed.
 _INTERMEDIATE_MD = re.compile(
@@ -210,18 +210,17 @@ def _chapters(value):
             yield from _chapters(value.get(key))
 
 
-def _page_name(path):
-    name = path.name
-    if (not name.endswith(PAGE_SUFFIXES) or name.startswith((".", "_"))
-            or name.lower() in ("readme.md", "readme.qmd") or name in ("README.Rmd", "README.rmd")):
+def _page_name(name, stems):
+    # Quarto matches page extensions without case, but its README exclusion is an exact glob.
+    if (not name.lower().endswith(PAGE_SUFFIXES) or name.startswith((".", "_"))
+            or name in ("README.md", "README.qmd", "README.Rmd", "README.rmd")):
         return False
     match = _INTERMEDIATE_MD.search(name)
     if not match:
         return True
     # Quarto also treats e.g. page-html.md as an intermediate of page.qmd. Without such a companion,
     # a hyphenated name may simply be an ordinary document.
-    return name[match.start()] == "-" and not any(path.with_name(name[:match.start()] + suffix).is_file()
-                                                  for suffix in PAGE_SUFFIXES)
+    return name[match.start()] == "-" and name[:match.start()] not in stems
 
 
 def _candidates(root):
@@ -230,10 +229,10 @@ def _candidates(root):
     for folder, names, files in os.walk(root):
         names[:] = sorted(name for name in names if name not in SKIPPED and not name.startswith((".", "_"))
                           and not name.endswith("_files"))
+        stems = {Path(name).stem for name in files if name.lower().endswith(PAGE_SUFFIXES)}
         for name in sorted(files):
-            path = Path(folder) / name
-            if _page_name(path):
-                found.append(path)
+            if _page_name(name, stems):
+                found.append(Path(folder) / name)
     return found
 
 
@@ -271,7 +270,7 @@ def _expand(root, patterns, candidates):
         for path in paths:
             if negative:
                 removed.add(path)
-            elif path.is_dir() or (path.suffix in PAGE_SUFFIXES and path.is_file() and (plain or path in candidates)):
+            elif path.is_dir() or (path.suffix.lower() in PAGE_SUFFIXES and path.is_file() and (plain or path in candidates)):
                 chosen.add(path)
     found = set()
     for path in chosen - removed:
@@ -294,7 +293,7 @@ def _listed(root, config, candidates):
     book = value.get("book") if isinstance(value.get("book"), dict) else {}
     for key in ("chapters", "appendices"):
         for name in _chapters(book.get(key)):
-            if isinstance(name, str) and name.endswith(PAGE_SUFFIXES) and (root / name).is_file():
+            if isinstance(name, str) and name.lower().endswith(PAGE_SUFFIXES) and (root / name).is_file():
                 listed = True
                 found.add(root / name)
     return found, listed
@@ -321,7 +320,7 @@ def _pages(root):
     # Quarto treats a notebook beside a same-named .qmd as intermediate output.
     # An explicitly built standalone notebook is still checked by _uses.
     return sorted(path.resolve() for path in found
-                  if path.suffix != ".ipynb" or not path.with_suffix(".qmd").is_file())
+                  if path.suffix.lower() != ".ipynb" or not path.with_suffix(".qmd").is_file())
 
 
 def _signature(root):
@@ -331,7 +330,7 @@ def _signature(root):
     for folder, names, files in os.walk(root):
         names[:] = sorted(name for name in names if name not in GENERATED)
         for name in sorted(files):
-            if name.endswith(PAGE_SUFFIXES) or (name.startswith("_quarto") and name.endswith((".yml", ".yaml"))):
+            if name.lower().endswith(PAGE_SUFFIXES) or (name.startswith("_quarto") and name.endswith((".yml", ".yaml"))):
                 path = Path(folder) / name
                 try:
                     stat = path.stat()
@@ -357,7 +356,7 @@ def markdown_parts(path):
     cells supply source text. Parse each one separately to keep fences local.
     """
     text = path.read_text(encoding="utf-8")
-    if path.suffix != ".ipynb":
+    if path.suffix.lower() != ".ipynb":
         yield None, text
         return
     try:
@@ -429,7 +428,7 @@ def _entries(root, top, memo):
                     found[-1].update(cell=cell, cell_line=line)
         for name in includes:
             target = ((root / name.lstrip("/")) if name.startswith("/") else path.parent / name).resolve()
-            if target.suffix in PAGE_SUFFIXES and target.is_file():
+            if target.suffix.lower() in PAGE_SUFFIXES and target.is_file():
                 try:
                     target.relative_to(root)
                 except ValueError:
@@ -476,7 +475,7 @@ def _uses(root, label, also=()):
     for name in also:
         path = Path(name)
         path = (path if path.is_absolute() else root / path)
-        if path.suffix in PAGE_SUFFIXES and path.is_file() and path.resolve().is_relative_to(root) \
+        if path.suffix.lower() in PAGE_SUFFIXES and path.is_file() and path.resolve().is_relative_to(root) \
                 and path.resolve().relative_to(root).as_posix() not in pages:
             found += [item for item in _entries(root, path.resolve(), memo) if item["label"] == label]
     return found

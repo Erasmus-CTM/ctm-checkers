@@ -89,6 +89,36 @@ def test_a_notebook_beside_a_matching_qmd_is_an_intermediate_until_built_directl
         build(tmp_path, "x", "a.ipynb")
 
 
+def test_page_suffixes_ignore_case_but_readme_exclusions_use_exact_names(tmp_path):
+    # Quarto 1.8.27 on Linux. Separate folders keep the cases distinct on case-insensitive systems.
+    skipped = ("README.md", "README.qmd", "README.Rmd", "README.rmd")
+    active = ("README.MD", "README.QMD", "README.RMD", "Readme.md", "readme.md", "readme.qmd", "lesson.RMd")
+    for n, name in enumerate(skipped + active):
+        page(tmp_path, f"p{n}/{name}", MATH_BLOCK % "x")
+    assert sorted(Path(file).name for file, _, _ in identity.uses(tmp_path, "x")) == sorted(active)
+    notebook(tmp_path, "cap.IPYNB", MATH_OTHER % "x")
+    with pytest.raises(VariantError, match=r"cap\.IPYNB .*cell 1, line 1"):
+        build(tmp_path, "x", "p10/lesson.RMd")
+
+
+def test_mixed_case_includes_render_lists_and_companions(tmp_path):
+    page(tmp_path, "_includes/source.RMD", MATH_BLOCK % "x")
+    notebook(tmp_path, "chapter.IpYnB", "{{< include _includes/source.RMD >}}")
+    page(tmp_path, "chapter-html.md", MATH_OTHER % "x")
+    page(tmp_path, "a.QMD", MATH_BLOCK % "x")
+    notebook(tmp_path, "a.ipynb", MATH_BLOCK % "x")
+    page(tmp_path, "b.qmd", MATH_BLOCK % "x")
+    notebook(tmp_path, "b.IPYNB", MATH_OTHER % "x")
+    active = ["_includes/source.RMD", "a.QMD", "b.qmd"]
+    if not (tmp_path / "a.qmd").exists():
+        active.append("a.ipynb")
+    assert [item[0] for item in identity.uses(tmp_path, "x")] == sorted(active)
+    (tmp_path / "_quarto.yml").write_text("project:\n  render: ['*.IpYnB', 'a.QMD']\n")
+    assert [item[0] for item in identity.uses(tmp_path, "x")] == ["_includes/source.RMD", "a.QMD"]
+    with pytest.raises(VariantError, match="b.IPYNB"):
+        build(tmp_path, "x", "b.IPYNB")
+
+
 @pytest.mark.parametrize("content", ["invalid JSON", "{}", '{"cells":[{"cell_type":"markdown","source":[1]}]}'])
 def test_a_selected_unreadable_notebook_does_not_silently_bypass_the_check(tmp_path, content):
     (tmp_path / "bad.ipynb").write_text(content)
@@ -487,9 +517,9 @@ def test_the_project_is_scanned_once_and_again_when_a_page_changes(tmp_path, mon
         build(tmp_path, "c1", "a.qmd")
 
 
-@pytest.mark.parametrize("name", ["lesson.ipynb", "lesson.Rmd", "lesson.rmd"])
+@pytest.mark.parametrize("name", ["lesson.ipynb", "lesson.IPYNB", "lesson.Rmd", "lesson.rmd", "lesson.RMD", "lesson.QMD", "lesson.MD"])
 def test_project_cache_tracks_new_edited_and_removed_notebooks_and_r_markdown(tmp_path, name):
-    write = notebook if name.endswith(".ipynb") else page
+    write = notebook if name.lower().endswith(".ipynb") else page
     page(tmp_path, "a.qmd", MATH_BLOCK % "x")
     old_times(tmp_path)
     assert len(identity.uses(tmp_path, "x")) == 1
