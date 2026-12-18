@@ -533,3 +533,21 @@ def test_domain_contact_near_misses(factor):
 def test_domain_contact_on_integer_lattice():
     assert grade('x', 'x*(1-cos(x-37))/(1-cos(x-37))', 'integer', check_domain=True) == 'wrong'
     assert grade('x', 'x*(1+cos(x))/(1+cos(x))', 'integer', check_domain=True) == 'correct'
+
+
+@pytest.mark.parametrize('decimals', ['close', 'exact'])
+@pytest.mark.parametrize('mode', ['equivalent', 'set'])
+def test_decimal_domain_uses_the_written_coefficients(decimals, mode):
+    opts = dict(vars='x real', check_domain=True, decimals=decimals, mode=mode)
+    gap = '(0.1*x-0.3)/(0.1*x-0.3)'
+    assert grade('1', gap, **opts) == grade(gap, '1', **opts) == 'wrong'
+    assert grade('(x-3)/(x-3)', gap, **opts) == 'correct'
+    assert grade('1/(0.1*x-0.3)', '10/(x-3)', **opts) == 'correct'
+    assert grade('1', '(x^2+0.3*x+0.02)/(x^2+0.3*x+0.02)', **opts) == 'wrong'
+    assert domain('1', gap, decimals=decimals) == {'point': [['x', '3']], 'answer_defined': False}
+
+
+def test_small_exact_denominators_are_nonzero():
+    assert domain('10^34', '1/(10^-34)') is None
+    assert grade('1/(6626*x)*10^37', '1/(6.626e-34*x)', check_domain=True) == 'correct'
+    assert domain('x/x', '(x^2+10^-40)/(x^2+10^-40)') == {'point': [['x', '0']], 'answer_defined': True}

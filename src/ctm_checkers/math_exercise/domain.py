@@ -63,6 +63,8 @@ def _is_zero(value):
     """True if the number is 0, also when SymPy does not reduce it to 0 itself (read at 40 digits, below 1e-30)."""
     if not value.is_number:
         return False
+    if value.is_Rational:
+        return value == 0  # Exact denominators can be arbitrarily small and still nonzero.
     if value.is_zero:
         return True
     try:

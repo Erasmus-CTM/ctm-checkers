@@ -79,3 +79,18 @@ def test_the_guard_restores_after_every_call(monkeypatch):
     with pytest.raises(ValueError):
         call('math_exercise.check', dict(CHECK, student='__x'))
     assert events == []
+
+
+@pytest.mark.parametrize("mode,key,expected", [
+    ("numeric", "x", "error"), ("numeric", "exp(100000)", "error"), ("numeric", "0/0", "error"),
+    ("equivalent", "3+", "error"), ("set", "2,3+", "error"), ("set", "2,3", "empty"),
+    ("numeric", "7", "empty"), ("equivalent", "0", "empty"),
+])
+def test_blank_field_checks_only_the_key(mode, key, expected):
+    _, text = call('math_exercise.check', dict(CHECK, mode=mode, student='', correct=key, decplaces='2'))
+    result = json.loads(text)
+    assert result['status'] == expected
+    if expected == "error":
+        assert result['message'] == 'the key could not be evaluated' or result['message'].startswith('This answer cannot be checked:')
+    else:
+        assert result['score'] == 0
