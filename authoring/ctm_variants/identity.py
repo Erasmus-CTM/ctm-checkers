@@ -39,7 +39,7 @@ _INTERMEDIATE_MD = re.compile(
     r"jats(?:_archiving|_articleauthoring|_publishing)?|jira|json|latex|man|markdown(?:_github|_mmd|_phpextra|_strict)?|"
     r"markua|md|mediawiki|ms|muse|native|odt|opendocument|opml|org|pdf|plain|pptx|revealjs|rst|rtf|s5|slideous|"
     r"slidy|tei|texinfo|textile|typst|xwiki|zimwiki)\.md$", re.I)
-MAX_FILES, MAX_BYTES = 50000, 4 * 1024 * 1024
+MAX_FILES = 50000
 CACHE = Path(".quarto") / "ctm-variant-labels.json"
 CACHE_VERSION = 4
 
@@ -349,8 +349,13 @@ def _signature(root):
     return digest.hexdigest(), newest
 
 
-def _markdown_parts(path):
-    """Yield (cell number, Markdown) without interpreting notebook code, metadata or output."""
+def markdown_parts(path):
+    """Yield (cell number, Markdown) for each independently parsed part of a source file.
+
+    Ordinary pages have one part with cell number None. Notebook cell numbers
+    start at one and include code and raw cells in the count, but only Markdown
+    cells supply source text. Parse each one separately to keep fences local.
+    """
     text = path.read_text(encoding="utf-8")
     if path.suffix != ".ipynb":
         yield None, text
@@ -372,21 +377,12 @@ def _markdown_parts(path):
         raise VariantError("Cannot check variant labels in {}. Save a valid Jupyter notebook and try again.".format(path)) from exc
 
 
-def markdown_source(path):
-    """The authored Markdown to pass to Pandoc for an explicitly selected source file."""
-    return "\n\n".join(source for _, source in _markdown_parts(path))
-
-
 def _scan_file(path, memo):
     """The question blocks and includes of one file (read once per build)."""
     if path not in memo:
         blocks, includes, offset = [], [], 0
         try:
-            # A small notebook page can have megabytes of embedded images and other outputs.
-            if path.suffix != ".ipynb" and path.stat().st_size > MAX_BYTES:
-                memo[path] = (blocks, includes)
-                return memo[path]
-            for cell, text in _markdown_parts(path):
+            for cell, text in markdown_parts(path):
                 # Fences and comments in one cell must not swallow questions in another.
                 for item in _scan(text):
                     if item[0] == "block":
@@ -492,8 +488,9 @@ def uses(project_root, label, also=()):
     A math exercise has a history only when it generates variables; every STACK
     question has one. Only the files that Quarto builds count (see ``_pages``).
     Returns a sorted list of (file, component, line), with the file as a path
-    relative to the project. Notebook lines refer to the Markdown returned by
-    markdown_source. The same question reached through several pages is listed once.
+    relative to the project. Notebook line numbers count Markdown cells with
+    two newline characters between them. The same question reached through
+    several pages is listed once.
     """
     return sorted({(item["file"], item["component"], item["line"]) for item in _uses(Path(project_root).resolve(), label, also)})
 

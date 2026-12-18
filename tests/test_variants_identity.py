@@ -51,10 +51,18 @@ def test_notebook_markdown_cells_only_and_distinct_locations(tmp_path):
 
 def test_notebook_outputs_do_not_hide_a_clash_with_r_markdown(tmp_path):
     page(tmp_path, "a.Rmd", MATH_BLOCK % "x")
-    notebook(tmp_path, "b.ipynb", {"cell_type": "code", "source": "", "outputs": [{"text": "x" * identity.MAX_BYTES}]},
+    notebook(tmp_path, "b.ipynb", {"cell_type": "code", "source": "", "outputs": [{"text": "x" * (4 * 1024 * 1024)}]},
              STACK_BLOCK % "x")
     with pytest.raises(VariantError, match=r"a\.Rmd \(math exercise, line 3\).*b\.ipynb \(STACK question, cell 2, line 1\)"):
         build(tmp_path, "x", "a.Rmd")
+
+
+@pytest.mark.parametrize("name", ["lesson.Rmd", "lesson.rmd", "lesson.md", "lesson.qmd"])
+def test_a_large_markdown_page_still_checks_labels_after_four_mib(tmp_path, name):
+    page(tmp_path, "a.qmd", MATH_BLOCK % "x")
+    page(tmp_path, name, "x" * (4 * 1024 * 1024) + "\n", MATH_OTHER % "x")
+    with pytest.raises(VariantError, match="more than one question"):
+        build(tmp_path, "x", "a.qmd")
 
 
 def test_notebook_and_r_markdown_follow_render_selection_includes_and_standalone_builds(tmp_path):
@@ -93,8 +101,8 @@ def test_a_selected_unreadable_notebook_does_not_silently_bypass_the_check(tmp_p
 
 def test_stack_source_discovery_and_save_find_only_notebook_markdown(tmp_path):
     shutil.copy2(XML, tmp_path / "question.xml")
-    notebook(tmp_path, "stack.ipynb", {"cell_type": "code", "source": STACK_BLOCK % "example"},
-             (STACK_BLOCK % "real").splitlines(keepends=True))
+    notebook(tmp_path, "stack.ipynb", "````markdown\n" + STACK_BLOCK % "unclosed-example",
+             (STACK_BLOCK % "real").splitlines(keepends=True), {"cell_type": "code", "source": STACK_BLOCK % "example"})
     found = producer.discover(tmp_path, ["*.ipynb"], parse_source)
     assert [item["label"] for item in found] == ["real"]
     payload = dict(found[0], version=1, projectRoot=str(tmp_path), sourceFile="stack.ipynb",

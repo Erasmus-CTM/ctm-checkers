@@ -100,8 +100,6 @@ def current_source(payload):
     if name.is_absolute():name=name.relative_to(root)
     file=inside(root,name.as_posix())
     if file.stat().st_size>1024*1024:raise VariantError('STACK source exceeds 1 MiB')
-    parsed=subprocess.run([os.environ.get('CTM_VARIANTS_QUARTO','quarto'),'pandoc','--from','commonmark_x','--to','json'],
-        input=label_identity.markdown_source(file),text=True,capture_output=True,timeout=15,check=True)
     found=[]
     def walk(node):
         if isinstance(node,dict):
@@ -114,7 +112,11 @@ def current_source(payload):
                 for value in node.values():walk(value)
         elif isinstance(node,list):
             for value in node:walk(value)
-    walk(json.loads(parsed.stdout).get('blocks',[]))
+    for cell,text in label_identity.markdown_parts(file):
+        if cell is not None and 'stack-question' not in text:continue
+        parsed=subprocess.run([os.environ.get('CTM_VARIANTS_QUARTO','quarto'),'pandoc','--from','commonmark_x','--to','json'],
+            input=text,text=True,capture_output=True,timeout=15,check=True)
+        walk(json.loads(parsed.stdout).get('blocks',[]))
     if len(found)!=1:raise VariantError('sourceFile must contain one current STACK block with this label')
     source,options,question=found[0]
     return dict(payload,file=name.as_posix(),sourceFile=name.as_posix(),source=source,options=options,question=question)

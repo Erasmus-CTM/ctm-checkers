@@ -85,7 +85,10 @@ def discover(project, patterns, parse_source, *, ast=_ast):
         path = inside(project, name)
         if path.stat().st_size > 1024 * 1024:
             raise VariantError(name + ": source exceeds 1 MiB")
-        walk(ast(identity.markdown_source(path)).get("blocks", []), name)
+        for cell, text in identity.markdown_parts(path):
+            if cell is not None and "math-exercise" not in text and "stack-question" not in text:
+                continue
+            walk(ast(text).get("blocks", []), name)
     return found
 
 
