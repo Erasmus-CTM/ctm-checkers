@@ -103,6 +103,21 @@ class ExactConstantsTests(unittest.TestCase):
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.3*x', vars='x'), 'correct')
         self.assertEqual(status('equivalent', '0.1*x + 0.2*x', '0.31*x', vars='x'), 'wrong')
 
+    def test_a_small_coefficient_cannot_disappear_beside_a_larger_decimal(self):
+        for mode in ('equivalent', 'set'):
+            for key, answer in [('1.0 + 1e-12*x', '1'), ('1.0*x + 1e-12', 'x'),
+                                ('1.0*x + 1e-12*y', 'x - 1e-12*y'),
+                                ('x + 1.0*10**-12*y', 'x'), ('1', '1 + 1e-12*x'),
+                                ('x', 'x + 1e-12*y'), ('x', 'x + 1e-12*sin(x)'),
+                                ('x', 'x + 1e-12*x^2'), ('1.0*x + 1e-12*x^2', 'x'),
+                                ('1.0*x + 1e-12*sin(x)', 'x')]:
+                with self.subTest(mode=mode, key=key, answer=answer):
+                    self.assertEqual(status(mode, answer, key, vars='x y'), 'wrong')
+            self.assertEqual(status(mode, '1 + 1.00000000000001e-12*x', '1.0 + 1e-12*x', vars='x'), 'correct')
+            self.assertEqual(status(mode, '1 + 0.30000000000000004*x', '1.0 + 0.3*x', vars='x'), 'correct')
+            self.assertEqual(status(mode, '1 + 0.0*x', '1', vars='x'), 'correct')
+            self.assertEqual(status(mode, '0.333333333333333*(x+1)^2', '(x^2+2*x+1)/3', vars='x'), 'correct')
+
     def test_an_answer_cannot_widen_the_comparison_by_adding_and_subtracting_a_huge_decimal(self):
         for mode in ('numeric', 'equivalent'):
             for student, key in [('3 + 1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '7'), ('1.0e300 - 1.0e300', '(1/2)**40'),

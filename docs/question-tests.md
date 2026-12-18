@@ -36,6 +36,24 @@ invalid field; score zero or partial false never means invalid implicitly.
 The partial flag checks the actual verdict, with native form/exact details
 reported as partial when the browser reports them that way.
 
+For built-in maths checks, a blank or unreadable field earns zero. Other
+fields keep their marks with partial credit. Without it, one such field
+makes the overall answer wrong. If no field can be graded, the overall
+verdict is invalid. For example, use this test for two fields with keys
+1 and 2.
+
+    #| partial-credit: true
+    #| tests:
+    #|   - name: one answer still unfinished
+    #|     answers: [raw("1"), raw("7+")]
+    #|     expect: [correct, invalid]
+    #|     score: 0.5
+
+Use `empty` for a blank field. If a numerical key cannot be evaluated or
+read to the requested precision, its field is left out of the average.
+The build reports the key error unless the test explicitly expects
+`invalid` or `error` for that field.
+
 Expressions use the question's symbols and resolved variables, exact rational
 arithmetic and SymPy functions such as diff, factor, sqrt and Matrix. They
 are computed before being written in student input syntax. Use raw("...")

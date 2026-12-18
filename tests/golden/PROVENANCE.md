@@ -108,6 +108,7 @@ those of the table.
 - H1: ctm-checkers 0.12.0 (Python 3.12); rows naming it: `stack/questions-course.jsonl` 4, `stack/questions-project.jsonl` 55.
 - NUMERIC-EXACT: ctm-checkers 0.17.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
 - PHP-1: ctm-checkers 0.13.0 (Python 3.13); rows naming it: `stack/probe-questions.jsonl` 6, `stack/questions-helm.jsonl` 4, `stack/questions-library.jsonl` 20, `stack/questions-project.jsonl` 18, `stack/supplement.jsonl` 8.
+- POLYNOMIAL-FORM: ctm-checkers 0.22.0 (Python 3.12); rows naming it: `math_exercise/requests-math-exercise.jsonl` 1.
 - S-01: ctm-checkers 0.3.0, 0.4.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 12, `stack/questions-course.jsonl` 16, `stack/questions-helm.jsonl` 64, `stack/questions-library.jsonl` 140, `stack/questions-project.jsonl` 127, `stack/supplement.jsonl` 18.
 - S-02: ctm-checkers 0.5.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 18, `stack/probes.jsonl` 3, `stack/questions-library.jsonl` 4, `stack/questions-project.jsonl` 8, `stack/supplement.jsonl` 51.
 - S-05: ctm-checkers 0.8.0 (Python 3.12); rows naming it: `stack/probe-questions.jsonl` 6, `stack/probes.jsonl` 3, `stack/questions-helm.jsonl` 36, `stack/questions-project.jsonl` 44, `stack/supplement.jsonl` 57.

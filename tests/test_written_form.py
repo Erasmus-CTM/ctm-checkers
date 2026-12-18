@@ -75,7 +75,62 @@ class ExactModeTests(unittest.TestCase):
             self.assertEqual(status('3.14', answer, mode='numeric'), 'correct')
 
 
+class PolynomialFormTests(unittest.TestCase):
+    def test_a_number_times_a_sum_needs_expanding(self):
+        for key, answer in [('2*x+2', '2*(x+1)'), ('2*x+2', '(1+x)*2'), ('x/2+1/2', '(x+1)/2'),
+                            ('2*x+2+y', '2*(x+1)+y'), ('x^2+2*x+1', 'expand((x+1)^2)')]:
+            with self.subTest(key=key, answer=answer):
+                opts = dict(vars='x y', form='expanded', partial_credit=True, form_credit=0.25)
+                self.assertEqual(verdict(key, answer, **opts), {'status': 'not_form', 'score': 0.25})
+                self.assertEqual(status(key, key, **opts), 'correct')
+                self.assertEqual(status(key, answer, vars='x y'), 'correct')
+        self.assertEqual(status('2*x+2', '2*(x-1)', vars='x', form='expanded'), 'wrong')
+
+    def test_a_number_outside_a_sum_counts_as_a_factor(self):
+        opts = dict(vars='x', form='factored')
+        for key, answer in [('2*(x+1)', '2*(x+1)'), ('2*(x+1)', '(1+x)*2'),
+                            ('2*(x-1)', '-2*(1-x)'), ('(x+1)/2', '1/2*(x+1)'),
+                            ('0.5*(x+1)', '(x+1)*0.5'), ('-3*(x+1)', '3*(-x-1)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **opts), 'correct')
+        for key, answer in [('2*(x+1)', '2*x+2'), ('4*(x+1)', '2*(2*x+2)'),
+                            ('2*(x-1)*(x+1)', '2*(x^2-1)'), ('(x-1)*(x+1)', 'factor(x^2-1)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **opts), 'not_form')
+
+    def test_factors_can_have_a_different_choice_of_sign(self):
+        opts = dict(vars='x y', form='factored')
+        for key, answer in [('(x-1)^2', '(1-x)^2'), ('-(x-1)^3', '(1-x)^3'),
+                            ('-(x-1)*(x+1)', '(1-x)*(1+x)'), ('(x-1)*(x+1)', '(-x-1)*(1-x)'),
+                            ('-(x-y)^2', '(x-y)*(y-x)'), ('(x+1)*(x+2)', '(-x-1)*(-x-2)')]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(status(key, answer, **opts), 'correct')
+        self.assertEqual(status('(x-1)^3', '(1-x)^3', **opts), 'wrong')
+        self.assertEqual(status('(x-1)^2', 'x^2-2*x+1', **opts), 'not_form')
+
+    def test_polynomial_form_leaves_function_arguments_alone(self):
+        for form in ('factored', 'expanded'):
+            for answer in ('sin((x+1)^2)', 'cos(x*(x+1))', 'sin(2*(x+1))'):
+                with self.subTest(form=form, answer=answer):
+                    self.assertEqual(status(answer, answer, vars='x', form=form), 'correct')
+        expanded = 'sin((x+1)^2)^2+sin((x+1)^2)'
+        factored = 'sin((x+1)^2)*(1+sin((x+1)^2))'
+        for form, right, wrong in [('expanded', expanded, factored), ('factored', factored, expanded)]:
+            self.assertEqual(status(right, right, vars='x', form=form), 'correct')
+            self.assertEqual(status(right, wrong, vars='x', form=form), 'not_form')
+
+
 class LowestTermsTests(unittest.TestCase):
+    def test_zero_is_reduced_only_over_a_unit(self):
+        opts = dict(vars='x', form='lowest_terms')
+        for answer in ('0', '0/1', '0/(-1)', '0.0'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('0', answer, **opts), 'correct')
+        for answer in ('0/5', '-0/2', '(0)/(7)', '0/(x+1)', '0/(2*x)'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('0', answer, **opts), 'not_form')
+                self.assertEqual(status(answer, answer, vars='x', mode='exact'), 'not_exact')
+
     def test_numeric_fractions(self):
         for answer in ('1/4', '0.25', '(1)/(4)', '.25'):
             with self.subTest(answer=answer):

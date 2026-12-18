@@ -6,6 +6,16 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.22.0 (Unreleased)
+
+### Grading changes
+
+- **Question tests give the same marks for unfinished answers as the page.** A blank or unreadable field earns zero while other fields keep their share with partial credit. If no field can be graded, the attempt is invalid. A numerical key the page cannot check is left out of the score and reported at build time. See `tests/test_question_tests.py`.
+- **POLYNOMIAL-FORM. Expansion and factorisation take account of what the student wrote.** For example, `2*(x+1)` is factored and `2*x+2` is expanded. A change of sign in both factors or inside a square can still be fully factored. A command such as `expand((x+1)^2)` does not provide the requested written form. Fractions such as `0/5` must be reduced to zero. See `tests/test_written_form.py`.
+- **A small coefficient in a formula keeps its significance.** For the key `1.0+1e-12*x`, the constant answer `1` is wrong. Rounding can still change the last digits of a coefficient. See `tests/test_constants_and_range.py`.
+
+One of the 9,500 golden records changes. For the key `(x+1)*(x+2)`, the factored answer `(-x-1)*(-x-2)` now earns full marks (previously `not_form`, zero marks). No STACK results change.
+
 ## 0.21.0 (Unreleased)
 
 ### Features
