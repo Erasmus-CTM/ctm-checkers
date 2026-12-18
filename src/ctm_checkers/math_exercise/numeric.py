@@ -252,6 +252,33 @@ def too_big_power(expression, bits=DECIMAL_BITS):
     return worst[0] > bits
 
 
+_READ_LIMIT = 10000         # decimal digits of a typed number or a decimal-place reading
+
+
+def long_literals(tokens, local_dict, global_dict):
+    """Keep long numeric literals exact without changing Python's integer text limit.
+
+    Decimal.as_integer_ratio and hexadecimal integer tokens avoid the configurable
+    decimal-to-integer limit (as low as 640 digits). Refuse larger literals before
+    a floating-point fallback could decide a grade from just their first digits.
+    """
+    from decimal import Decimal
+    import tokenize
+    result = []
+    for kind, value in tokens:
+        if kind == tokenize.NUMBER and len(value) > 640 and not value.lower().startswith(('0x', '0b', '0o')):
+            mantissa, _, exponent = value.lower().rstrip('j').partition('e')
+            if len(mantissa.replace('.', '')) > _READ_LIMIT or len(exponent) > 640 or abs(int(exponent or 0)) > _READ_LIMIT:
+                raise CannotCheck("a number has more than 10000 digits or an exponent outside the supported range")
+            if not value.lower().endswith('j'):
+                numerator, denominator = Decimal(value).as_integer_ratio()
+                result += [(tokenize.NAME, 'Rational'), (tokenize.OP, '('), (tokenize.NUMBER, hex(numerator)),
+                           (tokenize.OP, ','), (tokenize.NUMBER, hex(denominator)), (tokenize.OP, ')')]
+                continue
+        result.append((kind, value))
+    return result
+
+
 def _decimals_as_rationals(max_digits, max_exponent):
     """parsing.exact_decimals with the bounds of the caller: a typed number may be as long as the places that a rounding rule
     asks for (pi to 100 places), where only an exponent is dangerous."""
@@ -283,11 +310,11 @@ def exact_numbers(student, correct, local, max_exponent=64, as_written=False, ma
     import sympy as sp
     from .parsing import parse_expr, TRANSFORMATIONS
     try:
-        exact_transformations = (_decimals_as_rationals(max_digits, 10000),) + TRANSFORMATIONS
+        exact_transformations = (long_literals, _decimals_as_rationals(max_digits, 10000)) + TRANSFORMATIONS
         # The bound on the literals of the answer and the key: as rationals, 1e999999999 would be a billion-digit integer.
         for literal in re.findall(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", student + " " + correct):
             mantissa, _, exponent = literal.lower().partition("e")
-            if len(mantissa) > max_digits or (exponent and abs(int(exponent)) > max_exponent):
+            if len(mantissa.replace('.', '')) > max_digits or (exponent and abs(int(exponent)) > max_exponent):
                 return None
         s, c = (exact_value(parse_expr(text, local_dict=held_back(local), transformations=exact_transformations, evaluate=False), as_written)
                 for text in (student, correct))
@@ -361,9 +388,6 @@ class CannotCheck(Exception):
     """A number that cannot be read to the places that a rounding rule asks for."""
 
 
-_READ_LIMIT = 10000         # decimal digits of an integer part and of the places that a decimal-place check will read
-
-
 def round_rational(value, kind, n):
     """A rational rounded half away from zero to n decimal places (kind "places"), as an exact rational; or to n significant
     figures (kind "figures"), as the pair (digits, exponent) of its rounded value digits * 10**exponent, with digits an integer
@@ -394,6 +418,36 @@ def _figures(value, e, n):
     return (digits, e - n + 1)
 
 
+def _round_reading(e, magnitude, negative, places, extra):
+    """Round a nonnegative reading of |e| * 10**places to an integer.
+
+    Two successive readings can both lose a tiny term at a half unit.
+    Near that boundary subtract its exact value from the original expression
+    first, so that the term deciding the rounding keeps its own precision.
+    """
+    import sympy as sp
+    lower = int(magnitude)
+    midpoint = sp.Rational(2 * lower + 1, 2)
+    if abs(magnitude - midpoint) > sp.Rational(1, 10 ** (extra // 2)):
+        return lower + 1 if magnitude > midpoint else lower
+    if abs(places) <= 2 * _READ_LIMIT:
+        real = e if e.is_real else sp.re(e)
+        difference = (-real if negative else real) - midpoint / sp.Integer(10) ** places
+        if difference.is_nonnegative:
+            return lower + 1
+        if difference.is_negative:
+            return lower
+        try:
+            sign = difference.evalf(30, strict=True, maxn=512)
+        except sp.PrecisionExhausted:
+            sign = sp.simplify(difference)
+        if sign.is_nonnegative:
+            return lower + 1
+        if sign.is_negative:
+            return lower
+    raise CannotCheck("the number lies too close to a rounding boundary to be read")
+
+
 def _read_figures(e, n, extra):
     """(digits, exponent) of the number e rounded to n figures, from a reading at n + extra digits; no integer as large as e is built."""
     import sympy as sp
@@ -417,7 +471,8 @@ def _read_figures(e, n, extra):
             else:
                 break
         scaled = abs(x) * mpmath.mpf(10) ** (n - 1 - exponent)
-        digits = int(mpmath.floor(scaled + mpmath.mpf(1) / 2))
+        magnitude = sp.Rational(sp.Float(scaled, precision=bits))
+    digits = _round_reading(e, magnitude, value < 0, n - 1 - exponent, extra)
     if digits == 10 ** n:
         digits, exponent = digits // 10, exponent + 1
     return ((digits if value > 0 else -digits), exponent - n + 1)
@@ -451,7 +506,10 @@ def rounded_number(e, kind, n):
             continue
         value = e.evalf(max(needed, 1) + extra)
         real = value if value.is_real else value.as_real_imag()[0]
-        results.append(round_rational(sp.Rational(real), kind, n))
+        scale = sp.Integer(10) ** n
+        magnitude = abs(sp.Rational(real)) * scale
+        digits = _round_reading(e, magnitude, real < 0, n, extra)
+        results.append((-digits if real < 0 else digits) / scale)
     if results[0] == results[1]:
         return results[0]
     simple = sp.simplify(e)

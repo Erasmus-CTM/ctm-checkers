@@ -13,6 +13,26 @@ and `agent.py` for the agent path). It is installed beside the checkers as
 and ctm-stack wrappers; it is not part of the browser wheels, and grading is not
 touched.
 
+## Which questions share a history
+
+A generated math exercise or a STACK question keeps its decisions in
+`_variants/<label>.yml` for the whole project. Use a distinct label for each
+different question, even across components and file types. Identical copies of
+a question can share its label, including copies reached through an include.
+
+Before generating or saving, the authoring tools check the project's selected
+`.qmd`, `.md`, `.Rmd` and `.ipynb` pages, their includes and any page built
+separately. Page extensions are case-insensitive. The notebook check reads
+Markdown cells and skips code, raw cells, outputs and metadata. A notebook
+beside a same-named `.qmd` is treated as an intermediate file unless you
+build the notebook separately.
+
+If two questions use the same label, the message names both locations. In a
+notebook, count cells from 1, then count lines from 1 inside the indicated
+cell. Keep the label on the question that owns the saved decisions. Give the
+other question a new label and rebuild. The existing approvals stay in place
+and the new label starts with an empty history.
+
 ## The three levels
 
 The level is the `approval` setting of the project (`ctm-assessment: variants:

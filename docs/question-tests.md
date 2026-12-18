@@ -77,5 +77,18 @@ browser wheel does not import PyYAML. The direct command and Quarto's --stdin
 path use the same adapter. A failed test stops the build with the exercise
 label and test name. Exercises without tests still need no native Python.
 
+The direct command also checks static answer keys on exercises without tests.
+It grades each key against itself with the exercise's options, including
+numeric precision, variable assumptions, domains and written form. An answer
+that cannot earn full credit stops the check. The variants adapter checks
+resolved teacher answers when it generates the variants. Custom graders
+continue to use their own tests.
+
+For an exact answer, keep the key within the learner input limits of 4,096
+characters and 2,048 tokens. Numeric key literals support up to 10,000 digits.
+For `lowest_terms` and exact answers, sparse polynomials can be checked against an integer divisor by combining
+coefficients. A linear divisor can be tested by substitution. If a common factor cannot
+be checked within the expansion limit, simplify the fraction in the key.
+
 Code and the newly authored fixtures are AGPL-3.0-or-later. No course-derived
 golden rows or third-party question fixtures are copied by this change.

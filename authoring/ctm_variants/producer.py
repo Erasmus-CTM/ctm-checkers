@@ -13,7 +13,7 @@ import runpy
 import subprocess
 import sys
 
-from ctm_variants import history, preview_assets
+from ctm_variants import history, identity, preview_assets
 from ctm_variants.batches import _record
 from ctm_variants.checklist import _url
 from ctm_variants.github_bot import LABEL, SHA, MAX_ARTIFACT, GitHubTransport, teacher_displays
@@ -85,7 +85,10 @@ def discover(project, patterns, parse_source, *, ast=_ast):
         path = inside(project, name)
         if path.stat().st_size > 1024 * 1024:
             raise VariantError(name + ": source exceeds 1 MiB")
-        walk(ast(path.read_text(encoding="utf-8")).get("blocks", []), name)
+        for cell, text in identity.markdown_parts(path):
+            if cell is not None and "math-exercise" not in text and "stack-question" not in text:
+                continue
+            walk(ast(text).get("blocks", []), name)
     return found
 
 

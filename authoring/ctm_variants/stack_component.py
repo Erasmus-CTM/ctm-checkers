@@ -10,7 +10,7 @@ import signal
 import sys
 import time
 
-from ctm_variants import history
+from ctm_variants import history, identity as label_identity
 from ctm_variants.model import VariantError, classify, digest
 from ctm_variants.orchestration import _retain
 from ctm_variants.producer import inside
@@ -100,8 +100,6 @@ def current_source(payload):
     if name.is_absolute():name=name.relative_to(root)
     file=inside(root,name.as_posix())
     if file.stat().st_size>1024*1024:raise VariantError('STACK source exceeds 1 MiB')
-    parsed=subprocess.run([os.environ.get('CTM_VARIANTS_QUARTO','quarto'),'pandoc','--from','commonmark_x','--to','json'],
-        input=file.read_text(),text=True,capture_output=True,timeout=15,check=True)
     found=[]
     def walk(node):
         if isinstance(node,dict):
@@ -114,7 +112,11 @@ def current_source(payload):
                 for value in node.values():walk(value)
         elif isinstance(node,list):
             for value in node:walk(value)
-    walk(json.loads(parsed.stdout).get('blocks',[]))
+    for cell,text in label_identity.markdown_parts(file):
+        if cell is not None and 'stack-question' not in text:continue
+        parsed=subprocess.run([os.environ.get('CTM_VARIANTS_QUARTO','quarto'),'pandoc','--from','commonmark_x','--to','json'],
+            input=text,text=True,capture_output=True,timeout=15,check=True)
+        walk(json.loads(parsed.stdout).get('blocks',[]))
     if len(found)!=1:raise VariantError('sourceFile must contain one current STACK block with this label')
     source,options,question=found[0]
     return dict(payload,file=name.as_posix(),sourceFile=name.as_posix(),source=source,options=options,question=question)
@@ -182,7 +184,6 @@ def _request(payload, *, backend=None):
     source_file=source_file.as_posix()
     payload=dict(payload,file=source_file,sourceFile=source_file)
     # One history per label for the whole project: stop before anything is generated or saved when another question uses this label.
-    from ctm_variants import identity as label_identity
     home=label_identity.guard(root,label,file=source_file,component='ctm-stack',manifest=payload['manifest'])
     source_path=inside(root,source_file)
     source_bytes=source_path.read_bytes()

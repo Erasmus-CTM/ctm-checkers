@@ -8,7 +8,8 @@ value that is right cannot hide a form that is not, and a rule about one express
 same value.
 
 Every function returns None when the written text cannot be read this way; the caller then keeps its older value-based rule."""
-from math import gcd
+from math import comb, gcd
+from io import StringIO
 import tokenize
 
 from sympy import Add, Basic, Dummy, Function, Integer, Mul, Pow, Rational, S, Symbol, expand, factor, signsimp, gcd as poly_gcd
@@ -16,6 +17,7 @@ from sympy.parsing.sympy_parser import (
     auto_symbol, convert_xor, factorial_notation, implicit_multiplication_application, lambda_notation, parse_expr,
     repeated_decimals,
 )
+from .numeric import CannotCheck
 
 _MARK = "#"            # no typed name can start with it: the symbols that stand for the numbers as typed
 
@@ -70,13 +72,49 @@ def _functions():
     return _FUNCTIONS
 
 
+def _group_chain(text):
+    """Group long sums and products before SymPy walks their left-deep syntax tree.
+
+    Only group at top-level binary separators. The written shape flattens
+    these groups again. A sign in a number such as 1e+20 is not a separator.
+    """
+    if len(text) < 512 or "\n" in text:
+        return text
+    depth, previous = 0, None
+    sums, products = [], []
+    for token in tokenize.generate_tokens(StringIO(text).readline):
+        op = token.string
+        if op in ("(", "[", "{"):
+            depth += 1
+        elif op in (")", "]", "}"):
+            depth -= 1
+        elif not depth and op in ("+", "-", "*") and previous is not None and (
+                previous.type in (tokenize.NUMBER, tokenize.NAME) or previous.string in (")", "]", "}")):
+            (products if op == "*" else sums).append(token.start[1])
+        previous = token
+    cuts = sums if sums else products
+    if len(cuts) < 128:
+        return text
+    # A leading minus belongs to the first term of its group.
+    start, parts = 0, []
+    for end in cuts[31::32]:
+        parts.append("(" + text[start:end] + ")")
+        if text[end] == "-":
+            parts.append("+")
+            start = end
+        else:
+            parts.append(text[end])
+            start = end + 1
+    return "".join(parts) + "(" + text[start:] + ")"
+
+
 def written(text, local):
     """The expression as typed, with nothing combined or computed and each number as a symbol of its own text; None if it cannot be read."""
     try:
         names = dict(_functions())
         names.update(local)
         names["_lit"] = lambda number: Symbol(_MARK + _normal_number(number))
-        tree = parse_expr(str(text), local_dict=names, transformations=_TRANSFORMATIONS, evaluate=False)
+        tree = parse_expr(_group_chain(str(text)), local_dict=names, transformations=_TRANSFORMATIONS, evaluate=False)
     except Exception:
         return None
     return tree if isinstance(tree, Basic) else None        # (a list or a tuple of numbers is not read)
@@ -332,7 +370,9 @@ def _terms(node):
         exponent = node.exp
         power = int(_number_text(exponent)) if _is_integer_text(_number_text(exponent)) else (int(exponent) if isinstance(exponent, Integer) else 1)
         if count > 1 and power > 1:
-            count = count ** power if power <= 6 else _MOST_TERMS + 1
+            # A binomial to power n has n+1 terms, not 2**n. For a
+            # multinomial count all combinations with repetition.
+            count = comb(count + power - 1, power) if power < _MOST_TERMS else _MOST_TERMS + 1
     else:
         count = 1
     return min(count, _MOST_TERMS + 1)
@@ -347,13 +387,95 @@ def _base_of(factor):
     return factor
 
 
+def _large_factor(factor):
+    # A sparse polynomial like x**1000000+1 is small as written but a
+    # dense polynomial gcd can still allocate a million coefficients.
+    return _terms(factor) > _MOST_TERMS or any(
+        _is_integer_text(_number_text(power.exp)) and int(_number_text(power.exp)) > 256
+        for power in factor.atoms(Pow))
+
+
+def _integer_factor(large, small):
+    """Check a sum of monomials against an integer without expanding powers.
+
+    Combine equal monomials modulo the divisor first. For example x**257+x
+    has content 1 even though every integer substitution is even, whereas
+    x**257+x*x**256 has content 2.
+    """
+    divisor = int(small)
+    coefficients = {}
+    for term in (_args(large, Add) if isinstance(large, Add) else (large,)):
+        coefficient, powers = 1, {}
+        for factor in (_args(term, Mul) if isinstance(term, Mul) else (term,)):
+            base, exponent = factor.as_base_exp()
+            text = _number_text(exponent)
+            if _is_integer_text(text):
+                exponent = int(text)
+            elif isinstance(exponent, Integer) and exponent >= 0:
+                exponent = int(exponent)
+            else:
+                return None
+            text = _number_text(base)
+            if _is_integer_text(text) or isinstance(base, Integer):
+                coefficient = coefficient * pow(int(text or base), exponent, divisor) % divisor
+            elif isinstance(base, Symbol) and text is None:
+                if exponent:
+                    powers[base] = powers.get(base, 0) + exponent
+            else:
+                return None
+        monomial = frozenset(powers.items())
+        coefficients[monomial] = (coefficients.get(monomial, 0) + coefficient) % divisor
+    return gcd(divisor, *coefficients.values()) > 1
+
+
+def _linear_factor(large, small):
+    """Test a primitive linear divisor at its root without expanding the other factor."""
+    if _large_factor(small):
+        return None
+    divisor = _restore(small)
+    if len(divisor.free_symbols) != 1:
+        return None
+    symbol, = divisor.free_symbols
+    polynomial = divisor.as_poly(symbol)
+    if polynomial is None or polynomial.degree() != 1 or polynomial.domain.is_ZZ is not True or polynomial.content() != 1:
+        return None
+    root = -polynomial.nth(0) / polynomial.nth(1)
+    # Evaluate the written tree from the leaves, bounding powers *before*
+    # substitution can turn a short expression into an enormous integer.
+    def at_root(node):
+        if node == symbol:
+            return root
+        text = _number_text(node)
+        if _is_integer_text(text):
+            return Integer(text)
+        if isinstance(node, Integer):
+            return node
+        if not isinstance(node, (Add, Mul, Pow)):
+            return None
+        values = [at_root(a) for a in node.args]
+        if None in values:
+            return None
+        sizes = [abs(v.p).bit_length() + v.q.bit_length() for v in values]
+        if isinstance(node, Pow):
+            base, exponent = values
+            if not exponent.is_Integer or exponent < 0 or (base not in (0, 1, -1) and sizes[0] * exponent > 100000):
+                return None
+        elif sum(sizes) > 100000:
+            return None
+        return node.func(*values)
+
+    value = at_root(large)
+    return None if value is None else value == 0
+
+
 def not_in_lowest_terms(tree, strict=False):
     """True if a fraction in the expression, as written, can be reduced: its numerator and denominator have a whole number in
     common (3/12, 2*x/(4*y), 6*x/9), or the same factor (x*(x+1)/(x*y), (x+1)**3000/(x+1)**2999), or a whole number or factor in common
     with a sum ((2*x+2)/4), or have a decimal number in them (2.5/10). A decimal number on its own (0.25) is not a fraction.
     The same written base above and below the line is found without writing anything out. A common factor is looked for
-    (sympy.gcd) only when numerator and denominator are small once written out; for a larger one the result is None (not decided) when
-    no fault is found, and the value-based rule decides. With strict, a quotient that is not one fraction is a fault as well: a fraction
+    (sympy.gcd) only when numerator and denominator are small once written out. For larger factors check sparse
+    coefficients against an integer or try the factor theorem with a linear divisor.
+    If that is inconclusive, report the limit without expanding the fraction. With strict, a quotient that is not one fraction is a fault as well: a fraction
     of fractions ((3/5)/(4/5)) and a chain of divisions (x/2/y)."""
     undecided = False
     for node in _nodes(tree):
@@ -383,12 +505,17 @@ def not_in_lowest_terms(tree, strict=False):
         # (the whole numbers as one factor each), so each pair is compared without writing out the powers
         tops = [_base_of(f) for f in top_rest] + ([Integer(top)] if top > 1 else [])
         bottoms = [_base_of(f) for f in bottom_rest] + ([Integer(bottom)] if bottom > 1 else [])
-        if any(_terms(f) > _MOST_TERMS for f in tops + bottoms):
-            undecided = True
-            continue
         for upper in tops:
             for lower in bottoms:
                 if upper.is_Integer and lower.is_Integer:
+                    continue
+                if _large_factor(upper) or _large_factor(lower):
+                    large, small = (upper, lower) if _large_factor(upper) else (lower, upper)
+                    shared = _integer_factor(large, small) if small.is_Integer else _linear_factor(large, small)
+                    if shared is None:
+                        raise CannotCheck("the fraction is too large to check for common factors")
+                    if shared:
+                        return True
                     continue
                 try:
                     common = poly_gcd(_restore(upper), _restore(lower))
@@ -406,13 +533,15 @@ def exact_same(student, key, local):
     wanted = written(key, local)
     if wanted is None:
         return None
-    typed = written(student, local)
+    typed = wanted if student == key else written(student, local)
     if typed is None:
         return False
     try:
-        if shape(typed) != shape(wanted):
+        if typed is not wanted and shape(typed) != shape(wanted):
             return False
         return not_in_lowest_terms(typed) is not True
+    except CannotCheck:
+        raise
     except Exception:
         return None
 
@@ -505,7 +634,8 @@ def form_problem(text, form, local, value=None):
             return sum_of_fractions(tree)
         if sum_of_fractions(tree):
             return True
-        found = not_in_lowest_terms(tree, strict=True)
-        return None if found is None else found
+        return not_in_lowest_terms(tree, strict=True)
+    except CannotCheck:
+        raise
     except Exception:
         return None

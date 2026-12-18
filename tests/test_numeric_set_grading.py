@@ -105,6 +105,21 @@ class RoundingTests(unittest.TestCase):
 
 
 class LargeNumberTests(unittest.TestCase):
+    def test_irrational_term_decides_a_close_midpoint_on_either_side(self):
+        for rule in (dict(decplaces='2'), dict(sigfigs='3')):
+            for sign in ('', '-'):
+                for midpoint, below, above in [('1.005', '1.00', '1.01'), ('9.995', '9.99', '10')]:
+                    for op, right, wrong in [('+', above, below), ('-', below, above)]:
+                        key = f'{sign}({midpoint}{op}sqrt(2)*1e-110)'
+                        with self.subTest(key=key, rule=rule):
+                            self.assertEqual(status(key, sign + right, **rule), 'correct')
+                            self.assertEqual(status(key, sign + wrong, **rule), 'wrong')
+                            self.assertEqual(status(sign + right, key, **rule), 'correct')
+                            self.assertEqual(status(sign + wrong, key, **rule), 'wrong')
+            self.assertEqual(status('1.005+sin(1)^2+cos(1)^2-1', '1.01', **rule), 'correct')
+        self.assertEqual(status('0.005-sqrt(2)*1e-900', '0', decplaces='2'), 'correct')
+        self.assertEqual(status('0.005+sqrt(2)*1e-900', '0.01', decplaces='2'), 'correct')
+
     def test_decimal_places_are_absolute_for_large_numbers(self):
         self.assertEqual(status('1e20', '100000000000000000000', decplaces='0'), 'correct')
         self.assertEqual(status('1e20', '100000000000000000001', decplaces='0'), 'wrong')
@@ -266,6 +281,24 @@ class UnreadableNumberTests(unittest.TestCase):
         self.assertEqual(status('1', '1.' + '0' * 65 + '1', decplaces='12'), 'correct')
         self.assertEqual(status('1', '1.' + '0' * 65 + '1', decplaces='70'), 'wrong')
         self.assertEqual(status('1', '1.' + '0' * 65 + '1', sigfigs='12'), 'correct')
+
+    def test_long_literals_do_not_fall_back_to_fifteen_digits(self):
+        # The last 9 leaves the number just below the boundary. Python's
+        # decimal-to-integer limit can be well below the checker's limit.
+        for length in (4301, 10000):
+            key = '1.004' + '9' * (length - 4)
+            for rule in (dict(decplaces='2'), dict(sigfigs='3')):
+                self.assertEqual(status(key, '1.00', **rule), 'correct')
+                self.assertEqual(status('1.01', key, **rule), 'wrong')
+        self.assertEqual(status('1' + '0' * 9999, '10^9999', decplaces='0'), 'correct')
+
+    def test_unreadable_literals_distinguish_the_key_from_the_answer(self):
+        for literal in ('1.' + '0' * 10000, '1' + '0' * 10000, '1+0.' + '0' * 10000):
+            for answer in ('', '1', literal):
+                result = grade(literal, answer, decplaces='2')
+                self.assertEqual(result['status'], 'error')
+                self.assertIn('This answer cannot be checked:', result['message'])
+            self.assertEqual(status('1', literal, decplaces='2'), 'wrong')
 
 
 class SetOrderTests(unittest.TestCase):

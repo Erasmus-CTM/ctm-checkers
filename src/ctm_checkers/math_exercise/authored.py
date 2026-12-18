@@ -144,45 +144,70 @@ def _teacher_fields(question):
     return keys
 
 
-def refused_keys(options, keys):
-    """The author's own answers that the page would refuse, as (key, status) pairs: each key is graded as an answer to itself, with
-    the question's options. Only `reject` (in equivalent and exact mode, the modes that use it) and exact mode's written form are
-    reported: a key refused by `reject` is refused to every student, and a key that exact mode does not accept as written
-    (6/8, 1/4+2/4) is an answer that no student can type. Other modes are not read."""
+def _grading_options(options):
+    """The same grading request for teacher self-checks and authored cases."""
+    defaults = {key: str(options.get(key, "")) for key in (
+        "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
+    # the options that most exercises do not use are in the request only when set; `vars` carries the kinds (x real, n integer) as written
+    from .parsing import normalized_kinds, parse_vars
+    names, kinds = parse_vars(defaults["vars"])
+    if kinds:
+        defaults["vars"] = " ".join(names)
+        defaults["var_kinds"] = normalized_kinds(kinds)
+    if options.get("check-domain") in (True, "true"):
+        defaults["check_domain"] = True
+    if str(options.get("decimals", "")).strip() not in ("", "close"):
+        defaults["decimals"] = str(options["decimals"]).strip()
+    return defaults
+
+
+def _key_errors(options, keys):
+    """Grade each resolved built-in key against itself with the page's options."""
     mode = options.get("mode", "equivalent")
-    if mode not in ("equivalent", "exact"):
-        return []
-    reject, form = str(options.get("reject", "")).strip(), str(options.get("form", "")).strip()
-    if not (reject or form or mode == "exact"):
-        return []
-    from . import check
-    refused = []
-    for key in keys:
-        if not isinstance(key, str) or not key.strip():
-            continue
-        request = {"student": key.strip(), "correct": key.strip(), "mode": mode, "partial_credit": False, "form_credit": 0.5}
-        request.update({name: str(options.get(name, "")) for name in ("vars", "reject", "form")})
-        request.update(tolerance="", decplaces="", sigfigs="")
-        try:
-            found = check(request)["status"]
-        except Exception:
-            continue
-        if found in ("rejected", "not_form") or (mode == "exact" and found == "not_exact"):
-            refused.append((key.strip(), found))
-    return refused
-
-
-def _require_unrefused_keys(options, keys):
-    refused = refused_keys(options, keys)
-    if not refused:
+    if options.get("parsons") or mode not in ("equivalent", "exact", "numeric", "set", "string", "string_ci"):
         return
-    key, found = refused[0]
+    from .checks import check
+    from ..testing import input_text
+    defaults = _grading_options(options)
+    for key in keys:
+        key = (key if isinstance(key, str) else input_text(key)).strip()
+        if not key:
+            yield key, "empty", "the answer is blank"
+            continue
+        result = check(dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5))
+        if result["status"] != "correct":
+            yield key, result["status"], result.get("message", "")
+
+
+def refused_keys(options, keys):
+    """The author's own answers that the page would refuse, as (key, status) pairs."""
+    return [(key, status) for key, status, _ in _key_errors(options, keys)]
+
+
+def _uncheckable(message):
+    return message.startswith("This answer cannot be checked:") or message == "the key could not be evaluated"
+
+
+def _require_unrefused_keys(options, keys, *, tested=False):
+    for key, found, message in _key_errors(options, keys):
+        # A declarative test can explicitly assert an invalid field. Its real
+        # result carries the key diagnostic and excludes it from the score.
+        if tested and found == "error" and _uncheckable(message):
+            continue
+        break
+    else:
+        return
+    if len(key) > 120:
+        key = key[:117] + "..."
     if found == "rejected":
         raise ValueError("reject: {} is written the same way as the answer you gave ({}), so the page would refuse your own answer. "
                          "Change `reject` to the unfinished expression only, or change the answer.".format(str(options["reject"]).strip(), key))
     if found == "not_form":
         raise ValueError("form: {} does not accept the answer you gave ({}), because it is not written in that form. "
                          "Write the answer in the form you ask students for.".format(str(options["form"]).strip(), key))
+    if found != "not_exact":
+        raise ValueError("The answer key ({}) does not earn full credit when checked against itself ({}). "
+                         "Check the answer and the grading options.".format(key, message or found))
     raise ValueError("mode: exact does not accept the answer you gave ({}), because exact mode asks for the answer written exactly as the key, "
                      "and that is written in a form it refuses (a fraction that is not reduced, "
                      "such as 6/8 or 2*x/4). Write the key as you want students to type it.".format(key))
@@ -234,19 +259,8 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
             raise ValueError("question context requires resolved variables and named teacher values")
         context = question_context(fields, variables, teacher, variant)
     teacher_text = [] if context is not None else [str(value) if isinstance(value, str) else input_text(value) for value in keys]
-    _require_unrefused_keys(options, teacher_text)
-    defaults = {key: str(options.get(key, "")) for key in (
-        "vars", "reject", "tolerance", "decplaces", "sigfigs", "form")}
-    # the options that most exercises do not use are in the request only when set; `vars` carries the kinds (x real, n integer) as written
-    from .parsing import normalized_kinds, parse_vars
-    names, kinds = parse_vars(defaults["vars"])
-    if kinds:
-        defaults["vars"] = " ".join(names)
-        defaults["var_kinds"] = normalized_kinds(kinds)
-    if options.get("check-domain") in (True, "true"):
-        defaults["check_domain"] = True
-    if str(options.get("decimals", "")).strip() not in ("", "close"):
-        defaults["decimals"] = str(options["decimals"]).strip()
+    _require_unrefused_keys(options, teacher_text, tested=True)
+    defaults = _grading_options(options)
     partial = options.get("partial-credit", False) in (True, "true")
     try:
         form_credit = float(options.get("form-credit", 0.5))
@@ -316,7 +330,7 @@ def run_question(options, base, *, variables=None, teacher=None, variant=None):
         for field, result in checked.items():
             if result["status"] == "error":
                 message = result.get("message", "")
-                if message.startswith("This answer cannot be checked:") or message == "the key could not be evaluated":
+                if _uncheckable(message):
                     key_errors.append("field {} ({})".format(field, message))
                     continue
                 result["score"] = 0
@@ -408,19 +422,21 @@ def run(argv):
         questions = [(path, question) for path in map(Path, argv) for question in authored_questions(path)]
     tested = untested = 0
     for path, options in questions:
-        try:
-            keys = _teacher_fields(options.get('question', ''))
-        except ValueError:
-            keys = []
-        try:
-            _require_unrefused_keys(options, keys)
-        except ValueError as error:
-            raise RuntimeError(f'{path or "Quarto"}: {options.get("label", "(unlabelled exercise)")}: {error}') from error
-        if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
-            untested += options.get('mode') == 'custom'
+        # The variants adapter validates each resolved teacher vector. The
+        # raw template can contain placeholders that are not expressions.
+        if options.get("variables"):
             continue
         label = options.get('label', '(unlabelled exercise)')
         try:
+            if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
+                if options.get('mode') == 'custom':
+                    untested += 1
+                elif not options.get("parsons"):
+                    keys = options.get("teacher")
+                    if keys is None:
+                        keys = _teacher_fields(options.get('question', ''))
+                    _require_unrefused_keys(options, keys.values() if isinstance(keys, dict) else keys)
+                continue
             run_question(options, Path(options.get('tests-base', Path.cwd())))
         except Exception as error:
             raise RuntimeError(f'{path or "Quarto"}: {label}: {type(error).__name__}: {error}') from error

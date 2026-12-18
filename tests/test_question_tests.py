@@ -7,7 +7,7 @@ import sys
 import pytest
 from sympy import Rational, Symbol
 
-from ctm_checkers.math_exercise.authored import run_question, _teacher_fields
+from ctm_checkers.math_exercise.authored import run_question, _teacher_fields, refused_keys, main
 from ctm_checkers.testing import Raw, expression, run_declarative
 
 
@@ -34,6 +34,31 @@ def case(answer, expect="correct", **kwargs):
 def test_every_builtin_mode_uses_real_grading(mode, teacher, answer, verdict):
     q = question(mode, teacher=[teacher], tests=[case(answer, verdict)])
     assert run_question(q, ".")[0]["passed"]
+
+
+@pytest.mark.parametrize("mode,key", [
+    ("equivalent", "2+"), ("exact", "2+"), ("numeric", "sqrt(-1)"),
+    ("numeric", "exp(100000)"), ("set", "1,0/0"), ("string", ""), ("string_ci", " "),
+])
+def test_question_command_checks_each_builtin_key_with_its_options(tmp_path, capsys, mode, key):
+    page = tmp_path / "lesson.qmd"
+    page.write_text(f"```{{.math-exercise}}\n#| label: example\n#| mode: {mode}\n#| decplaces: 2\n_[1] _[{key}]\n```\n")
+    assert main([str(page)]) == 1
+    message = capsys.readouterr().err
+    assert "example" in message and "answer key" in message
+    assert refused_keys(dict(mode=mode, decplaces="2"), ["1", key])[0][0] == key.strip()
+
+
+def test_key_self_check_uses_real_grading_and_resolved_keys(tmp_path):
+    assert refused_keys(dict(mode="numeric", sigfigs="3"), ["exp(100000)"]) == []
+    assert refused_keys(dict(mode="set", vars="x real", **{"check-domain": True}), ["x/x,1"]) == []
+    assert refused_keys(dict(mode="custom"), [""]) == []
+    page = tmp_path / "lesson.qmd"
+    page.write_text("```{.math-exercise}\n#| variables: |\n#|   a = 2\n#| mode: numeric\n_[{{a}}]\n```\n")
+    assert main([str(page)]) == 0
+    q = question("numeric", teacher=["sqrt(-1)"], tests=[case("3", "wrong")])
+    with pytest.raises(ValueError, match="answer key"):
+        run_question(q, ".")
 
 
 def test_numeric_rules_and_raw_written_form_are_not_simplified():

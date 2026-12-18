@@ -335,6 +335,50 @@ class SizeTests(unittest.TestCase):
     def test_a_large_power_in_a_reduced_fraction_is_correct_in_exact_mode(self):
         self.assertEqual(self.timed('(x+1)^20/(x+2)^20', '(x+1)^20/(x+2)^20', mode='exact', vars='x'), 'correct')
 
+    def test_a_large_factor_does_not_require_expanding_the_fraction(self):
+        for power in (7, 5000):
+            reduced = f'((x+1)^{power}+1)/(x+3)'
+            reducible = f'((x+1)^{power}+x+1)/(x+1)'
+            for opts, lost in [(dict(form='lowest_terms'), 'not_form'), (dict(mode='exact'), 'not_exact')]:
+                with self.subTest(power=power, opts=opts):
+                    self.assertEqual(self.timed(reduced, reduced, vars='x', **opts), 'correct')
+                    self.assertEqual(self.timed(reducible, reducible, vars='x', **opts), lost)
+
+    def test_large_sparse_polynomials_and_integer_factors(self):
+        for opts, lost in [(dict(form='lowest_terms'), 'not_form'), (dict(mode='exact'), 'not_exact')]:
+            for key in ('(x^257+1)/2', '2/(x^257+1)', '(x^257+x)/2', '(3*x^257+2*x)/6', '(x^50000*y+7*y^257)/3'):
+                with self.subTest(key=key, opts=opts):
+                    self.assertEqual(self.timed(key, key, vars='x y', **opts), 'correct')
+            for key in ('(2*x^257+2)/2', '(x^257+x*x^256)/2', '(-x^257+x*x^256+2)/4',
+                        '(x^257*y+7*y*x^257)/4', '6/(4*x^257+2)'):
+                with self.subTest(key=key, opts=opts):
+                    self.assertEqual(self.timed(key, key, vars='x y', **opts), lost)
+        self.assertEqual(self.timed('x^257+1', '(2*x^257+2)/2', vars='x', form='lowest_terms'), 'not_form')
+
+    def test_an_unresolved_fraction_is_reported_without_expanding_it(self):
+        key = '((x+1)^5000+1)/(x^2+3)'
+        for opts in (dict(form='lowest_terms'), dict(mode='exact')):
+            for answer in (key, '', '3', '('):
+                result = verdict(key, answer, vars='x', **opts)
+                self.assertEqual(result['status'], 'error')
+                self.assertIn('This answer cannot be checked: the fraction', result['message'])
+
+    def test_long_exact_keys_keep_the_written_structure(self):
+        for operation, shortened in [('+', '500*x'), ('*', 'x^500')]:
+            key = operation.join(['x'] * 500)
+            self.assertEqual(self.timed(key, key, mode='exact', vars='x'), 'correct')
+            self.assertEqual(self.timed(key, shortened, mode='exact', vars='x'), 'not_exact')
+        key = '+'.join(['x'] * 499 + ['1e+20'])
+        self.assertEqual(self.timed(key, '1e+20+' + '+'.join(['x'] * 499), mode='exact', vars='x'), 'correct')
+
+    def test_exact_keys_beyond_learner_limits_are_reported_before_parsing(self):
+        for count in (1100, 50000):
+            key = '+'.join(['x'] * count)
+            for answer in (key, '', '1'):
+                result = verdict(key, answer, mode='exact', vars='x')
+                self.assertEqual(result['status'], 'error')
+                self.assertIn('This answer cannot be checked: the exact key', result['message'])
+
 
 class SumFactorTests(unittest.TestCase):
     def test_a_whole_number_or_factor_shared_with_a_sum(self):
