@@ -471,6 +471,10 @@ def ungraded_field(request, result):
         return result
     try:
         local = build_locals(request["vars"], request.get("var_kinds", ""), plain=mode == "numeric")
+    except ValueError as problem:
+        # An invalid variable declaration has its own author diagnostic.
+        return {"status": "error", "message": str(problem)}
+    try:
         texts = split_top(request["correct"]) if mode == "set" else [request["correct"]]
         values = [parse_checked(text, local) for text in texts]
         if not values or any(value is S.NaN for value in values):

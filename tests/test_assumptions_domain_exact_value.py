@@ -550,4 +550,13 @@ def test_decimal_domain_uses_the_written_coefficients(decimals, mode):
 def test_small_exact_denominators_are_nonzero():
     assert domain('10^34', '1/(10^-34)') is None
     assert grade('1/(6626*x)*10^37', '1/(6.626e-34*x)', check_domain=True) == 'correct'
-    assert domain('x/x', '(x^2+10^-40)/(x^2+10^-40)') == {'point': [['x', '0']], 'answer_defined': True}
+
+
+@pytest.mark.parametrize('offset', ['10^-40', 'sqrt(2)*1e-40', 'pi*10^-40', 'exp(-100)'])
+def test_small_positive_offset_keeps_zero_in_the_domain(offset):
+    # x² + offset is positive even at x = 0, where x/x is undefined.
+    base = f'(x^2+{offset})'
+    all_real = f'{base}/{base}'
+    assert domain('x/x', all_real, vars='x real') == {'point': [['x', '0']], 'answer_defined': True}
+    assert domain(all_real, 'x/x', vars='x real') == {'point': [['x', '0']], 'answer_defined': False}
+    assert grade('1', all_real, 'real', check_domain=True) == 'correct'
