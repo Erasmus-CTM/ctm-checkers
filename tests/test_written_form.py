@@ -394,6 +394,31 @@ class SumFactorTests(unittest.TestCase):
 
 
 class MoreSingleFractionTests(unittest.TestCase):
+    def test_reciprocal_roots_count_as_division_in_both_spellings(self):
+        for form in ('single_fraction', 'lowest_terms'):
+            opts = dict(form=form, vars='x')
+            for key, root, reciprocal in [
+                ('(sqrt(x)+1)/sqrt(x)', 'sqrt(x)', 'x^(-1/2)'),
+                ('(root(x,3)+1)/root(x,3)', 'root(x,3)', 'x^(-1/3)'),
+                ('(x^(3/2)+1)/x^(3/2)', 'x^(3/2)', 'x^(-3/2)'),
+            ]:
+                with self.subTest(form=form, reciprocal=reciprocal):
+                    self.assertEqual(status(key, key, **opts), 'correct')
+                    self.assertEqual(status(key, '1+1/' + root, **opts), 'not_form')
+                    self.assertEqual(status(key, '1+' + reciprocal, **opts), 'not_form')
+                    self.assertEqual(status('1/' + root, reciprocal, **opts), 'correct')
+            self.assertEqual(status('sqrt(x)', '1/(x^(-1/2))', **opts), 'not_form')
+            self.assertEqual(status('1/sqrt(x)+1', '1+x^(-0.5)', **opts), 'not_form')
+            self.assertEqual(status('exp(-1/2)+1', 'E^(-1/2)+1', **opts), 'correct')
+            self.assertEqual(status('exp(-2)+1', 'E^(-2)+1', **opts), 'correct')
+            self.assertEqual(status('(E+1)/E', '1+1/E', **opts), 'not_form')
+
+    def test_common_reciprocal_root_factors_and_chained_divisions_are_not_reduced(self):
+        opts = dict(form='lowest_terms', vars='x y')
+        self.assertEqual(status('1', 'sqrt(x)*x^(-1/2)', **opts), 'not_form')
+        self.assertEqual(status('1/(y*sqrt(x))', 'x^(-1/2)/y', **opts), 'not_form')
+        self.assertEqual(status('1/(y*sqrt(x))', '1/(y*sqrt(x))', **opts), 'correct')
+
     def test_correct_single_fractions_are_accepted(self):
         v = dict(vars='x', form='single_fraction')
         for fraction in ('(x+1)/2', '(x+2)/2', '(5*x+3)/6', '-(x+1)/2', '(1-x)/2', '(3*x+1)/(x^2+x)', '(x-1)/(3*x+6)'):

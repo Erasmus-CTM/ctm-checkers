@@ -116,7 +116,9 @@ def _special_bases(expr):
     from sympy import preorder_traversal
     found = []
     for node in preorder_traversal(expr):
-        if isinstance(node, Pow) and (node.exp.is_negative or (node.exp.is_Rational and not node.exp.is_integer) or node.exp.free_symbols):
+        # The unevaluated exponent in x^(1/2) is a product, even though
+        # it represents the same fraction as the exponent in sqrt(x).
+        if isinstance(node, Pow) and (node.exp.free_symbols or node.exp.is_negative or node.exp.is_integer is not True):
             found.append(node.base)
         elif node.func is log:
             found.append(node.args[0])

@@ -51,6 +51,41 @@ def test_assume_is_used_for_the_key_and_the_answer(key, answer, assume, expected
     assert grade(key, answer, assume=assume) == expected
 
 
+@pytest.mark.parametrize('key,answer', [
+    ('sqrt(x^2-2*x+1)', 'Abs(x-1)'),
+    ('sqrt(4*x^2+4*x+1)', 'Abs(2*x+1)'),
+    ('log(x^2)', '2*log(Abs(x))'),
+    ('log(x^2-2*x+1)', '2*log(Abs(x-1))'),
+    ('sqrt(1-x^2)', 'sqrt(1-x)*sqrt(1+x)'),
+])
+def test_real_square_identities(key, answer):
+    assert grade(key, answer, assume='real') == 'correct'
+    assert grade(answer, key, assume='real', check_domain=True) == 'correct'
+    assert grade(key, answer + ',3', assume='real', mode='set') == 'wrong'
+    assert grade(key + ',3', '3,' + answer, assume='real', mode='set') == 'correct'
+
+
+@pytest.mark.parametrize('key,answer,variables', [
+    ('sqrt(x^2-2*x+1)', 'Abs(x-1)', 'x'),
+    ('sqrt(x^2-2*x+1)', 'x-1', 'x real'),
+    ('sqrt(x^2-2*x+1)', '-Abs(x-1)', 'x real'),
+    ('sqrt(x^2-2*x+2)', 'Abs(x-1)', 'x real'),
+    ('log(x^2)', '2*log(Abs(x))', 'x'),
+    ('log(x^2)', '2*log(x)', 'x real'),
+    ('log(x^2)', '2*log(Abs(x-1))', 'x real'),
+    ('sqrt(x^2-1)', 'sqrt(x-1)*sqrt(x+1)', 'x real'),
+    ('sqrt(x*y)', 'sqrt(x)*sqrt(y)', 'x real, y real'),
+])
+def test_a_square_identity_must_hold_with_the_declared_variables(key, answer, variables):
+    assert grade(key, answer, vars=variables) == 'wrong'
+
+
+@pytest.mark.parametrize('decimals', ['close', 'exact'])
+def test_real_square_identities_with_decimal_coefficients(decimals):
+    assert grade('sqrt(x^2-x+0.25)', 'Abs(x-0.5)', assume='real', decimals=decimals) == 'correct'
+    assert grade('log(x^2-x+0.25)', '2*log(Abs(x-0.5))', assume='real', decimals=decimals) == 'correct'
+
+
 def test_assume_names_the_variables_it_applies_to():
     kw = dict(vars='x, y', assume='x positive, y real')
     assert grade('sqrt(x^2)+sqrt(y^2)', 'x+Abs(y)', **kw) == 'correct'
@@ -171,6 +206,28 @@ def test_check_domain_with_roots_and_logarithms_and_assumptions():
     assert grade('sqrt(x-2)', 'sqrt(x-2)', check_domain=True) == 'correct'
     assert grade('sqrt(x-2)*sqrt(x-2)', 'x-2', check_domain=True) == 'wrong'
     assert grade('1/sqrt(x)', 'sqrt(x)/x', check_domain=True) == 'correct'
+
+
+@pytest.mark.parametrize('answer', [
+    'sqrt(x^2-3*x+2)^2',
+    '((x^2-3*x+2)^(1/2))^2',
+    '((x^2-3*x+2)^(1/3))^3',
+    '((x^2-3*x+2)^0.5)^2',
+])
+def test_written_root_powers_find_the_interval_between_two_zeros(answer):
+    key = 'x^2-3*x+2'
+    assert grade(key, answer) == 'correct'
+    assert grade(key, answer, check_domain=True, assume='integer') == 'correct'
+    for variables in ('x', 'x real', 'x positive'):
+        request = dict(BASE, vars=variables, correct=key, student=answer, check_domain=True)
+        assert check(request)['domain'] == {'point': [['x', '3/2']], 'answer_defined': False}
+        assert check(dict(request, correct=answer, student=key))['domain']['answer_defined'] is True
+    assert grade(key + ',3', '3,' + answer, mode='set', check_domain=True) == 'wrong'
+
+
+def test_written_root_powers_check_integer_points_inside_a_gap():
+    assert grade('x^2-8*x+15', '((x^2-8*x+15)^(1/2))^2', check_domain=True, assume='integer') == 'wrong'
+    assert grade('x^2-3*x+2', '(x^2-3*x+2)^(2/2)', check_domain=True) == 'correct'
 
 
 def test_check_domain_with_two_variables():

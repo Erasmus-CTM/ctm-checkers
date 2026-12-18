@@ -269,9 +269,27 @@ def _negative_power(node):
     return None
 
 
+def _denominator_power(node):
+    """The positive exponent below the fraction bar, including 1/2 in x^(-1/2).
+
+    A negative argument of exp, also written as a power of E, stays inside the function.
+    """
+    if not isinstance(node, Pow):
+        return None
+    # A slash introduces the actual integer -1. A typed exponent keeps
+    # its literal tokens, so 1/E still has a written division.
+    if node.base is S.Exp1 and node.exp is not S.NegativeOne:
+        return None
+    whole = _negative_power(node)
+    if whole is not None:
+        return Integer(whole)
+    rest = _without_minus(node.exp)
+    return None if rest is False else rest
+
+
 def _has_division(node):
     """A division among the terms and factors, or in a base: not inside a function's argument or an exponent."""
-    if _negative_power(node) is not None:
+    if _denominator_power(node) is not None:
         return True
     if isinstance(node, (Add, Mul)):
         return any(_has_division(arg) for arg in node.args)
@@ -300,7 +318,7 @@ def sum_of_fractions(tree):
     for node in _structure(tree):
         if isinstance(node, Add) and any(_has_division(arg) for arg in node.args):
             return True
-        if _negative_power(node) is not None and _has_division(node.base):
+        if _denominator_power(node) is not None and _has_division(node.base):
             return True
     return False
 
@@ -322,12 +340,15 @@ def _quotient_parts(node):
     """The factors above and below the line of a product with a division in it: (above, below), each a list; None if it has no division."""
     above, below = [], []
     for factor in _args(node, Mul):
-        power = _negative_power(factor)
+        power = _denominator_power(factor)
         if power is None:
             above.append(factor)
+        elif not isinstance(power, Integer):
+            # Keep a root of a product intact. Splitting it can change its value.
+            below.append(Pow(factor.base, power, evaluate=False))
         else:
             for part in (_args(factor.base, Mul) if isinstance(factor.base, Mul) else [factor.base]):
-                below.append(part if power == 1 else Pow(part, Integer(power)))
+                below.append(part if power == 1 else Pow(part, power))
     return (above, below) if below else None
 
 
@@ -485,7 +506,7 @@ def not_in_lowest_terms(tree, strict=False):
         if parts is None:
             continue
         above, below = parts
-        if strict and (sum(1 for factor in _args(node, Mul) if _negative_power(factor) is not None) > 1
+        if strict and (sum(1 for factor in _args(node, Mul) if _denominator_power(factor) is not None) > 1
                        or any(_has_division(factor) for factor in above + below)):
             return True
         if strict and any(_is_decimal(inner) for factor in above + below for inner in _structure(factor)):

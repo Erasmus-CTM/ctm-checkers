@@ -10,6 +10,10 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Roots and their domains.** With `check-domain`, `((x^2-3*x+2)^(1/2))^2` and `sqrt(x^2-3*x+2)^2` both lose the interval between 1 and 2. The gap matters for real variables. It contains no integers. See `tests/test_assumptions_domain_exact_value.py`.
+- **Real variables.** The checker accepts `Abs(x-1)` for `sqrt(x^2-2*x+1)` and `2*log(Abs(x))` for `log(x^2)` when `x` is real. It checks the signs before combining square roots. These extra checks cover short linear expressions. See `tests/test_assumptions_domain_exact_value.py`.
+- **Fractions with roots.** Both `single_fraction` and `lowest_terms` count `x^(-1/2)` as `1/sqrt(x)`. Write `(sqrt(x)+1)/sqrt(x)` to give the sum `1+x^(-1/2)` as one fraction. See `tests/test_written_form.py`.
+
 - **Rounding irrational values close to a midpoint.** The checker subtracts the exact half unit before deciding which way to round a close value. At two decimal places `1.005 + sqrt(2)*1e-110` rounds to `1.01`. Numeric literals up to 10,000 digits retain their digits even when Python limits integer text conversion. A longer literal in a key gives a precision error. See `tests/test_numeric_set_grading.py`.
 - **Written fractions and long exact answers.** The checker compares sparse polynomial coefficients with an integer divisor and tests large factors at a linear divisor's root. It reports an inconclusive check instead of expanding the fraction. Long sums and products keep their written form. Exact keys that exceed learner input limits give an author error. See `tests/test_written_form.py`.
 - **Question tests check built-in keys against themselves.** The direct question command checks static keys even without authored cases. Resolved variants use their own teacher answers. See `tests/test_question_tests.py`. These three changes leave all 9,500 recorded results unchanged.

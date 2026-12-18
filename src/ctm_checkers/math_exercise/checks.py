@@ -7,7 +7,7 @@ import sys
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Abs, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
@@ -80,6 +80,44 @@ def allowance(noise, scale):
     return max(noise * min(1.0, scale), _FLOAT_RESOLUTION * scale)
 
 
+def _real_square_identity(a, b):
+    """Prove a few real identities that simplify can leave undecided.
+
+    Only expand a product of two short linear expressions. Squaring both
+    answers in general would lose signs and complex branch information.
+    """
+    def real_linear(expr):
+        terms = Add.make_args(expr)
+        if len(terms) > 8:
+            return False
+        for term in terms:
+            coefficient, variable = term.as_coeff_Mul()
+            if not coefficient.is_Rational or not (variable == 1 or variable.is_Symbol and variable.is_real):
+                return False
+        return True
+
+    def root(expr):
+        return expr.is_Pow and expr.exp == S.Half
+
+    for left, right in ((a, b), (b, a)):
+        if root(left) and right.func is Abs:
+            # sqrt(t^2) = |t| for real t.
+            t = right.args[0]
+            return real_linear(t) and expand(t**2) == left.base
+        if left.func is sym_log:
+            coefficient, term = right.as_coeff_Mul()
+            if coefficient == 2 and term.func is sym_log and term.args[0].func is Abs:
+                # log(t^2) = 2 log(|t|), both undefined at t = 0.
+                t = term.args[0].args[0]
+                return real_linear(t) and expand(t**2) == left.args[0]
+        if root(left) and right.is_Mul and len(right.args) == 2 and all(map(root, right.args)):
+            u, v = (term.base for term in right.args)
+            # sqrt(u*v) = sqrt(u)*sqrt(v) if u and v cannot both be negative.
+            return (real_linear(u) and real_linear(v) and (u + v).is_nonnegative is True
+                    and expand(u * v) == left.base)
+    return False
+
+
 def same_number(a, b, d, noise=_NOISE):
     """True if a and b, which have no decimal number in them, are the same number, d being simplify(a - b).
 
@@ -89,7 +127,7 @@ def same_number(a, b, d, noise=_NOISE):
     if d == 0:
         return True
     if not d.is_number:
-        return False
+        return _real_square_identity(a, b)
     if non_finite(d):
         return abs(complex(d.evalf())) < noise        # nan and infinities are decided by same_non_finite
     if d.is_zero is False:
@@ -236,6 +274,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
             if dr == 0:
                 return True
             if not dr.is_number:
+                if _real_square_identity(ar, br):
+                    return True
                 # Rounding a coefficient can change its digits, but cannot
                 # introduce or remove an entire variable from a formula.
                 if not dr.free_symbols <= ar.free_symbols & br.free_symbols:
