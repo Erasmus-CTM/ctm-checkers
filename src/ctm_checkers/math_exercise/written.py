@@ -439,8 +439,21 @@ def polynomial_parts(*expressions):
     For example, expanding a polynomial in sin((x+1)^2) should leave the
     argument of the sine alone. Equal calls have the same symbol throughout.
     """
-    calls = {fn: Dummy() for expr in expressions for fn in expr.atoms(Function)}
+    calls = {fn: Dummy() for expr in expressions for fn in expr.atoms(Function) if fn.free_symbols}
     return tuple(expr.xreplace(calls) for expr in expressions)
+
+
+def constant_term(expr):
+    """Read a polynomial's constant even when it is hidden in a product.
+    For example (x+1)^2 has constant 1, but (x+1)^2-1 has constant 0.
+    Do not substitute zero into a denominator or build a huge power.
+    """
+    if not expr.free_symbols:
+        return expr
+    value, = polynomial_parts(expr)
+    if value.is_polynomial() and _terms(value) <= _MOST_TERMS:
+        return value.xreplace(dict.fromkeys(value.free_symbols, S.Zero))
+    return expr.as_independent(*expr.free_symbols, as_Add=True)[0]
 
 
 def same_coefficient_terms(answer, key, difference, allowance):
@@ -452,13 +465,12 @@ def same_coefficient_terms(answer, key, difference, allowance):
         return all(term in left and term in right and abs(amount) <= allowance(abs(right[term]))
                    for term, amount in d.as_coefficients_dict().items())
 
-    if close(answer, key, difference):
-        return True
     # A factored and an expanded version of the same polynomial can have
-    # different terms until multiplied out. Bound that extra work.
+    # different terms until multiplied out. Terms can also cancel.
+    # Bound that extra work and otherwise compare matching terms directly.
     parts = polynomial_parts(answer, key, difference)
     if any(not expr.is_polynomial() or _terms(expr) > _MOST_TERMS for expr in parts):
-        return False
+        return close(answer, key, difference)
     return close(*(expand(expr) for expr in parts))
 
 

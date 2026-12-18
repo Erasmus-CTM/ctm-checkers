@@ -116,6 +116,19 @@ class ExactConstantsTests(unittest.TestCase):
                 with self.subTest(mode=mode, answer=answer):
                     self.assertEqual(status(mode, answer, '0.3*x+1e-12*y', vars='x y'), 'wrong')
 
+    def test_rounding_uses_the_same_constant_for_a_product_and_its_expansion(self):
+        for mode in ('equivalent', 'set'):
+            for key, answer in [('(x+1)^2', 'x^2+2*x+1.0000000000000002'),
+                                ('(x+1)*(x+2)', 'x^2+3*x+2.0000000000000004'),
+                                ('(sin(x)+1)^2', 'sin(x)^2+2*sin(x)+1.0000000000000002')]:
+                with self.subTest(mode=mode, key=key, answer=answer):
+                    self.assertEqual(status(mode, answer, key, vars='x'), 'correct')
+                    self.assertEqual(status(mode, answer, key, vars='x', decimals='exact'), 'wrong')
+            for key, answer in [('(x+1)^2-1+1e-12', 'x^2+2*x'),
+                                ('(x+1)^2-2*x+1e-12*x', '(x+1)^2-2*x')]:
+                with self.subTest(mode=mode, key=key, answer=answer):
+                    self.assertEqual(status(mode, answer, key, vars='x'), 'wrong')
+
     def test_a_small_coefficient_cannot_disappear_beside_a_larger_decimal(self):
         for mode in ('equivalent', 'set'):
             for key, answer in [('1.0 + 1e-12*x', '1'), ('1.0*x + 1e-12', 'x'),

@@ -11,7 +11,7 @@ from sympy import Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Exp
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
-from .written import written, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
+from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
 
 def canon_form(expr, form):
@@ -248,7 +248,7 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
             return abs(complex(value)) < noise
         # If the symbols cancelled, compare the constant terms. A small
         # coefficient of y cannot change the allowance for the constant.
-        scale = _size(br if br.is_number else br.as_independent(*br.free_symbols, as_Add=True)[0])
+        scale = _size(constant_term(br))
         if abs(value) <= _allowed(noise, max(scale, written)):
             return True
         # An exact 0 that SymPy does not reduce by itself (sin(1)**2 + cos(1)**2 - 1.0, log(2.5) + log(4) - log(10)) reads at 30
