@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later
 """STACK's data for its input rules (S-13).
 
 This is data of STACK (https://github.com/maths/moodle-qtype_stack), commit 33383047af39:
@@ -14,8 +14,9 @@ License Version 3." (the JSON files carry no header of their own); the text is i
 STACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the
 repository, tests/stack/native_compliance/COPYING.txt.
 
-This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE
-lists the STACK files it comes from)."""
+This module is part of ctm-checkers and holds data of STACK. It is licensed
+AGPL-3.0-or-later AND GPL-3.0-or-later: the terms of both licences apply (LICENSE and
+the GPL text named above). NOTICE lists the STACK files it comes from."""
 
 STACK_COMMIT = '33383047af39c204bf4442802a058f8b918b2b1b'
 

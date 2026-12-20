@@ -68,16 +68,20 @@ CTM team, its authors (October 2026).
 
 **STACK's data in the STACK wheel.** `src/ctm_checkers/stack/stack_data.py` and
 its siblings are data of STACK (the identifiers by their security, the case
-spellings, the Unicode replacements; generated from STACK's files by
+spellings, the Unicode replacements, the units; generated from STACK's files by
 `tools/stack_native/stack_input_data.py`), copyright the University of
 Edinburgh, Aalto University and STACK's other contributors; STACK's Readme
-says GPL Version 3 (NOTICE gives what each upstream file says). Like every file of ctm-checkers they are licensed
-AGPL-3.0-or-later (SPDX line in each header); [NOTICE](NOTICE) names the STACK
-files and the pin. The STACK wheel (`ctm_checkers_stack`, and the page script
-`ctm-checkers-stack.js` with it) holds STACK's licence text
-(`dist-info/licenses/GPL-3.0-STACK.txt`, the copy of
+says GPL Version 3 (NOTICE gives what each upstream file says). They, the
+ports `qtest.py` and `forbidden.py`, and `admission.js` with its data are
+licensed `AGPL-3.0-or-later AND GPL-3.0-or-later`: the terms of both licences
+apply (SPDX line in each header). The rest of ctm-checkers is
+AGPL-3.0-or-later. [NOTICE](NOTICE) names the STACK files and the pin. The
+STACK wheel (`ctm_checkers_stack`, and the page script `ctm-checkers-stack.js`
+with it) is licensed `AGPL-3.0-or-later AND GPL-3.0-or-later` and holds
+STACK's licence text (`dist-info/licenses/GPL-3.0-STACK.txt`, the copy of
 `tests/stack/native_compliance/COPYING.txt`); the base wheel and math pages
-carry none of it. `_extensions/ctm-checkers/` holds `LICENSE`, `NOTICE` and that text as well.
+carry none of it and are AGPL-3.0-or-later. `_extensions/ctm-checkers/` holds
+`LICENSE`, `NOTICE` and that text as well.
 
 Third-party test data and example questions keep their own licences, with
 their notices: `tests/stack/native_compliance/COPYING.txt` (STACK's

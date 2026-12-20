@@ -74,9 +74,10 @@ def test_the_wheel_records_its_files():
         assert names[-1].endswith('.dist-info/RECORD') and not any(n.endswith('.pyc') for n in names)
 
 
-def test_the_stack_wheel_is_agpl_and_carries_stacks_licence_text_and_the_base_wheel_does_not():
-    # Every file is AGPL-3.0-or-later (AC's decision). stack_data.py is data of STACK: its header keeps STACK's
-    # copyright and pin; the STACK wheel holds STACK's licence text (attribution), the base wheel (math pages) not.
+def test_the_stack_wheel_is_licensed_under_both_and_the_base_wheel_under_the_agpl():
+    # The STACK wheel holds the modules derived from STACK, which are licensed AGPL-3.0-or-later AND GPL-3.0-or-later
+    # (decision of AC, 20 December 2026): its METADATA names both licences, with both classifiers, and it holds both texts.
+    # The base wheel (math pages) holds none of STACK's material and is AGPL-3.0-or-later alone.
     manifest, _ = committed()
     version, _ = build.package_info()
     stack_wheel = (build.OUT / manifest['parts']['stack']['wheel']).read_bytes()
@@ -87,23 +88,28 @@ def test_the_stack_wheel_is_agpl_and_carries_stacks_licence_text_and_the_base_wh
         names = archive.namelist()
         assert archive.read(f'{dist}/licenses/NOTICE') == (ROOT / 'NOTICE').read_bytes()
         assert 'ctm_checkers/stack/stack_data.py' in names
-        header = ' '.join(archive.read('ctm_checkers/stack/stack_data.py').decode().split('"""')[1].split())
-    assert 'License: AGPL-3.0-or-later\n' in metadata
-    assert not re.search(r'(?<!A)GPL-3\.0|General Public License v3 or later \(GPLv3', metadata), metadata   # no second licence
+        header = ' '.join(archive.read('ctm_checkers/stack/stack_data.py').decode().split('\nSTACK_COMMIT = ')[0].split())
+    assert 'License: AGPL-3.0-or-later AND GPL-3.0-or-later\n' in metadata
+    assert 'Classifier: License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)\n' in metadata
+    assert 'Classifier: License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)\n' in metadata
     assert gpl == build.GPL_TEXT.read_bytes() and gpl.startswith(b'                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007')
     assert f'{dist}/LICENSE' in names                              # the AGPL, too
-    for notice in ('University of Edinburgh', 'Aalto University', '33383047af39', 'licensed AGPL-3.0-or-later'):
+    for notice in ('SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later', 'University of Edinburgh',
+                   'Aalto University', '33383047af39', 'GPL-3.0-STACK.txt', 'the terms of both licences apply'):
         assert notice in header, notice
-    for combination in ('section 13', 'AND GPL-3.0-or-later', 'both licences'):
-        assert combination not in header, combination
     base_wheel = (build.OUT / manifest['wheel']).read_bytes()
     with zipfile.ZipFile(io.BytesIO(base_wheel)) as archive:
-        assert 'License: AGPL-3.0-or-later\n' in archive.read(f'ctm_checkers-{version}.dist-info/METADATA').decode()
+        metadata = archive.read(f'ctm_checkers-{version}.dist-info/METADATA').decode()
         assert not any('GPL-3.0-STACK' in name or 'stack_data' in name for name in archive.namelist())
         assert archive.read(f'ctm_checkers-{version}.dist-info/licenses/NOTICE') == (ROOT / 'NOTICE').read_bytes()
-    script_header = ' '.join((build.OUT / manifest['parts']['stack']['script']).read_text()[:1500].split())
-    assert 'Every file of the wheel is licensed AGPL-3.0-or-later' in script_header and 'stack_data.py' in script_header
-    assert 'section 13' not in script_header and 'AND GPL' not in script_header
+    assert 'License: AGPL-3.0-or-later\n' in metadata
+    assert not re.search(r'(?<!A)GPL-3\.0|General Public License v3 or later \(GPLv3', metadata), metadata   # no second licence
+    script_header = ' '.join((build.OUT / manifest['parts']['stack']['script']).read_text()[:2000].split('*/')[0].split())
+    for needed in ('licensed AGPL-3.0-or-later AND GPL-3.0-or-later', 'stack_data.py', 'GPL-3.0-STACK.txt', 'NOTICE'):
+        assert needed in script_header, needed
+    base_header = (build.OUT / manifest['script']).read_text()[:1000].split('*/')[0]
+    assert 'AGPL-3.0-or-later' in base_header and 'AND GPL' not in base_header
+    assert (build.BASE_LICENCE, build.STACK_LICENCE) == ('AGPL-3.0-or-later', 'AGPL-3.0-or-later AND GPL-3.0-or-later')
 
 
 def test_the_extension_folder_ships_the_licence_texts_for_quarto_add_users():
@@ -112,16 +118,6 @@ def test_the_extension_folder_ships_the_licence_texts_for_quarto_add_users():
     assert (folder / 'LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes()
     assert (folder / 'NOTICE').read_bytes() == (ROOT / 'NOTICE').read_bytes()
     assert (folder / build.GPL_NAME).read_bytes() == build.GPL_TEXT.read_bytes()
-
-
-def test_every_ctm_file_that_names_stack_carries_the_agpl_line_and_no_combination_wording():
-    stack = ROOT / 'src' / 'ctm_checkers' / 'stack'
-    for name in ('stack_data.py', 'stack_forbidden_data.py', 'stack_protected_data.py', 'stack_units_data.py',
-                 'qtest.py', 'forbidden.py', 'admission.js'):
-        text = (stack / name).read_text(encoding='utf-8')
-        assert 'SPDX-License-Identifier: AGPL-3.0-or-later' in text[:400], name
-        assert 'section 13' not in text and 'both licences' not in text and 'AND GPL' not in text, name
-    assert build.STACK_LICENCE == 'AGPL-3.0-or-later'
 
 
 def test_the_page_script_carries_the_committed_wheel():

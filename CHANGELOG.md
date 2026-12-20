@@ -26,6 +26,18 @@ Two of the 9,500 golden records change, in `math_exercise/requests-math-exercise
 
 - **The model answer of a drag-and-drop input is checked when the page is built. No verdict changes (no golden row changes).** Before, the build ran only the teacher's tests of a drag-and-drop question. A model answer that the page cannot accept was found only when a student pressed Check: an item used twice without `clone`, a key that is not an item, a column too few, more cells than rows, or an order that breaks `depends`. Now the model answer of each input is graded as a student's answer, with the request the page sends, before the tests run. If it does not earn full credit, the build stops and names the input. An input with only `depends` has no model answer to check. Mode custom is still left to the teacher's checker and tests. A question without tests runs no native Python, so give it at least one test to have it checked. A test answer that names a column twice now gives a clear error instead of a crash. See `tests/test_parsons_authored.py`.
 
+### Notices
+
+- **The modules that hold STACK's data or a port of its code are licensed `AGPL-3.0-or-later AND GPL-3.0-or-later`** (decision of AC,
+  20 December 2026; 0.13.0 had tagged them `AGPL-3.0-or-later` alone). `stack_data.py`, `stack_forbidden_data.py`, `stack_protected_data.py`,
+  `stack_units_data.py`, `qtest.py`, `forbidden.py` and `admission.js` carry `SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later`
+  and say that the terms of both licences apply. The STACK wheel and `ctm-checkers-stack.js`, which hold them, have the same licence (the
+  wheel's METADATA names both and has the GPL classifier again). The base wheel, `ctm-checkers.js` and the other modules stay
+  `AGPL-3.0-or-later`. STACK's copyright lines, the pin and `GPL-3.0-STACK.txt` are unchanged. `tools/stack_native/stack_input_data.py`
+  writes the new headers (`--check` agrees); NOTICE and the README say which files carry which licence; `tests/test_notices.py` and
+  `tests/test_build.py` keep the headers, NOTICE and the wheels' metadata in step. No grading changes; the STACK wheel and its page script
+  are rebuilt.
+
 ## 0.22.0 (Unreleased)
 
 ### Grading changes
