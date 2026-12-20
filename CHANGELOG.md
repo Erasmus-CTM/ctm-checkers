@@ -30,6 +30,10 @@ diff (docs/goldens.md).
 
 One of the 9,500 golden records changes. For the key `(x+1)*(x+2)`, the factored answer `(-x-1)*(-x-2)` now earns full marks (previously `not_form`, zero marks). No STACK results change.
 
+### Features
+
+- **A computed key that disagrees with the model's answer has a fixed marker.** In generated practice, the error now starts with `[ctm:key-mismatch] `, followed by the same English text as before. math-exercise can recognise it without depending on the wording. Code that catches `ValueError` keeps working. See `tests/test_generated_keys.py`.
+
 ## 0.21.0 (Unreleased)
 
 ### Features

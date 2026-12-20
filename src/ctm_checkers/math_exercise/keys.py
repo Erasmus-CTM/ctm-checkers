@@ -4,6 +4,17 @@ import sympy as sp
 from .generated import parse_math, symbols, admit_generated_check
 from .checks import check
 
+
+KEY_MISMATCH = '[ctm:key-mismatch] '
+
+
+class KeyMismatch(ValueError):
+    """The computed key does not accept the model's answer. The message starts with KEY_MISMATCH, a stable token that the
+    page matches instead of the English text after it; a caller that catches ValueError keeps working."""
+
+    def __init__(self, text='Computed key disagrees with model answer'):
+        super().__init__(KEY_MISMATCH + text)
+
 _OPERATIONS = {
     'value': {'expr'}, 'simplify': {'expr'}, 'expand': {'expr'}, 'factor': {'expr'},
     'diff': {'expr', 'var', 'order'}, 'integrate': {'expr', 'var', 'lower', 'upper'},
@@ -98,5 +109,5 @@ def compute_key(request):
                 raise ValueError('Invalid numeric precision: ' + name)
             precision[name] = value
     checked = check({**dict(reject='', tolerance='', decplaces='', sigfigs='', form='', partial_credit=False, form_credit=0.5), **precision, **admitted, 'generated': True})
-    if checked.get('status') != 'correct': raise ValueError('Computed key disagrees with model answer')
+    if checked.get('status') != 'correct': raise KeyMismatch()
     return {'key': key, 'computed': True}

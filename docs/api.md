@@ -387,6 +387,11 @@ like every component.
 `math_exercise.compute_key(request)` (also the browser call of that name) accepts
 `{recipe, answer, vars, mode}` and returns `{key, computed: true}`. It raises on
 an invalid recipe, a missing component or disagreement with the model answer.
+A disagreement raises `KeyMismatch` (`ctm_checkers.math_exercise.keys`, a
+`ValueError`), whose message is the stable token `[ctm:key-mismatch] `
+followed by the English text `Computed key disagrees with model answer`: the
+page matches the token, not the text. Other errors of `compute_key` carry
+no token.
 Comparison uses the existing `math_exercise.check`; authored grading is unchanged.
 In `numeric` mode the request may carry the field's `tolerance`, `decplaces` or
 `sigfigs` (strings, as in `check`), and the model's answer is compared with the
