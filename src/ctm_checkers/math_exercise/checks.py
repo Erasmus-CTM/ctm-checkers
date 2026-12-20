@@ -36,9 +36,13 @@ def non_finite(*exprs):
 
 def same_non_finite(a, b):
     """oo, -oo and zoo equal only themselves. The difference of two infinities
-    is not a number, so the difference tests below cannot decide these."""
+    is not a number, so the difference tests below cannot decide these. A sum
+    whose terms do not tend to 0 has no value and equals nothing (SymPy's own
+    evaluation of Sum((-1)**n*n/(n + 1000), (n, 1, oo)) runs without end)."""
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         return False        # a matrix or a set is graded by the usual test only
+    if _terms_stay_large(a) or _terms_stay_large(b):
+        return False
     a, b = _evaluated(a), _evaluated(b)
     return bool(a == b) and not a.has(S.NaN)
 
@@ -308,6 +312,10 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
         return False                # a matrix: graded as before, wrong
     if beyond_range(a) or beyond_range(b):
         return bool(a == b)         # an exponent or a function's argument beyond the range of a float (9^9^9^9): only the same expression
+    if _terms_stay_large(a) or _terms_stay_large(b):
+        # a sum whose terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value, and reading it can run without end: the
+        # callers grade an answer like this wrong, and a key like this is an error (only_answer_fails)
+        raise ValueError("a sum with no value")
     if not has_decimals(student, correct, a, b):
         if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
             return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
@@ -785,6 +793,8 @@ def ungraded_field(request, result, key_value=False):
         if not values or any(value is S.NaN for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
         if mode == "numeric" and not beyond_range(values[0]):
+            if _terms_stay_large(values[0]):
+                raise ValueError("a sum with no value")         # (whose numerical reading can run without end)
             complex(evaluated_if_unbounded(values[0]).evalf())
             _check_key_precision(request, local)
         if key_value and mode != "numeric" and any(has_no_value(value) for value in values):
@@ -896,13 +906,18 @@ def _graded(request):
                 return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
             # a key that diverges is the infinity it stands for. The key comes first: only a key that has no value is an error.
+            # A sum whose terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value; its numerical reading can run without end.
             try:
+                if _terms_stay_large(_mc):
+                    raise ValueError("a sum with no value")
                 _mc = evaluated_if_unbounded(_mc)
                 ec = _mc.evalf()
                 cv = complex(ec)
             except Exception:
                 return {"status": "error", "message": "the key could not be evaluated"}      # an integral, sum or limit SymPy cannot decide
             try:
+                if _terms_stay_large(_ms):
+                    raise ValueError("a sum with no value")
                 _ms = evaluated_if_unbounded(_ms)
                 es = _ms.evalf()
             except Exception:

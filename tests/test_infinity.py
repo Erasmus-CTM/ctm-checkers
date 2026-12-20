@@ -197,20 +197,33 @@ class InfinityAsALimitTests(unittest.TestCase):
                    '    blank = check(dict(base, mode="equivalent", student="", correct=key))["status"]\n'
                    '    wrong = check(dict(base, mode="equivalent", student="1e999999999", correct=key))["status"]\n'
                    '    refused = refused_keys({"mode": "equivalent"}, [key])\n'
-                   '    out.append([blank, wrong, refused, time.perf_counter() - start])\n'
+                   '    if key in no_value:\n'
+                   '        # (numeric mode reads the value of the key, and of the answer, numerically)\n'
+                   '        refused += refused_keys({"mode": "numeric"}, [key])\n'
+                   '        answers = [check(dict(base, mode=mode, student=key + more, correct="-1/4" + more))["status"]\n'
+                   '                   for mode, more in (("numeric", ""), ("equivalent", ""), ("set", ", 1"))]\n'
+                   '    else:\n'
+                   '        answers = []\n'
+                   '    out.append([blank, wrong, refused, answers, time.perf_counter() - start])\n'
                    'print(json.dumps(out))')
         source = os.environ.get("CTM_CHECKERS_WHEEL") or str(ROOT / "src")
         try:
             done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys, no_value]), capture_output=True,
-                                  text=True, timeout=60, env=dict(os.environ, PYTHONPATH=source))
+                                  text=True, timeout=90, env=dict(os.environ, PYTHONPATH=source))
         except subprocess.TimeoutExpired:
-            self.fail('the checks took more than a minute')
+            self.fail('the checks took more than a minute and a half')
         results = json.loads(done.stdout)
         self.assertEqual(len(results), len(keys + no_value))
-        for key, (blank, wrong, refused, seconds) in zip(keys + no_value, results):
+        for key, (blank, wrong, refused, answers, seconds) in zip(keys + no_value, results):
             with self.subTest(key=key):
-                self.assertEqual((blank, wrong, refused), ('empty', 'wrong', [[key, 'error']] if key in no_value else []))
-                self.assertLess(seconds, 2)
+                self.assertEqual((blank, wrong), ('empty', 'wrong'))
+                if key in no_value:
+                    # refused in the equivalent and the numeric mode, and wrong as an answer in the numeric, equivalent and set modes
+                    self.assertEqual((refused, answers), ([[key, 'error'], [key, 'error']], ['wrong', 'wrong', 'wrong']))
+                    self.assertLess(seconds, 4)
+                else:
+                    self.assertEqual(refused, [])
+                    self.assertLess(seconds, 2)
         # a sum of few terms, or one to infinity whose terms have a rational ratio, is still read (Sum((-1)**n*n, (n, 0, oo)) has
         # no value: its terms do not tend to 0)
         from ctm_checkers.math_exercise.authored import refused_keys
