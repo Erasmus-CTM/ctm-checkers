@@ -48,6 +48,18 @@ def test_the_unevaluated_classes_are_the_same_operation():
     assert verdict('2*x', 'diff(x^2, x)', forbid_calls='Derivative') == refused('Derivative')
 
 
+@pytest.mark.parametrize('key,answer,forbid', [
+    ('2*x', 'idiff(y - x^2, y, x)', 'diff'),
+    ('2*x', 'differentiate_finite(x^2, x)', 'diff'),
+    ('0', 'limit_seq(1/n, n)', 'limit'),
+    ('0', 'line_integrate(x, Curve([E**t + 1, E**t - 1], (t, 0, log(2))), [x, y])', 'integrate'),
+])
+def test_other_functions_that_do_the_same_operation_are_refused(key, answer, forbid):
+    assert verdict(key, answer, forbid_calls=forbid) == refused(forbid)
+    if not answer.startswith('line_integrate'):
+        assert verdict(key, answer)['status'] == 'correct'
+
+
 def test_a_call_without_brackets_or_inside_an_answer_is_refused():
     # Implicit application: `diff x^2` is read as diff(x^2), which is 2*x.
     assert verdict('2*x', 'diff x^2', forbid_calls='diff') == refused('diff')
@@ -100,9 +112,12 @@ def test_the_option_is_a_text_or_a_list_of_names():
 
 
 def test_a_faulty_key_is_still_reported():
-    # As for a blank or unreadable answer, a key that cannot be evaluated is the author's error.
-    result = verdict('Sum((-1)**n, (n, 0, oo))', 'Sum((-1)**n, (n, 0, oo))', forbid_calls='sum')
-    assert result['status'] == 'error'
+    # As for a blank or unreadable answer, a key that cannot be read or evaluated is the author's error. (In the equivalent, exact
+    # and set modes the key's sums are not worked out for a refused answer, as for a blank one: the build refuses a key such as
+    # Sum((-1)**n, (n, 0, oo)). Numeric mode reads the key's value for every answer.)
+    for key, more in (('1e999999999', {}), ('2*x +', {}), ('Sum((-1)**n, (n, 0, oo))', {'mode': 'numeric'})):
+        result = verdict(key, 'diff(x^2, x)', forbid_calls='diff', **more)
+        assert result['status'] == 'error', (key, result)
 
 
 def test_the_page_call_carries_the_option():

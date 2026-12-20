@@ -25,8 +25,8 @@ pip, both land in one folder. The two engines never import each other (H2).
 contract level (now the string `"1.3"`). A major level marks an incompatible
 change; a minor level adds contracts. ctm-libs accepts an API-1 consumer
 with 1.3, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`
-and math-exercise requires 1.2 for the options of that level and 1.3 for
-`forbid_calls`.
+and math-exercise requires 1.2 for the options of that level, and must
+require 1.3 when a page sets `forbid-calls`.
 Python 3.9 or later; SymPy 1.13 or later (the tables are
 recorded with 1.13.3, the version Pyodide ships); NetworkX for graph answers.
 
@@ -179,9 +179,10 @@ calls a listed function gives `{"status": "rejected", "score": 0.0,
 key; `call` is the name as the request lists it. A call is the name of a
 function of the parser's namespace in the answer's text, with brackets or
 without (`diff x^2` is read as `diff(x^2)`). Each of these names also
-forbids SymPy's other spellings of the same operation: `diff` and
-`Derivative`, `integrate` and `Integral`, `limit` and `Limit`, `sum`,
-`summation` and `Sum`, `product` and `Product`. A listed name that is no
+forbids SymPy's other spellings of the same operation: `diff`,
+`Derivative`, `idiff` and `differentiate_finite`; `integrate`, `Integral`
+and `line_integrate`; `limit`, `Limit` and `limit_seq`; `sum`, `summation`
+and `Sum`; `product` and `Product`. A listed name that is no
 function of the namespace never matches; a variable of the exercise is
 never a call. An entry that is not a name (`d/dx`) is an error. The key is
 never checked against `forbid_calls`, and the build's check of the author's

@@ -10,9 +10,9 @@ not define is a symbol or an unknown function, so a listed name that is not a fu
 # The spellings of one operation: forbidding one forbids them all. SymPy keeps the class unevaluated (Derivative(x^2, x)),
 # and the comparison with the key would evaluate it.
 _SPELLINGS = (
-    frozenset(("diff", "Derivative")),
-    frozenset(("integrate", "Integral")),
-    frozenset(("limit", "Limit")),
+    frozenset(("diff", "Derivative", "idiff", "differentiate_finite")),
+    frozenset(("integrate", "Integral", "line_integrate")),
+    frozenset(("limit", "Limit", "limit_seq")),
     frozenset(("sum", "summation", "Sum")),
     frozenset(("product", "Product")),
 )
