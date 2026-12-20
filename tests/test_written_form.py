@@ -587,6 +587,7 @@ class DecimalKeyTests(unittest.TestCase):
         self.assertEqual(status('exp(0.1*x)/2', 'exp(0.2*x)/2', **v), 'wrong')
 
     def test_exact_mode_counts_only_whole_number_fractions_as_unreduced(self):
+        self.assertEqual(status('2/4', '2/4', mode='exact'), 'not_exact')
         for key in ('1.5/x', 'x/2.5', '0.5*x/2', '2.5/10', '(x+0.5)/2'):
             with self.subTest(key=key):
                 self.assertEqual(status(key, key, mode='exact', vars='x'), 'correct')

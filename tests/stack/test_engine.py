@@ -134,6 +134,13 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(integral["passed"])
         self.assertEqual([row["testcase"] for row in integral["results"] if not row["passed"]], ["1", "2"])
 
+    def test_forbidden_words_respect_case(self):
+        from ctm_checkers.stack.engine import _input_validation
+        inp = {"insertstars": 0, "forbidwords": ["X"], "forbidfloat": False,
+               "requirelowestterms": False, "type": "algebraic"}
+        self.assertTrue(_input_validation(inp, "x", {}, {})[0]["valid"])
+        self.assertFalse(_input_validation(inp, "X", {}, {})[0]["valid"])
+
     def test_requirelowestterms_validates_written_numeric_fractions(self):
         from ctm_checkers.stack.engine import _input_validation
         inp = {"insertstars": 0, "forbidwords": [], "forbidfloat": False,

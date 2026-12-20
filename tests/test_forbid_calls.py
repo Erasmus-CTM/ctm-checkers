@@ -140,3 +140,8 @@ def test_question_tests_grade_with_the_option_and_the_key_check_ignores_it():
     assert refused_keys(options, ['integrate(x^2, (x, 0, 1))']) == []
     with pytest.raises(ValueError, match='forbid-calls'):
         run_question(question(**{'forbid-calls': 'd/dx', 'tests': tests}), '.')
+
+
+@pytest.mark.parametrize('constant', ['pi', 'E', 'I', 'GoldenRatio'])
+def test_constants_are_not_calls(constant):
+    assert verdict(constant, constant, forbid_calls=constant)['status'] == 'correct'

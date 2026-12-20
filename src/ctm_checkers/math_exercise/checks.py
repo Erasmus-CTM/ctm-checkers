@@ -663,16 +663,15 @@ def _built_at_once(term, n):
 
 def _ratio_slow_to_find(term, n):
     """True if SymPy takes long to find the ratio of two neighbouring terms (hypersimp): an argument of a factorial, gamma,
-    binomial, rf, ff, factorial2, catalan or beta in the term adds a number above 200 in absolute value, or has n times a
-    number above 20. Finding the ratio took 3 seconds for binomial(n, 1000) and half a minute or more for factorial(n + 3000)
-    or binomial(n, 3000); deciding Sum(1/factorial(100*n), (n, 0, oo)) took 9 seconds. Up to these bounds it takes less than
-    half a second (binomial(n, 200), binomial(20*n, n)/2**(20*n))."""
+    binomial, rf, ff, factorial2, catalan or beta in the term adds a number above 250 in absolute value, or has n times a
+    number above 25. Finding the ratio took 3 seconds for binomial(n, 1000) and half a minute or more for factorial(n + 3000)
+    or binomial(n, 3000); deciding Sum(1/factorial(100*n), (n, 0, oo)) took 9 seconds. The bounds allow binomial(n, 250) and binomial(25*n, n)."""
     from sympy import FallingFactorial, RisingFactorial, beta, binomial, catalan, factorial, factorial2, gamma
     for function in term.atoms(factorial, factorial2, gamma, binomial, RisingFactorial, FallingFactorial, catalan, beta):
         for argument in function.args:
             for summand in Add.make_args(argument):
                 number, rest = summand.as_coeff_Mul()
-                if abs(number) > (20 if rest.has(n) else 200):
+                if abs(number) > (25 if rest.has(n) else 250):
                     return True
     return False
 
@@ -845,16 +844,19 @@ def ungraded_field(request, result, key_value=False):
 def check(request):
     """The grade of a typed answer. A wrong answer that SymPy read in another way than the student meant (a lone e, a missing *)
     also carries a hint (hints.py); the grade is the same."""
-    result = _graded(request)
+    parsed = []
+    result = _graded(request, parsed)
     if result.get("status") == "wrong" and "domain" not in result and request.get("mode") not in ("string", "string_ci"):
         try:
-            result.update(hint(request["student"], request["correct"], request["vars"]))
+            note = hint(request["student"], request["correct"], request["vars"])
+            if note.get("hint") != "euler-e" or any(str(symbol) == "e" for item in parsed for symbol in item.free_symbols):
+                result.update(note)
         except Exception:
             pass                # (a hint is never needed for the grade)
     return result
 
 
-def _graded(request):
+def _graded(request, parsed):
     if request.get("generated") is True:
         from .generated import admit_generated_check
         admit_generated_check(request)
@@ -889,6 +891,7 @@ def _graded(request):
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
             try:
                 s_items = [parse_checked(p, _local) for p in s_parts]
+                parsed.extend(s_items)
             except CannotCheck:
                 return ungraded_field(request, {"status": "wrong", "score": 0.0})
             c_items = [parse_checked(p, _local) for p in c_parts]
@@ -928,6 +931,7 @@ def _graded(request):
         _check_written_limits(request, _plain)
         try:
             _ms = parse_checked(request["student"], _local, numeric=mode == "numeric")
+            parsed.append(_ms)
         except CannotCheck:
             return ungraded_field(request, {"status": "wrong", "score": 0.0})
         _mc = _ms if request["student"] == request["correct"] else parse_checked(request["correct"], _local, numeric=mode == "numeric")

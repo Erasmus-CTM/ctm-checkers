@@ -251,6 +251,8 @@ the captured tables alone, every mutation on the suites recorded here. Rows
 that differ (captured tables: 1637 rows; recorded: `rounding`,
 `requests-supplement` and `namespace`, 1109 rows):
 
+Two rules have dedicated tests because the table rows can fail earlier for another reason. DecimalKeyTests checks an identical unreduced key and answer. EngineTests checks that forbidding X leaves x available. Each test must fail when its corresponding rule is removed.
+
 | Mutation | Captured | Recorded |
 |---|---|---|
 | the exact rounding of numeric mode rounds half down instead of half up (U1) | 13 | 2 |
@@ -261,7 +263,6 @@ that differ (captured tables: 1637 rows; recorded: `rounding`,
 | a custom result's `show_score` ignored | 167 | 5 |
 | `assess_basis` without its independence factor | 10 | 1 |
 | set answers: extra items not counted | 1 | 2 |
-| exact mode: unreduced fractions not caught | 1 | 3 |
 | `correct` only at a score of exactly 1 | 0 | 1 |
 | the checker namespace with SymPy's `floor` and `gcd` | 0 | 1 |
 | the dunder rule also on string answers | 0 | 1 |
@@ -301,7 +302,6 @@ the first row that differs). Rows that differ in all (of 5,969), by table:
 | `forbidfloat` ignored | 11 | questions-library 8, questions-helm 1, questions-course 2 |
 | the 1,200-character input limit raised to 1,400 | 107 | probe-questions 11, questions-project 41, questions-library 31, questions-helm 7, questions-course 8, supplement 9 |
 | the card's JSON without `<` escaped | 46 | questions-project 16, questions-library 25, questions-helm 2, questions-course 3 |
-| forbidden words compared with their case | 1 | supplement |
 | lowest terms: two negative numbers accepted | 1 | supplement |
 | a numerical input accepts a non-number | 1 | supplement |
 | the matrix limit raised from 64 to 65 entries | 1 | supplement |

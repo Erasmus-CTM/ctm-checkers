@@ -19,6 +19,11 @@ def status(mode, student, correct, **more):
 
 
 class InfinityTests(unittest.TestCase):
+    def test_alternating_sums_with_moderate_factorial_offsets(self):
+        for term in ('binomial(n,250)', 'factorial(n+250)', 'binomial(25*n,n)'):
+            with self.subTest(term=term):
+                self.assertEqual(status('equivalent', f'Sum((-1)**n*{term},(n,0,oo))', '1'), 'wrong')
+
     def test_an_infinity_equals_itself_in_every_mode(self):
         for mode in MODES:
             for student, correct in [('oo', 'oo'), ('inf', 'inf'), ('inf', 'oo'), ('oo', 'inf'),
@@ -187,7 +192,7 @@ class InfinityAsALimitTests(unittest.TestCase):
                 'Sum((-1)**n*n/((n-20000)*(n+20)), (n, 20001, oo))', 'Sum(1/2**n, (n, 10**100, oo))',
                 # These are kept without being worked out, as before the build checked keys: SymPy's evaluation of the first two
                 # ran without end, and working out the ratio of the terms of the last two took more than half a minute and 9 seconds.
-                'Sum((-1)**n*factorial(n)/(n-20000), (n, 20001, oo))', 'Sum(1/(n-20000)**2, (n, 0, oo))',
+                'Sum((-1)**n*2**n/(n-10**12), (n, 10**12+1, oo))', 'Sum(1/(n-20000)**2, (n, 0, oo))',
                 'Sum((-1)**n*binomial(n, 3000), (n, 0, oo))', 'Sum(1/factorial(100*n), (n, 0, oo))']
         # Sums whose terms change sign and do not tend to 0 have no value and are refused at the build, at once: SymPy's
         # numerical reading of the first ran without end, and read the second as a number; its evaluation of the next four ran
