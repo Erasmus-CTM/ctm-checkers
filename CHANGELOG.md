@@ -41,7 +41,8 @@ Two of the 9,500 golden records change, in `math_exercise/requests-math-exercise
   `src/`, `tests/` and `tools/` that named a finding now give the version that brought the behaviour (for example "Since ctm-checkers 0.9.0,
   `checkanswertype` refuses an answer of another type"), and so do the headers of the generated STACK data modules
   (`tools/stack_native/stack_input_data.py --check` agrees). `tools/stack_native/check_reference_migration.py` names its function `check` and
-  prints "Migration checked"; its step in `native-stack.yml` is "Check the STACK 4.14 reference migration against original source". The
+  prints "Migration checked"; its step in `native-stack.yml` is "Check the STACK 4.14 reference migration against original source", and
+  the steps that check STACK's input data and validation name the versions that brought them (0.3.0 and 0.6.0). The
   READMEs of `examples/stack/` and the provenance of the golden tables describe the probes as an earlier set written in October 2026
   (`tests/golden/PROVENANCE.md` is rewritten by `tools/golden.py`). The new `tests/test_public_text.py` reads every text file in Git, except
   this CHANGELOG and stack-sympy's port regression cases (a byte-for-byte copy), and fails on the name of a review or a finding label. No

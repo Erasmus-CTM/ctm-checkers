@@ -56,7 +56,7 @@ def test_tracked_text_names_no_review_and_no_finding_label():
 
 
 def test_the_check_finds_the_word_and_the_labels_and_allows_the_pinned_folder():
-    label, other = '(%s%02d)' % ('N', 9), '%s-%d' % ('MATH', 10)   # built from parts, as WORD
+    label, other = '(%s%02d)' % ('N', 0), '%s-%d' % ('MATH', 0)   # numbers that name no finding, built from parts as WORD
     assert findings(f'An {WORD.capitalize()} found it {label}.\nSee {other}.') == [
         (1, WORD.capitalize()), (1, label), (2, other)]
     assert findings('docs/consolidation/stack-sympy-' + WORD + '-2026-10/probes/q') == []
