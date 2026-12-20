@@ -188,6 +188,24 @@ never checked against `forbid_calls`, and the build's check of the author's
 own answers (`refused_keys`) ignores it. The string modes and `check_custom`
 do not read it.
 
+A `wrong` result of `check` (set, numeric, equivalent and exact modes) may
+carry a hint when SymPy read the answer in another way than the student
+probably meant (`hints.py`). The grade is the same; the page shows the hint
+as a sentence in the student's language (ctm-libs' math-exercise catalogue,
+`hintEulerE` and `hintMissingTimes`). At most one:
+
+- `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a
+  variable, and the exercise has no variable `e` (`e^x` for `exp(x)`;
+  Euler's number is `E` or `exp(1)`).
+- `"hint": "missing-times", "name": "xsin"`: a name of the answer is a
+  variable joined to a function (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to
+  another variable that SymPy does not split off (`x_1x_2`, `rtheta`; `xy` is
+  read as `x*y` for the variables `x` and `y`). `name` is the name as typed.
+
+`euler-e` comes first. A name that the key also has gives no hint. A
+result with `domain` (`check_domain`), and every other status, has none
+(in numeric mode `e^2` has no value: an `error`, without a hint).
+
 ## Python API
 
 ### STACK preparation and presentation (API 1.1)

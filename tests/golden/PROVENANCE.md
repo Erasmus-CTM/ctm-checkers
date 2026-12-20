@@ -119,3 +119,4 @@ those of the table.
 - SMALL-VALUES: ctm-checkers 0.15.0 (Python 3.13); rows naming it: `math_exercise/requests-supplement.jsonl` 1.
 - STACK-BASIS-FEEDBACK: ctm-checkers 0.19.0 (Python 3.13); rows naming it: `stack/questions-course.jsonl` 40.
 - WRITTEN-FORM: ctm-checkers 0.18.0 (Python 3.13); rows naming it: `math_exercise/requests-math-exercise.jsonl` 4, `math_exercise/requests-supplement.jsonl` 1.
+- WRONG-ANSWER-HINTS: ctm-checkers 0.23.0 (Python 3.13); rows naming it: `math_exercise/requests-math-exercise.jsonl` 2.
