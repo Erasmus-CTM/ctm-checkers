@@ -414,6 +414,30 @@ class ScreeningTests(QuickTestCase):
                  ('equivalent', 'tan(x)', 'sin(x)/cos(x)', {'vars': 'x'})]
         self.assertQuick(cases, ['correct'] * len(cases))
 
+    # Formulas undefined at one of the points (3*x - 2 is 0 at x = 2/3, 4*x + 7 at x = -7/4, 10*x - 17 at x = 17/10)
+    UNDEFINED_AT_A_POINT = [
+        ('1/(x - 2/3)', '3/(3*x - 2)', 'x'), ('-3/(2 - 3*x)', '3/(3*x - 2)', 'x'), ('2 + 7/(3*x - 2)', '(6*x + 3)/(3*x - 2)', 'x'),
+        ('1/(9*x^2 - 12*x + 4)', '1/(3*x - 2)^2', 'x'), ('1/4 - 7/(4*(4*x + 7))', 'x/(4*x + 7)', 'x'),
+        ('2*cos(x)/(8*x + 14)', 'cos(x)/(4*x + 7)', 'x'), ('-exp(x)/(2 - 3*x)', 'exp(x)/(3*x - 2)', 'x'),
+        ('2*sin(t)/(6*t - 4)', 'sin(t)/(3*t - 2)', 't'), ('sin(10*x - 17)/(10*x - 17)', 'sin(17 - 10*x)/(17 - 10*x)', 'x'),
+        ('tan(3*x - 2)/(3*x - 2)', 'sin(3*x - 2)/(cos(3*x - 2)*(3*x - 2))', 'x')]
+
+    def test_a_point_where_the_formula_is_undefined_decides_nothing(self):
+        cases = [('equivalent', answer, key, {'vars': v}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        cases += [('set', answer + ', 1', key + ', 1', {'vars': v}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        cases += [('equivalent', answer, key, {'vars': v, 'decimals': 'exact'}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        # (with a decimal in it, `decimals: exact` compares the rationals the decimals are written as)
+        cases += [('equivalent', '1.5/(1.5*x - 1)', '3/(3*x - 2)', {'vars': 'x', 'decimals': 'exact'}),
+                  ('equivalent', '-0.5/(2/3 - x)', '1.5/(3*x - 2)', {'vars': 'x', 'decimals': 'exact'}),
+                  ('equivalent', '1.5/(1.5*x - 1)', '3/(3*x - 2)', {'vars': 'x'})]
+        self.assertQuick(cases, ['correct'] * len(cases))
+
+    def test_a_formula_of_very_many_digits_at_a_point_is_still_read_quickly(self):
+        tower = '((x**2 + 1)**10000 + 1)**10000'
+        cases = [('equivalent', tower + '/(3*x - 2)', '-' + tower + '/(2 - 3*x)', {'vars': 'x'}),
+                 ('equivalent', tower + '/(3*x - 2)', 'x', {'vars': 'x'}), ('equivalent', tower, 'x', {'vars': 'x'})]
+        self.assertQuick(cases, ['correct', 'wrong', 'wrong'])
+
     def test_the_points_respect_what_is_known_about_a_variable(self):
         cases = [('equivalent', 'x', 'sqrt(x**2)', {'vars': 'x positive'}), ('equivalent', 'Abs(x)', 'sqrt(x**2)', {'vars': 'x real'}),
                  ('equivalent', '1', '(-1)**(2*n)', {'vars': 'n integer'}), ('equivalent', '0', 'sin(pi*n)', {'vars': 'n integer'}),

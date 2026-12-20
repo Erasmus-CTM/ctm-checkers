@@ -7,7 +7,7 @@ import sys
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, evaluate, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .calls import forbidden_call, forbidden_calls
@@ -159,14 +159,32 @@ def _points_for(symbol):
 
 def _read_at(expression, at):
     """The value of the expression at the point, read at 30 digits, or None when it is not a finite number read to at least
-    about 20 digits there (undefined, infinite, or a cancellation that the evaluation could not resolve)."""
+    about 20 digits there (undefined, infinite, or a cancellation that the evaluation could not resolve).
+
+    The point is put in exactly, so that a factor that is 0 there (3*x - 2 at x = 2/3) is exactly 0 and the expression
+    undefined (zoo or nan). Read with the point as a decimal instead, such a factor is a tiny number that depends on the
+    working precision, and 3/(3*x - 2) and -3/(2 - 3*x) read as +1.2e147 and -1.2e147. Only where the exact value would be a
+    number of very many digits ((x**2 + 1)**10000 + 1)**10000) is the point put in as a decimal, and then the reading counts
+    only when it does not change with the working precision, as it does at a pole."""
     if beyond_range(expression, at):
         return None
     try:
-        value = expression.evalf(30, subs=at)
+        with evaluate(False):
+            exact = expression.xreplace(at)
+        if too_big_power(exact):
+            value = expression.evalf(30, subs=at)
+            if not (isinstance(value, Expr) and value.is_number):
+                return None
+            again = expression.evalf(30, subs=at, maxn=200)
+            if not (isinstance(again, Expr) and again.is_number) \
+                    or abs(value - again) > _SCREEN_DIFFERENCE * max(S.One, abs(value), abs(again)):
+                return None
+        else:
+            value = expression.xreplace(at).evalf(30)
     except Exception:
         return None
-    if not (isinstance(value, Expr) and value.is_number) or value.has(S.NaN, S.ComplexInfinity, S.Infinity, S.NegativeInfinity):
+    if not (isinstance(value, Expr) and value.is_number) \
+            or value.has(S.NaN, S.ComplexInfinity, S.Infinity, S.NegativeInfinity, AccumBounds):
         return None
     if any(f._prec < _SCREEN_PRECISION for f in value.atoms(Float) if f != 0):
         return None
