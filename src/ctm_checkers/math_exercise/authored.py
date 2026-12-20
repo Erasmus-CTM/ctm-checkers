@@ -443,7 +443,10 @@ def run(argv):
             if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
                 if options.get('mode') == 'custom':
                     untested += 1
-                elif not options.get("parsons"):
+                elif options.get("parsons"):
+                    from ..parsons.authored import require_model_answers
+                    require_model_answers(json.loads(options["parsons"]))
+                else:
                     keys = options.get("teacher")
                     if keys is None:
                         keys = _teacher_fields(options.get('question', ''))

@@ -4,6 +4,10 @@ The question's options carry `parsons`, the JSON list of the inputs (name, keys,
 partial, compare; see check.py). A test names the answer of every input in the notation of syntax.py, as YAML: for an
 ordering `[a, c, b]` (the keys in the order the learner has put them), for a grouping or matching `{Even: [a, c], Odd: [b]}`;
 the verdict is expected as in other declarative tests (`expect: correct | wrong | partial`, `score:`).
+
+Before the tests run, the model answer of each input is checked as a learner's answer, with the page's request
+(require_model_answers): one that does not earn full credit, or that the checker refuses, stops the build. Mode custom is
+the exception, as for the other inputs: its checker grades, so the author's tests are the only check.
 """
 import json
 
@@ -39,12 +43,14 @@ def learner_json(spec, text):
     else:
         mapping = parse_mapping(text)
         if len(mapping) != columns:
-            raise ValueError("the test answer needs %d column%s" % (columns, "" if columns == 1 else "s"))
+            raise ValueError("the answer needs %d column%s, it has %d" % (columns, "" if columns == 1 else "s", len(mapping)))
         headers = spec.get("headers")
         names = [str(i + 1) for i in range(columns)] if not headers else list(headers)
         ordered = [None] * columns
         for index, (name, cells) in enumerate(mapping):
             position = names.index(name) if name in names else index
+            if ordered[position] is not None:
+                raise ValueError("the answer names a column twice")
             ordered[position] = cells
         if rows is None:
             used = [[[c for c in cells if isinstance(c, str)]] for cells in ordered]
@@ -54,6 +60,39 @@ def learner_json(spec, text):
     # The widget of an input that clones keeps every item in the available list, and the learner takes copies of them.
     available = list(keys) if clone else [k for k in keys if k not in placed]
     return json.dumps([[{"used": used, "available": available}, 1]], separators=(",", ":"))
+
+
+def _request(spec, text):
+    """The page's request (call `parsons.check`) for the answer `text` of the input `spec`."""
+    return {"mode": "parsons", "student": learner_json(spec, text),
+            "parsons": {k: spec.get(k) for k in ("keys", "columns", "rows", "headers", "clone")},
+            "answer": spec.get("answer", ""), "depends": spec.get("depends", ""),
+            "partial": bool(spec.get("partial", False)), "compare": spec.get("compare", "")}
+
+
+def require_model_answers(specs):
+    """Grade the model answer of each input as the page grades a learner who gives it; stop at one that does not earn full credit.
+
+    `specs` is the list of `parsons`. An input with no answer (graded by `depends` alone) has nothing to check. A question in mode
+    custom is not checked here: its checker grades, and the author's tests are the check."""
+    from .check import check
+    for spec in specs:
+        answer = spec.get("answer")
+        if answer is None or (isinstance(answer, str) and not answer.strip()):
+            continue
+        try:
+            result = check(_request(spec, notation(answer)))
+        except ValueError as error:
+            found = str(error)
+        else:
+            if result["status"] == "correct":
+                continue
+            found = "%s, score %g" % (result["status"], result["score"])
+        shown = notation(answer) if not isinstance(answer, str) else answer.strip()
+        if len(shown) > 120:
+            shown = shown[:117] + "..."
+        raise ValueError("The model answer of {} ({}) does not earn full credit when it is checked as a student's answer ({}). "
+                         "Check the answer against the items and the options of the input.".format(spec.get("name"), shown, found))
 
 
 def run_question(options, base=None):
@@ -67,6 +106,8 @@ def run_question(options, base=None):
     fields = [spec["name"] for spec in specs]
     if len(set(fields)) != len(fields):
         raise ValueError("the drag-and-drop inputs of a question need different names")
+    if options.get("mode") != "custom":
+        require_model_answers(specs)
 
     def grade(payload):
         if options.get("mode") == "custom":
@@ -87,10 +128,7 @@ def run_question(options, base=None):
             raise ValueError("response fixtures need mode custom with a checker")
         checked = {}
         for spec in specs:
-            request = {"mode": "parsons", "student": learner_json(spec, notation(payload["answers"][spec["name"]])),
-                       "parsons": {k: spec.get(k) for k in ("keys", "columns", "rows", "headers", "clone")},
-                       "answer": spec.get("answer", ""), "depends": spec.get("depends", ""),
-                       "partial": bool(spec.get("partial", False)), "compare": spec.get("compare", "")}
+            request = _request(spec, notation(payload["answers"][spec["name"]]))
             try:
                 checked[spec["name"]] = check(request)
             except ValueError as error:

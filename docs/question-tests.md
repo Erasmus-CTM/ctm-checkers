@@ -86,8 +86,18 @@ it matches its own text, but no other answer can be compared with it. `forbid-ca
 this check ignores: a key may call `integrate` while students may not. Question tests grade with it, so a
 test answer such as `raw("diff(x^2, x)")` under `forbid-calls: diff` expects `rejected` for its field (or
 `wrong` for the question). The variants adapter checks
-resolved teacher answers when it generates the variants. Custom graders
-continue to use their own tests.
+resolved teacher answers when it generates the variants.
+
+The check of the teacher's own answers covers the modes equivalent, exact,
+numeric, set, string and string_ci, and drag-and-drop inputs
+(docs/parsons.md). The model answer of each drag-and-drop input is checked
+as a student's answer, with the request the page sends, before the
+question's tests run. An answer that repeats an item without `clone`, uses a
+key that is not an item, or breaks `depends` stops the build. An input with
+only `depends` has no model answer to check. A question without tests runs
+no native Python, so give it at least one test to have its model answers
+checked when the page is built. Mode custom is excluded: its checker decides
+what is right, so the author's tests are the only check.
 
 For an exact answer, keep the key within the learner input limits of 4,096
 characters and 2,048 tokens. Numeric key literals support up to 10,000 digits.
