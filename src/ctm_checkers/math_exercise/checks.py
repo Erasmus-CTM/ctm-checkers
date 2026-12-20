@@ -624,23 +624,52 @@ def _has_limits(e):
     return isinstance(e, Basic) and e.has(Sum, Integral, Limit)
 
 
-def only_answer_has_limits(answer, key):
-    """True if the answer holds a Sum, Integral or Limit and the key holds none: an error raised while the two are compared
-    then comes from the answer."""
-    return _has_limits(answer) and not _has_limits(key)
+def only_answer_fails(answer, key):
+    """True if an error raised while the answer and the key were compared comes from the answer: the answer holds a Sum,
+    Integral or Limit and the key holds none, or the answer has no value (has_no_value) and the key has one
+    (Sum((-1)**n, (n, 0, oo)) for the key Integral(exp(-x), (x, 0, oo))). Called only after such an error, since it
+    evaluates the sums, integrals and limits of both."""
+    if not _has_limits(answer):
+        return False
+    return not _has_limits(key) or (has_no_value(answer) and not has_no_value(key))
+
+
+_FEW_TERMS = 10 ** 4
+
+
+def _read_at_once(expression):
+    """False if the expression holds a sum that SymPy can only read numerically by adding up terms and estimating the rest
+    (Euler-Maclaurin summation), which takes seconds or minutes (Sum(sin(n)/n, (n, 1, oo)), Sum((-1)**n/log(n), (n, 2, oo)),
+    Sum((-1)**n/log(n), (n, 2, 10**6))) and never shows that a sum has no value. A sum of at most 10000 terms is read at
+    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n (Sum((-1)**n, (n, 0, oo)),
+    Sum(1/n**2, (n, 1, oo))): SymPy then finds at once whether it diverges."""
+    from sympy import hypersimp
+    for part in expression.atoms(Sum):
+        if len(part.limits) != 1 or len(part.limits[0]) != 3:
+            return False
+        n, a, b = part.limits[0]
+        if a.is_Integer and b.is_Integer and b - a <= _FEW_TERMS:
+            continue
+        if b is not S.Infinity or not a.is_Integer or hypersimp(part.function, n) is None:
+            return False
+    return True
 
 
 def has_no_value(expression):
     """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: SymPy finds that it diverges without
     tending to an infinity (Sum((-1)**n, (n, 0, oo))) or runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval
-    (Limit(sin(x), x, oo)). One that SymPy only cannot evaluate is not counted."""
+    (Limit(sin(x), x, oo)). One that SymPy only cannot evaluate is not counted, nor is a sum that it could only read by adding
+    up many terms (see _read_at_once)."""
     if not _has_limits(expression):
         return False
     for part in expression.atoms(Sum, Integral, Limit):
         if part.free_symbols or beyond_range(part):
             continue
         try:
-            value = evaluated_if_unbounded(part).evalf()
+            value = evaluated_if_unbounded(part)
+            if not _read_at_once(value):
+                continue
+            value = value.evalf()
         except Exception:
             return True
         if isinstance(value, Basic) and value.has(AccumBounds, S.NaN):
@@ -648,11 +677,14 @@ def has_no_value(expression):
     return False
 
 
-def ungraded_field(request, result):
+def ungraded_field(request, result, key_value=False):
     """A blank or unreadable field still counts unless its key is itself unusable.
 
     Only inspect the authored text here. In particular the answer may have been refused
     before parsing. Generated practice has its own key validation and admission rules.
+    With key_value, a key in the equivalent, exact or set mode whose Sum, Integral or Limit
+    has no value (has_no_value) is unusable too. That evaluates them, so it is asked for
+    when the page is built and after a comparison raised, not for every blank answer.
     """
     mode = request["mode"]
     if mode in ("string", "string_ci") or request.get("generated"):
@@ -671,7 +703,7 @@ def ungraded_field(request, result):
         if mode == "numeric" and not beyond_range(values[0]):
             complex(evaluated_if_unbounded(values[0]).evalf())
             _check_key_precision(request, local)
-        if mode != "numeric" and any(has_no_value(value) for value in values):
+        if key_value and mode != "numeric" and any(has_no_value(value) for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
     except CannotCheck as problem:
         return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
@@ -740,7 +772,7 @@ def _graded(request):
                     try:
                         same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
                     except (TypeError, ValueError):
-                        if not only_answer_has_limits(si, ci):
+                        if not only_answer_fails(si, ci):
                             raise
                         same = False
                     if not same and non_finite(si, ci):
@@ -851,7 +883,7 @@ def _graded(request):
         try:
             _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
         except (TypeError, ValueError):
-            if not only_answer_has_limits(_ms, _mc):
+            if not only_answer_fails(_ms, _mc):
                 raise
             _eq = False         # an answer with no value (Sum((-1)**n, (n, 0, oo)) diverges): SymPy raises while comparing it
         if not _eq and non_finite(_ms, _mc):
@@ -915,4 +947,4 @@ def _graded(request):
     except Exception as _me:
         error = {"status": "error", "message": str(_me)}
         # Keep the low-level parser diagnostic when the request supplied no key at all.
-        return ungraded_field(request, error) if request.get("correct") else error
+        return ungraded_field(request, error, key_value=True) if request.get("correct") else error

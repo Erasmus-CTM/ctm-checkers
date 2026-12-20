@@ -150,12 +150,62 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(check({**BASE, 'mode': 'numeric', 'student': 'x', 'correct': '1', 'vars': 'x'}),
                          {'status': 'error', 'message': 'the answer could not be evaluated'})
 
+    def test_an_answer_that_has_no_value_is_wrong_when_the_key_has_a_sum_or_integral_with_a_value(self):
+        key = 'Integral(exp(-x), (x, 0, oo))'
+        for mode in ('equivalent', 'exact'):
+            with self.subTest(mode=mode):
+                self.assertEqual(status(mode, 'Sum((-1)**n, (n, 0, oo))', key), 'wrong')
+        self.assertEqual(status('equivalent', 'Sum(1/2**n, (n, 1, oo))', key), 'correct')      # (a sum with the same value)
+        self.assertEqual(status('set', 'Sum((-1)**n, (n, 0, oo)), 2', key + ', 2'), 'wrong')
+        for answer in ('Integral(1/x, (x, -1, 1))', 'Limit(sin(x), x, oo)'):
+            with self.subTest(answer=answer):
+                self.assertEqual(status('equivalent', answer, 'Sum(1/2**n, (n, 1, oo))'), 'wrong')
+        # (when the key has no value either, the key is what the teacher must fix)
+        self.assertEqual(check({**BASE, 'mode': 'equivalent', 'student': '2*Sum((-1)**n, (n, 0, oo))',
+                                'correct': 'Sum((-1)**n, (n, 0, oo))'}), {'status': 'error', 'message': 'the key could not be evaluated'})
+
     def test_a_key_that_has_no_value_is_an_error_for_every_answer(self):
         for mode in ('equivalent', 'numeric'):
-            for student in ('3', '1/2', ''):
+            for student in ('3', '1/2'):
                 with self.subTest(mode=mode, student=student):
                     self.assertEqual(check({**BASE, 'mode': mode, 'student': student, 'correct': 'Sum((-1)**n, (n, 0, oo))'}),
                                      {'status': 'error', 'message': 'the key could not be evaluated'})
+        # A blank answer does not evaluate the key's sums in the equivalent, exact and set modes (the build has refused such a
+        # key); numeric mode reads the key's value for every answer.
+        self.assertEqual(status('equivalent', '', 'Sum((-1)**n, (n, 0, oo))'), 'empty')
+        self.assertEqual(check({**BASE, 'mode': 'numeric', 'student': '', 'correct': 'Sum((-1)**n, (n, 0, oo))'}),
+                         {'status': 'error', 'message': 'the key could not be evaluated'})
+
+    def test_a_key_whose_sum_takes_long_to_read_is_not_read_for_a_blank_answer_or_at_the_build(self):
+        import json
+        import subprocess
+        keys = ['Sum(sin(n)/n, (n, 1, oo))', 'Sum((-1)**n/sqrt(n), (n, 1, oo))', 'Sum((-1)**n/log(n), (n, 2, oo))',
+                'Sum((-1)**n/log(n), (n, 2, 10**6))']
+        program = ('import json, sys, time\n'
+                   'from ctm_checkers.math_exercise.checks import check\n'
+                   'from ctm_checkers.math_exercise.authored import refused_keys\n'
+                   'base, keys, out = json.loads(sys.stdin.read()) + [[]]\n'
+                   'for key in keys:\n'
+                   '    start = time.perf_counter()\n'
+                   '    blank = check(dict(base, mode="equivalent", student="", correct=key))["status"]\n'
+                   '    wrong = check(dict(base, mode="equivalent", student="1e999999999", correct=key))["status"]\n'
+                   '    refused = refused_keys({"mode": "equivalent"}, [key])\n'
+                   '    out.append([blank, wrong, refused, time.perf_counter() - start])\n'
+                   'print(json.dumps(out))')
+        source = os.environ.get("CTM_CHECKERS_WHEEL") or str(ROOT / "src")
+        try:
+            done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys]), capture_output=True, text=True,
+                                  timeout=60, env=dict(os.environ, PYTHONPATH=source))
+        except subprocess.TimeoutExpired:
+            self.fail('the checks took more than a minute')
+        for key, (blank, wrong, refused, seconds) in zip(keys, json.loads(done.stdout)):
+            with self.subTest(key=key):
+                self.assertEqual((blank, wrong, refused), ('empty', 'wrong', []))
+                self.assertLess(seconds, 2)
+        # a sum of few terms, or one to infinity whose terms have a rational ratio, is still read
+        from ctm_checkers.math_exercise.authored import refused_keys
+        self.assertEqual(refused_keys({'mode': 'equivalent'}, ['Sum(1/(n - 5), (n, 0, 10))', 'Sum((-1)**n*n, (n, 0, oo))']),
+                         [('Sum(1/(n - 5), (n, 0, 10))', 'error'), ('Sum((-1)**n*n, (n, 0, oo))', 'error')])
 
     def test_a_key_that_has_no_value_is_refused_when_the_page_is_built(self):
         from ctm_checkers.math_exercise.authored import refused_keys

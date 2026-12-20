@@ -82,7 +82,9 @@ It grades each key against itself with the exercise's options, including
 numeric precision, variable assumptions, domains and written form. An answer
 that cannot earn full credit stops the check. So does a key with a `Sum`,
 `Integral` or `Limit` that has no value, such as `Sum((-1)**n, (n, 0, oo))`:
-it matches its own text, but no other answer can be compared with it. `forbid-calls` is the one option
+it matches its own text, but no other answer can be compared with it. (A sum that
+SymPy could only read by adding up many terms, such as `Sum(sin(n)/n, (n, 1, oo))`, is not
+worked out for this check, and is kept.) `forbid-calls` is the one option
 this check ignores: a key may call `integrate` while students may not. Question tests grade with it, so a
 test answer such as `raw("diff(x^2, x)")` under `forbid-calls: diff` expects `rejected` for its field (or
 `wrong` for the question). The variants adapter checks

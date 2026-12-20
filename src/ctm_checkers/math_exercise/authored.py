@@ -184,9 +184,9 @@ def _key_errors(options, keys):
         request = dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5)
         result = check(request)
         if result["status"] == "correct":
-            # The key alone, as for a blank answer: a key with no value (Sum((-1)**n, (n, 0, oo))) is the same text as itself,
-            # but every other answer would give an error.
-            result = ungraded_field(request, result)
+            # The key alone, as for a blank answer, with its sums, integrals and limits evaluated: a key with no value
+            # (Sum((-1)**n, (n, 0, oo))) is the same text as itself, but every other answer would give an error.
+            result = ungraded_field(request, result, key_value=True)
         if result["status"] != "correct":
             yield key, result["status"], result.get("message", "")
 
