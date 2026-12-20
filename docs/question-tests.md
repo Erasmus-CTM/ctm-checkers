@@ -103,6 +103,10 @@ what is right, so the author's tests are the only check.
 
 For an exact answer, keep the key within the learner input limits of 4,096
 characters and 2,048 tokens. Numeric key literals support up to 10,000 digits.
+A number written with an exponent above 100000 (`1e100001`) cannot be checked:
+such a key stops the build. A power whose exponent is beyond the range of a
+floating-point number (`9^9^9^9`) is not computed, so it matches only an answer
+with the same expression.
 For `lowest_terms` and exact answers, sparse polynomials can be checked against an integer divisor by combining
 coefficients. A linear divisor can be tested by substitution. If a common factor cannot
 be checked within the expansion limit, simplify the fraction in the key.
