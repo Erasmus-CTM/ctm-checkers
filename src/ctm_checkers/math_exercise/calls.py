@@ -51,6 +51,8 @@ def forbidden_call(text, names, variables=()):
     `names` forbids, or None. `variables` are the exercise's variables: a variable named like a function is no call."""
     import io
     import tokenize
+    import builtins
+    import sympy
     from .inputs import _namespace_names
     if not names:
         return None
@@ -62,6 +64,8 @@ def forbidden_call(text, names, variables=()):
     declared = set(variables)
     for token in tokens:
         if token.type != tokenize.NAME or token.string in declared or token.string not in namespace:
+            continue
+        if not callable(getattr(sympy, token.string, getattr(builtins, token.string, None))):
             continue
         for name in names:
             if token.string in _spellings(name):

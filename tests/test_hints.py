@@ -99,3 +99,9 @@ def test_hint_reads_text_only():
     assert hint('xsin(x)', 'x*sin(x)', 'x') == {'hint': 'missing-times', 'name': 'xsin'}
     assert hint('x+1', 'x', 'x') == {}
     assert hint('(e^x', 'exp(x)', 'x') == {}           # (text that does not tokenize: no hint)
+
+
+@pytest.mark.parametrize('answer', ['Sum(e,(e,1,3))', 'Integral(e,(e,0,1))'])
+def test_bound_e_is_not_eulers_number(answer):
+    assert verdict('5', answer) == {'status': 'wrong', 'score': 0.0}
+    assert verdict('5,7', answer + ',8', mode='set') == {'status': 'wrong', 'score': 0.0}
