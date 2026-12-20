@@ -3,9 +3,10 @@
 Usage: python tools/stack_native/dual.py cases.json out.json
 cases.json: [[test, student, teacher, options], ...]
 
-The stack-sympy audit's probes/dual.py (ctm-assessment
-docs/consolidation/stack-sympy-audit-2026-10/probes), with ctm_checkers.stack
-for stack-sympy's engine: the native oracle for fix pull requests (design §9).
+The probes/dual.py of an earlier set of probes of stack-sympy (ctm-assessment
+docs/consolidation/stack-sympy-audit-2026-10/probes, at commit 77e2cb0), with
+ctm_checkers.stack for stack-sympy's engine: the native oracle for fix pull
+requests (design §9).
 """
 import hashlib, json, os, sys, time
 from pathlib import Path

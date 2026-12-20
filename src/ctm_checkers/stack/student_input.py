@@ -1,5 +1,5 @@
-"""The rules for the text of a student's answer (S-13), with STACK's
-messages, before the answer is parsed (expressions.parse).
+"""The rules for the text of a student's answer, with STACK's messages,
+before the answer is parsed (expressions.parse; since ctm-checkers 0.6.0).
 
 The engine replaces known Unicode symbols and letters (π: pi, α: alpha, −: -,
 ×: *), rejects other characters outside the ASCII set (x²: "CAS commands may
@@ -11,7 +11,7 @@ other name of three letters or more is forbidden ("Forbidden variable or
 constant: sinx."), part by part at underscores; a function or variable that
 is known in another case is "case sensitive" (Sin(x), PI); In(x) is not
 ln(x). The engine also refuses the names of the question variables and of
-the response trees' feedback variables (S-01).
+the response trees' feedback variables (since ctm-checkers 0.3.0).
 
 STACK's data for these rules is in stack_data.py, generated from STACK's
 own files by tools/stack_native/stack_input_data.py.

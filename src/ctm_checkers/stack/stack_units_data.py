@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later
-"""STACK's data for scientific units (S-13).
+"""STACK's data for scientific units.
 
 This is data of STACK (https://github.com/maths/moodle-qtype_stack), commit 33383047af39:
 stack/cas/casstring.units.class.php (the prefixes, the units, the units without

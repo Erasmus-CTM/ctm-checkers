@@ -3,7 +3,8 @@
 No numerical sampling is used to declare symbolic equivalence. Unsupported
 answer tests and errors of the author raise Unsupported, whereas malformed
 student answers return an invalid result and a valid answer that a test cannot
-decide (a bound of the engine, a type it does not compare) is false (S-11).
+decide (a bound of the engine, a type it does not compare) is false (since
+ctm-checkers 0.10.0).
 Feedback strings are brief and are not localized STACK text.
 """
 

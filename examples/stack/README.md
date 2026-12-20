@@ -23,7 +23,7 @@ grade these questions; each folder keeps its own licence:
 | `corrected/` | CTM's corrected teaching copies of four corpus questions ([README](corrected/README.md)) | CC-BY-SA-4.0, [COPYING.txt](corpus/COPYING.txt) |
 | `upstream/algmap-6-1.xml` | a STACK sample question (`sources.json`) | CC-BY-SA-4.0, [COPYING.txt](upstream/COPYING.txt) |
 | `upstream/bodmas.xml`, `upstream/rounding-three-dp.xml` | HELM questions from STACK's library (`sources.json`), unchanged; test data only (below) | **CC-BY-NC-4.0** (NonCommercial), [HELM-COPYING.txt](upstream/HELM-COPYING.txt) |
-| `probes/` | question probes of the stack-sympy audit ([README](probes/README.md)) | AGPL-3.0-or-later |
+| `probes/` | small questions written in October 2026 to test stack-sympy's engine against native STACK ([README](probes/README.md)) | AGPL-3.0-or-later |
 | `supplement/` | questions written for the golden tables, for rules no example reaches ([README](supplement/README.md)) | AGPL-3.0-or-later |
 
 **HELM samples (CC BY-NC 4.0).** The two HELM questions and the golden rows

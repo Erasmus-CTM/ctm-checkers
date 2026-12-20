@@ -1,5 +1,5 @@
-"""S-13 (ctm-checkers 0.6.0): STACK's rules for the text of a student's
-answer, with STACK's messages (student_input.py): names of three letters or
+"""STACK's rules for the text of a student's answer (since ctm-checkers
+0.6.0), with STACK's messages (student_input.py): names of three letters or
 more (sinx, sin*x, abc; part by part at underscores; alpha and the other
 names STACK knows, and names ending in a digit, are allowed), case (Sin(x),
 SQRT(x), PI, In(x)), Unicode (π is pi, x² is an error), a comma between terms

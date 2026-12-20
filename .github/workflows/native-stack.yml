@@ -97,7 +97,7 @@ jobs:
           python -m pip install -r ci/requirements.txt
       - name: The data of STACK's input rules is STACK's (S-13)
         run: python tools/stack_native/stack_input_data.py --stack-source .stack-upstream-reference --check
-      - name: Audit the STACK 4.14 reference migration against original source
+      - name: Check the STACK 4.14 reference migration against original source
         run: |
           git fetch --no-tags --depth=1 origin aae41a65ad29cf7db50e3381a6b3a8e962da2fa6
           git -C .stack-upstream-reference fetch --no-tags --depth=1 origin 10d323311b7f39fb7b092dd10ce75f7d8632f525

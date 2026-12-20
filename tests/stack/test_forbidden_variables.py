@@ -1,4 +1,4 @@
-"""S-01 (ctm-checkers 0.3.0): a student may not use the names of question
+"""Since ctm-checkers 0.3.0, a student may not use the names of question
 variables or feedback variables. If the question variable `ta` holds the model
 answer, a student who could type `ta` would be graded against it, so the answer
 is refused with the validation error "Forbidden variable or constant: …" and
@@ -32,8 +32,8 @@ def question(name, checkers=None):
         {'python_checkers': 'examples/stack/' + checkers} if checkers else {}))[0]
 
 
-# The leak cases of the stack-sympy audit (probes/leak.py): each answer scored
-# full marks and its preview showed the variable's value.
+# The leak cases of an earlier set of probes (leak.py): before 0.3.0 each answer
+# scored full marks and its preview showed the variable's value.
 LEAKS = [
     ("polynomial-expansion.xml", None, {"ans": "ta"}),
     ("rational-equivalence.xml", None, {"ans": "ta"}),

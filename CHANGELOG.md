@@ -37,6 +37,15 @@ Two of the 9,500 golden records change, in `math_exercise/requests-math-exercise
   writes the new headers (`--check` agrees); NOTICE and the README say which files carry which licence; `tests/test_notices.py` and
   `tests/test_build.py` keep the headers, NOTICE and the wheels' metadata in step. No grading changes; the STACK wheel and its page script
   are rebuilt.
+- **Comments, READMEs and tool messages say what the code and its test data do, not which review a change came from.** The file headers in
+  `src/`, `tests/` and `tools/` that named a finding now give the version that brought the behaviour (for example "Since ctm-checkers 0.9.0,
+  `checkanswertype` refuses an answer of another type"), and so do the headers of the generated STACK data modules
+  (`tools/stack_native/stack_input_data.py --check` agrees). `tools/stack_native/check_reference_migration.py` names its function `check` and
+  prints "Migration checked"; its step in `native-stack.yml` is "Check the STACK 4.14 reference migration against original source". The
+  READMEs of `examples/stack/` and the provenance of the golden tables describe the probes as an earlier set written in October 2026
+  (`tests/golden/PROVENANCE.md` is rewritten by `tools/golden.py`). The new `tests/test_public_text.py` reads every text file in Git, except
+  this CHANGELOG and stack-sympy's port regression cases (a byte-for-byte copy), and fails on the name of a review or a finding label. No
+  behaviour changes; the STACK wheel and its page script are rebuilt because module headers are in them.
 
 ## 0.22.0 (Unreleased)
 

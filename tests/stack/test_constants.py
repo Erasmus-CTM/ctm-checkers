@@ -1,9 +1,9 @@
-"""S-02 (ctm-checkers 0.5.0): only e, pi, Pi, PI and i are constants, as in
+"""Since ctm-checkers 0.5.0, only e, pi, Pi, PI and i are constants, as in
 STACK (stackmaxima.mac:45-50: e: exp(1), pi/Pi/PI: %pi, i: %i), with Maxima's
 %e, %pi and %i. I and E are variables: a current I and an energy E. Before,
 the port read I as the imaginary unit and E as Euler's number, so the
-answer -R scored full marks for P = I^2*R (the stack-sympy audit's
-probes/q/physics-I.xml).
+answer -R scored full marks for P = I^2*R (the probe
+examples/stack/probes/physics-I.xml).
 
 Native STACK (tools/stack_native/dual.py, Maxima 5.46 and STACK 10d3233)
 gives the verdicts of the answer tests below."""
@@ -69,7 +69,7 @@ def test_values_are_written_back_as_the_same_value(value, text):
 
 
 def test_the_physics_probe():
-    # The audit's probe: P = I^2*R. Before S-02, -R scored 1.
+    # The probe physics-I.xml: P = I^2*R. Before 0.5.0, -R scored 1.
     q = import_xml(ROOT / "examples" / "stack" / "probes" / "physics-I.xml")[0]
     variant = instantiate(q, 1)
     assert variant["env"] == {"ta": "I**2*R"}
