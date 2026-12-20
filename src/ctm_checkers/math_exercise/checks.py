@@ -9,7 +9,7 @@ from math import isfinite
 
 from sympy import Abs, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
-from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
+from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
@@ -154,10 +154,27 @@ def same_form(a, b):
         return bool(a == b)
 
 
+_LARGEST_WRITTEN_EXPONENT = 10 ** 5
+
+
+def huge_exponent(text):
+    """True if the text writes a number with an exponent above 100000 (1e999999999, 2.5E-200000, 1e999_999_999). SymPy builds
+    such a number exactly, with as many digits as its exponent says: 1e1000000 takes half a minute, 1e999999999 hours."""
+    import re
+    for exponent in re.findall(r"(?<![\w.])(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)[eE]([+-]?\d[\d_]*)", text):
+        digits = exponent.lstrip("+-").replace("_", "").lstrip("0")
+        if len(digits) > 6 or int(digits or "0") > _LARGEST_WRITTEN_EXPONENT:
+            return True
+    return False
+
+
 def parse_checked(text, local, numeric=False):
     """The parse of an answer or key: as usual, except that a text with a power that would build a number of very many digits
-    ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits."""
+    ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits.
+    A number written with an exponent above 100000 (1e999999999) raises CannotCheck: an answer with one is wrong."""
     from .parsing import EXACT_TRANSFORMATIONS
+    if huge_exponent(text):
+        raise CannotCheck("a number has an exponent outside the supported range")
     prefix = (long_literals,) if numeric and len(text) > 640 else ()
     try:
         # (an integer or a fraction is built up to about 10**7 bits, a number with a decimal in it up to 10**5)
@@ -211,6 +228,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         a - b                       # a list, a tuple or a set: the TypeError that tells the author it is not a number
         return False                # a matrix: graded as before, wrong
+    if beyond_range(a) or beyond_range(b):
+        return bool(a == b)         # an exponent or a function's argument beyond the range of a float (9^9^9^9): only the same expression
     if not has_decimals(student, correct, a, b):
         if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
             return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
@@ -540,7 +559,7 @@ def ungraded_field(request, result):
         values = [parse_checked(text, local, numeric=mode == "numeric") for text in texts]
         if not values or any(value is S.NaN for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
-        if mode == "numeric":
+        if mode == "numeric" and not beyond_range(values[0]):
             complex(evaluated_if_unbounded(values[0]).evalf())
             _check_key_precision(request, local)
     except CannotCheck as problem:
@@ -576,7 +595,10 @@ def check(request):
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
-            s_items = [parse_checked(p, _local) for p in s_parts]
+            try:
+                s_items = [parse_checked(p, _local) for p in s_parts]
+            except CannotCheck:
+                return ungraded_field(request, {"status": "wrong", "score": 0.0})
             c_items = [parse_checked(p, _local) for p in c_parts]
             if not c_items or any(item is S.NaN for item in c_items):
                 return {"status": "error", "message": "the key could not be evaluated"}
@@ -616,6 +638,11 @@ def check(request):
             return {"status": "error", "message": "the key could not be evaluated"}
 
         if mode == "numeric":
+            if beyond_range(_ms) or beyond_range(_mc):
+                # An exponent or a function's argument beyond the range of a float (9^9^9^9): its value would take hours to
+                # read, so only the same expression is the same number (as in the other modes).
+                ok = bool(_ms == _mc)
+                return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
             # a key that diverges is the infinity it stands for.
             _ms, _mc = evaluated_if_unbounded(_ms), evaluated_if_unbounded(_mc)

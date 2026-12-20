@@ -316,6 +316,79 @@ class BeyondTheRangeOfAFloatTests(unittest.TestCase):
         self.assertEqual(status('numeric', '1.001e20000', '1e20000', sigfigs='2'), 'wrong')
 
 
+def timed_statuses(cases, seconds):
+    """(status, seconds taken) for each check (mode, student, key, more), run one after the other in a process of its own. The
+    process is stopped when the checks together take longer than `seconds` each: ('timeout', seconds) for every case then."""
+    requests = [{**BASE, 'mode': mode, 'student': student, 'correct': correct, **more} for mode, student, correct, more in cases]
+    program = ('import json, sys, time; from ctm_checkers.math_exercise.checks import check; out = []\n'
+               'for r in json.load(sys.stdin):\n'
+               '    start = time.perf_counter(); s = check(r)["status"]; out.append([s, time.perf_counter() - start])\n'
+               'print(json.dumps(out))')
+    try:
+        done = subprocess.run([sys.executable, '-c', program], input=json.dumps(requests), capture_output=True, text=True,
+                              timeout=30 + seconds * len(cases), env=dict(os.environ, PYTHONPATH=SOURCE))
+    except subprocess.TimeoutExpired:
+        return [('timeout', seconds)] * len(cases)
+    try:
+        return [tuple(pair) for pair in json.loads(done.stdout)]
+    except ValueError:
+        return [(done.stderr.strip()[-200:], 0)] * len(cases)
+
+
+class NumbersTooLargeToReadTests(unittest.TestCase):
+    """An answer whose value would take hours to compute is graded at once: a number written with an exponent above 100000 is
+    wrong, and a power whose exponent (or a function whose argument) is beyond the range of a float is right only when it is
+    written as the key is."""
+
+    def assertQuick(self, cases, expected):
+        done = timed_statuses(cases, 2)
+        self.assertEqual([status for status, _ in done], expected, done)
+        for (status, seconds), case in zip(done, cases):
+            self.assertLess(seconds, 2, case)
+
+    def test_a_number_with_a_huge_written_exponent_is_wrong(self):
+        answers = ['1e999999999', '1e999_999_999', '-2.5E-200000', '1e100001 + 1', '2e99999999j', '1.e999999999']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent', 'exact') for answer in answers]
+        cases += [('set', '1e999999999, 5', '5, 6', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+
+    def test_a_power_tower_is_wrong(self):
+        answers = ['9^9^9^9', '9^9^9^9^9', '2^(9^9^9^9)', '1^(9^9^9^9)', 'exp(9^9^9^9)', '9^(10^(10^4))', 'exp(10^(10^4))',
+                   'sin(10^(10^6))', '9^9^9^9 + 0.5']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent', 'exact') for answer in answers]
+        cases += [('set', '9^9^9^9, 5', '5, 6', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+
+    def test_such_a_number_is_right_only_written_as_the_key(self):
+        cases = [(mode, '9^9^9^9', '9^9^9^9', {}) for mode in ('numeric', 'equivalent', 'exact')]
+        cases += [('numeric', 'sin(10^(10^6))', 'sin(10^(10^6))', {}), ('numeric', '5', '9^9^9^9', {}),
+                  ('numeric', '9^9^9^9', '9^9^9^9 + 1', {})]
+        self.assertQuick(cases, ['correct'] * 4 + ['wrong'] * 2)
+
+    def test_large_numbers_that_can_be_read_keep_their_rules(self):
+        cases = [('numeric', '1e100000', '5', {}), ('numeric', '1e20000', '1e20000', {}), ('numeric', '9^387420489', '9^(9^9)', {}),
+                 ('numeric', '2^(10^7)', '2^10000000', {}), ('numeric', 'log(10^500)', '1151.29', {'tolerance': '0.01'}),
+                 ('numeric', 'sin(10^300)', 'sin(10^300)', {'tolerance': '1%'})]
+        self.assertQuick(cases, ['wrong'] + ['correct'] * 5)
+
+    def test_a_key_with_a_huge_written_exponent_is_an_author_error(self):
+        for student in ('5', ''):
+            for mode in ('numeric', 'equivalent'):
+                with self.subTest(student=student, mode=mode):
+                    result = check({**BASE, 'mode': mode, 'student': student, 'correct': '1e999999999'})
+                    self.assertEqual(result['status'], 'error')
+                    self.assertEqual(result['message'], 'This answer cannot be checked: a number has an exponent outside the supported range.')
+
+    def test_names_and_other_bases_are_not_read_as_exponents(self):
+        from ctm_checkers.math_exercise.checks import huge_exponent
+        for text in ('x1e999999999', '0x1e999999999', 'e999999999', '1e100000', '1e-100000', '2*10^999999999'):
+            with self.subTest(text=text):
+                self.assertFalse(huge_exponent(text))
+        for text in ('1e100001', '1E+999999999', '.5e-999999999', '3*1e999999999', '1e0000999999999'):
+            with self.subTest(text=text):
+                self.assertTrue(huge_exponent(text))
+
+
 VARS = dict(vars='m r v E t q x')
 
 

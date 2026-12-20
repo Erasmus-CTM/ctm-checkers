@@ -10,6 +10,7 @@ diff (docs/goldens.md).
 
 ### Grading changes
 
+- **Answers too large to compute are graded at once.** Before, such an answer kept the check running for minutes or hours, until the student pressed Stop. A number typed with an exponent above 100000, such as `1e999999999`, is now wrong in the numeric, equivalent, exact and set modes. In a key it gives the error "This answer cannot be checked". In numeric mode, numbers such as `1e20000` are still compared by their first 15 digits. A power whose exponent is beyond the range of a floating-point number (above about 10^308), such as `9^9^9^9`, is no longer computed. The same holds for a function such as `sin` whose argument is that large, but not for `log`. Such an answer is correct only when it is the same expression as the key. See `tests/test_constants_and_range.py`.
 - **Roots and their domains.** With `check-domain`, `((x^2-3*x+2)^(1/2))^2` and `sqrt(x^2-3*x+2)^2` both lose the interval between 1 and 2. The gap matters for real variables. It contains no integers. See `tests/test_assumptions_domain_exact_value.py`.
 - **Real variables.** The checker accepts `Abs(x-1)` for `sqrt(x^2-2*x+1)` and `2*log(Abs(x))` for `log(x^2)` when `x` is real. It checks the signs before combining square roots. These extra checks cover short linear expressions. See `tests/test_assumptions_domain_exact_value.py`.
 - **Fractions with roots.** Both `single_fraction` and `lowest_terms` count `x^(-1/2)` as `1/sqrt(x)`. Write `(sqrt(x)+1)/sqrt(x)` to give the sum `1+x^(-1/2)` as one fraction. See `tests/test_written_form.py`.

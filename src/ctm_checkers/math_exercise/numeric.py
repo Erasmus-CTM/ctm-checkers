@@ -182,7 +182,7 @@ def too_big_power(expression, bits=DECIMAL_BITS):
             logs = [f for f in factors if isinstance(f, sp.log)]
             if logs:
                 rest = sp.Mul(*[f for f in factors if f not in logs])
-                total += size(logs[0].args[0]) * float(abs(rest.evalf(5)))
+                total += float('inf') if size(rest) == float('inf') else size(logs[0].args[0]) * float(abs(rest.evalf(5)))
             else:
                 size(term)
         return total
@@ -190,13 +190,12 @@ def too_big_power(expression, bits=DECIMAL_BITS):
     def size(e):
         if e.free_symbols:
             node = 0
+            grown = [size(a) for a in e.args]
             if isinstance(e, sp.Pow) and e.args[1].is_number:
                 try:
-                    node = float('inf') if abs(e.args[1].evalf(5)) > 10 ** 4 else 0     # (x**1e9999: not even sampled)
+                    node = float('inf') if grown[1] == float('inf') or abs(e.args[1].evalf(5)) > 10 ** 4 else 0     # (x**1e9999: not even sampled)
                 except (TypeError, ValueError, OverflowError):
                     node = float('inf')
-            for a in e.args:
-                size(a)
             worst[0] = max(worst[0], node)
             return 0
         try:
@@ -206,8 +205,9 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                 node = log_size(e.args[1])
             elif isinstance(e, sp.Pow):
                 base, exponent = e.args
-                width, count = size(base), abs(exponent.evalf(5))
-                size(exponent)
+                width, grown = size(base), size(exponent)
+                # (an exponent that is itself a power beyond any size, 9**9**9**9 in 2**(9**9**9**9), is not read: that takes hours)
+                count = sp.oo if grown == float('inf') else abs(exponent.evalf(5))
                 node = float('inf') if not count.is_finite else max(width, 64 if not base.is_Rational else 0) * float(count) \
                     if base not in (0, 1, -1) else 0
             elif isinstance(e, sp.exp):
@@ -250,6 +250,40 @@ def too_big_power(expression, bits=DECIMAL_BITS):
 
     size(expression)
     return worst[0] > bits
+
+
+FLOAT_RANGE = 10 ** 308     # about the largest number a float holds
+
+
+def beyond_range(expression):
+    """True if the expression has an exponent, or the argument of a function other than log, that is a number beyond the range
+    of a float (above 10**308 in size): 9**9**9**9, exp(10**400), sin(10**(10**6)). SymPy's evalf multiplies such an exponent
+    out, or reduces such an argument modulo pi to all its digits, and runs for hours. Each exponent and argument is read at 15
+    digits, and only after its own parts passed this test, so that the test itself never builds a number of very many digits.
+    A part with a symbol, a Sum, an Integral, a Limit or a Derivative in it is left to the usual rules."""
+    import sympy as sp
+
+    def huge(value):
+        if not isinstance(value, sp.Basic) or value.free_symbols or value.has(sp.Integral, sp.Sum, sp.Limit, sp.Derivative):
+            return False
+        try:
+            size = abs(value.evalf(15))
+            return bool(size.is_Number and size.is_finite and size > FLOAT_RANGE)
+        except Exception:
+            return False
+
+    def beyond(e):
+        if not isinstance(e, sp.Basic) or not e.args:
+            return False
+        if any(beyond(a) for a in e.args):
+            return True
+        if isinstance(e, sp.Pow):
+            return huge(e.exp)
+        if isinstance(e, sp.Function) and not isinstance(e, sp.log):
+            return any(huge(a) for a in e.args)        # (exp(x) is a Function too)
+        return False
+
+    return beyond(expression)
 
 
 _READ_LIMIT = 10000         # decimal digits of a typed number or a decimal-place reading
