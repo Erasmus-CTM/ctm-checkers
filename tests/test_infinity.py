@@ -181,6 +181,10 @@ class InfinityAsALimitTests(unittest.TestCase):
         import subprocess
         keys = ['Sum(sin(n)/n, (n, 1, oo))', 'Sum((-1)**n/sqrt(n), (n, 1, oo))', 'Sum((-1)**n/log(n), (n, 2, oo))',
                 'Sum((-1)**n/log(n), (n, 2, 10**6))']
+        # Sums whose terms do not tend to 0 have no value and are refused at the build, at once: SymPy's numerical reading of the
+        # first ran without end, and read the second as a number.
+        no_value = ['Sum((-1)**n*n, (n, 1, oo))', 'Sum((-1)**n*n/(n+1), (n, 1, oo))', 'Sum((-1)**(n+1)*n, (n, 1, oo))',
+                    'Sum((-1)**n*(n+1), (n, 0, oo))', 'Sum((-1)**n*n**2, (n, 1, oo))']
         program = ('import json, sys, time\n'
                    'from ctm_checkers.math_exercise.checks import check\n'
                    'from ctm_checkers.math_exercise.authored import refused_keys\n'
@@ -194,15 +198,18 @@ class InfinityAsALimitTests(unittest.TestCase):
                    'print(json.dumps(out))')
         source = os.environ.get("CTM_CHECKERS_WHEEL") or str(ROOT / "src")
         try:
-            done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys]), capture_output=True, text=True,
-                                  timeout=60, env=dict(os.environ, PYTHONPATH=source))
+            done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys + no_value]), capture_output=True,
+                                  text=True, timeout=60, env=dict(os.environ, PYTHONPATH=source))
         except subprocess.TimeoutExpired:
             self.fail('the checks took more than a minute')
-        for key, (blank, wrong, refused, seconds) in zip(keys, json.loads(done.stdout)):
+        results = json.loads(done.stdout)
+        self.assertEqual(len(results), len(keys + no_value))
+        for key, (blank, wrong, refused, seconds) in zip(keys + no_value, results):
             with self.subTest(key=key):
-                self.assertEqual((blank, wrong, refused), ('empty', 'wrong', []))
+                self.assertEqual((blank, wrong, refused), ('empty', 'wrong', [[key, 'error']] if key in no_value else []))
                 self.assertLess(seconds, 2)
-        # a sum of few terms, or one to infinity whose terms have a rational ratio, is still read
+        # a sum of few terms, or one to infinity whose terms have a rational ratio, is still read (Sum((-1)**n*n, (n, 0, oo)) has
+        # no value: its terms do not tend to 0)
         from ctm_checkers.math_exercise.authored import refused_keys
         self.assertEqual(refused_keys({'mode': 'equivalent'}, ['Sum(1/(n - 5), (n, 0, 10))', 'Sum((-1)**n*n, (n, 0, oo))']),
                          [('Sum(1/(n - 5), (n, 0, 10))', 'error'), ('Sum((-1)**n*n, (n, 0, oo))', 'error')])
@@ -217,7 +224,7 @@ class InfinityAsALimitTests(unittest.TestCase):
         # a key that has a value, or tends to an infinity, or holds a variable, is kept
         self.assertEqual(refused_keys({'mode': 'equivalent', 'vars': 'x'}, [
             'Sum(1/2**n,(n,0,oo))', 'Integral(exp(-x**2),(x,0,oo))', 'Limit(sin(x)/x,x,0)', 'Integral(cos(t),(t,0,x))',
-            'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))']), [])
+            'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))', 'Sum((-1)**n/n,(n,1,oo))', 'Sum((-1)**n*n/(n**2+1),(n,1,oo))']), [])
 
     def test_large_numbers_with_decplaces_count_places_from_the_decimal_point(self):
         # a place is an absolute place: 15 digits of a number of 400 digits say nothing about its integer part

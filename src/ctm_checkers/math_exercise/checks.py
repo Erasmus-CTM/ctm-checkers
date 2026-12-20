@@ -641,8 +641,9 @@ def _read_at_once(expression):
     """False if the expression holds a sum that SymPy can only read numerically by adding up terms and estimating the rest
     (Euler-Maclaurin summation), which takes seconds or minutes (Sum(sin(n)/n, (n, 1, oo)), Sum((-1)**n/log(n), (n, 2, oo)),
     Sum((-1)**n/log(n), (n, 2, 10**6))) and never shows that a sum has no value. A sum of at most 10000 terms is read at
-    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n (Sum((-1)**n, (n, 0, oo)),
-    Sum(1/n**2, (n, 1, oo))): SymPy then finds at once whether it diverges."""
+    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n (Sum((-1)**n/n, (n, 1, oo)),
+    Sum(1/n**2, (n, 1, oo))), once _terms_stay_large has found that its terms tend to 0: for one whose terms do not
+    (Sum((-1)**n*n, (n, 1, oo))) the numerical reading can run without end."""
     from sympy import hypersimp
     for part in expression.atoms(Sum):
         if len(part.limits) != 1 or len(part.limits[0]) != 3:
@@ -655,11 +656,57 @@ def _read_at_once(expression):
     return True
 
 
+def _terms_stay_large(expression):
+    """True if the expression holds a sum to infinity, with no free symbol, whose terms do not tend to 0, so that it has no value:
+    Sum((-1)**n*n, (n, 1, oo)), Sum((-1)**n*n/(n + 1), (n, 1, oo)), Sum((-1)**n, (n, 0, oo)), Sum((-2)**n, (n, 0, oo)).
+    Only a sum whose terms have a ratio that is a rational function of n is decided (see _read_at_once). That ratio is P(n)/Q(n)
+    for polynomials P and Q. When P has the higher degree, the terms grow like a factorial. When the degrees are equal, the ratio
+    tends to c = (leading coefficient of P)/(leading coefficient of Q) and is about c*(1 + s/n) with s = p1/p0 - q1/q0 (the
+    first two coefficients of P and of Q), so the terms grow like |c|**n*n**re(s): they tend to 0 only when |c| < 1, or
+    |c| = 1 and re(s) < 0. SymPy's own test (check_convergence) takes the sign of s wrongly when c = -1, so its numerical
+    reading of Sum((-1)**n*n, (n, 1, oo)) runs without end. A sum whose terms are 0 from some n on, or that cannot be decided
+    this way, is left to that reading."""
+    from sympy import Poly, hypersimp, re, roots
+    for part in expression.atoms(Sum):
+        if part.free_symbols or len(part.limits) != 1 or len(part.limits[0]) != 3:
+            continue
+        n, a, b = part.limits[0]
+        if b is not S.Infinity or not a.is_Integer:
+            continue
+        try:
+            ratio = hypersimp(part.function, n)
+            if ratio is None:
+                continue
+            numerator, denominator = (Poly(side, n) for side in ratio.as_numer_denom())
+            # Past the last integer zero or pole of the ratio, the terms are either all 0 or none is; with none, no term is 0.
+            ends = roots(numerator * denominator, filter='Z')
+            if ends:
+                past = max(ends) + 1
+                if abs(past) > _FEW_TERMS or part.function.subs(n, past) == 0:
+                    continue
+            if numerator.degree() != denominator.degree():
+                if numerator.degree() > denominator.degree():
+                    return True
+                continue
+            p, q = numerator.all_coeffs(), denominator.all_coeffs()
+            above_one = Abs(p[0] / q[0]) - 1
+            if above_one.is_positive:
+                return True
+            if above_one.is_zero:
+                s = (p[1] / p[0] if len(p) > 1 else 0) - (q[1] / q[0] if len(q) > 1 else 0)
+                if re(s).is_nonnegative:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
 def has_no_value(expression):
     """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: SymPy finds that it diverges without
-    tending to an infinity (Sum((-1)**n, (n, 0, oo))) or runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval
-    (Limit(sin(x), x, oo)). One that SymPy only cannot evaluate is not counted, nor is a sum that it could only read by adding
-    up many terms (see _read_at_once)."""
+    tending to an infinity (Sum((-1)**n, (n, 0, oo))), its terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo)), see
+    _terms_stay_large), it runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval (Limit(sin(x), x, oo)). One that
+    SymPy only cannot evaluate is not counted, nor is a sum that it could only read by adding up many terms (see
+    _read_at_once)."""
     if not _has_limits(expression):
         return False
     for part in expression.atoms(Sum, Integral, Limit):
@@ -669,6 +716,8 @@ def has_no_value(expression):
             value = evaluated_if_unbounded(part)
             if not _read_at_once(value):
                 continue
+            if _terms_stay_large(value):
+                return True
             value = value.evalf()
         except Exception:
             return True
