@@ -7,7 +7,7 @@ import sys
 from decimal import Decimal
 from math import isfinite
 
-from sympy import Abs, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
@@ -539,6 +539,34 @@ def _check_written_limits(request, plain):
                 not_in_lowest_terms(tree, strict=request["form"] == "lowest_terms")
 
 
+def _has_limits(e):
+    return isinstance(e, Basic) and e.has(Sum, Integral, Limit)
+
+
+def only_answer_has_limits(answer, key):
+    """True if the answer holds a Sum, Integral or Limit and the key holds none: an error raised while the two are compared
+    then comes from the answer."""
+    return _has_limits(answer) and not _has_limits(key)
+
+
+def has_no_value(expression):
+    """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: SymPy finds that it diverges without
+    tending to an infinity (Sum((-1)**n, (n, 0, oo))) or runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval
+    (Limit(sin(x), x, oo)). One that SymPy only cannot evaluate is not counted."""
+    if not _has_limits(expression):
+        return False
+    for part in expression.atoms(Sum, Integral, Limit):
+        if part.free_symbols or beyond_range(part):
+            continue
+        try:
+            value = evaluated_if_unbounded(part).evalf()
+        except Exception:
+            return True
+        if isinstance(value, Basic) and value.has(AccumBounds, S.NaN):
+            return True
+    return False
+
+
 def ungraded_field(request, result):
     """A blank or unreadable field still counts unless its key is itself unusable.
 
@@ -562,6 +590,8 @@ def ungraded_field(request, result):
         if mode == "numeric" and not beyond_range(values[0]):
             complex(evaluated_if_unbounded(values[0]).evalf())
             _check_key_precision(request, local)
+        if mode != "numeric" and any(has_no_value(value) for value in values):
+            return {"status": "error", "message": "the key could not be evaluated"}
     except CannotCheck as problem:
         return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
     except Exception:
@@ -607,7 +637,12 @@ def check(request):
             def same_item(index, position):
                 if (index, position) not in known:
                     si, ci = s_items[index], c_items[position]
-                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
+                    try:
+                        same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
+                    except (TypeError, ValueError):
+                        if not only_answer_has_limits(si, ci):
+                            raise
+                        same = False
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
                     if same and check_domain and _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
@@ -644,16 +679,25 @@ def check(request):
                 ok = bool(_ms == _mc)
                 return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
-            # a key that diverges is the infinity it stands for.
-            _ms, _mc = evaluated_if_unbounded(_ms), evaluated_if_unbounded(_mc)
-            es, ec = _ms.evalf(), _mc.evalf()
+            # a key that diverges is the infinity it stands for. The key comes first: only a key that has no value is an error.
             try:
+                _mc = evaluated_if_unbounded(_mc)
+                ec = _mc.evalf()
                 cv = complex(ec)
-            except (TypeError, ValueError):
+            except Exception:
                 return {"status": "error", "message": "the key could not be evaluated"}      # an integral, sum or limit SymPy cannot decide
+            try:
+                _ms = evaluated_if_unbounded(_ms)
+                es = _ms.evalf()
+            except Exception:
+                # an answer with no value: a sum that diverges without tending to an infinity (Sum((-1)**n, (n, 0, oo))), an
+                # integral across a pole (Integral(1/x, (x, -1, 1)))
+                return ungraded_field(request, {"status": "wrong", "score": 0.0})
             try:
                 sv = complex(es)
             except (TypeError, ValueError):
+                if es.has(AccumBounds):
+                    return ungraded_field(request, {"status": "wrong", "score": 0.0})       # a limit that oscillates: Limit(sin(x), x, oo)
                 return ungraded_field(request, {"status": "error", "message": "the answer could not be evaluated"})
             try:
                 decided = exact_numeric(request, _local)
@@ -704,7 +748,12 @@ def check(request):
                         ok = abs(sv.real - cv.real) <= 1e-8 * abs(cv.real) or agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
+        try:
+            _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
+        except (TypeError, ValueError):
+            if not only_answer_has_limits(_ms, _mc):
+                raise
+            _eq = False         # an answer with no value (Sum((-1)**n, (n, 0, oo)) diverges): SymPy raises while comparing it
         if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:

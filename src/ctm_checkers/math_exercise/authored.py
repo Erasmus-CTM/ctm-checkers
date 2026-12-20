@@ -166,7 +166,7 @@ def _key_errors(options, keys):
     mode = options.get("mode", "equivalent")
     if options.get("parsons") or mode not in ("equivalent", "exact", "numeric", "set", "string", "string_ci"):
         return
-    from .checks import check
+    from .checks import check, ungraded_field
     from ..testing import input_text
     defaults = _grading_options(options)
     for key in keys:
@@ -174,7 +174,12 @@ def _key_errors(options, keys):
         if not key:
             yield key, "empty", "the answer is blank"
             continue
-        result = check(dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5))
+        request = dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5)
+        result = check(request)
+        if result["status"] == "correct":
+            # The key alone, as for a blank answer: a key with no value (Sum((-1)**n, (n, 0, oo))) is the same text as itself,
+            # but every other answer would give an error.
+            result = ungraded_field(request, result)
         if result["status"] != "correct":
             yield key, result["status"], result.get("message", "")
 

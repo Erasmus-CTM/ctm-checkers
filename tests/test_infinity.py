@@ -133,6 +133,42 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(status('numeric', 'exp(10**9)', '5', tolerance='0.1'), 'wrong')
         self.assertEqual(status('numeric', 'exp(10**8)', '5', tolerance='1%'), 'wrong')
 
+    def test_an_answer_that_has_no_value_is_wrong(self):
+        # a sum that diverges without tending to an infinity, an integral across a pole, a limit that oscillates
+        oscillating = 'Sum((-1)**n, (n, 0, oo))'
+        for mode in ('equivalent', 'exact', 'numeric'):
+            with self.subTest(mode=mode):
+                self.assertEqual(status(mode, oscillating, '1/2'), 'wrong')
+        self.assertEqual(status('equivalent', oscillating, '1/2', vars='n'), 'wrong')
+        self.assertEqual(status('numeric', oscillating, '1/2', tolerance='0.1'), 'wrong')
+        self.assertEqual(status('set', oscillating + ', 1', '1/2, 1'), 'wrong')
+        for answer in ('Integral(1/x, (x, -1, 1))', 'Limit(sin(x), x, oo)'):
+            for mode in ('equivalent', 'numeric'):
+                with self.subTest(answer=answer, mode=mode):
+                    self.assertEqual(status(mode, answer, '0'), 'wrong')
+        # (an answer with a variable in numeric mode is not a number: it keeps its message)
+        self.assertEqual(check({**BASE, 'mode': 'numeric', 'student': 'x', 'correct': '1', 'vars': 'x'}),
+                         {'status': 'error', 'message': 'the answer could not be evaluated'})
+
+    def test_a_key_that_has_no_value_is_an_error_for_every_answer(self):
+        for mode in ('equivalent', 'numeric'):
+            for student in ('3', '1/2', ''):
+                with self.subTest(mode=mode, student=student):
+                    self.assertEqual(check({**BASE, 'mode': mode, 'student': student, 'correct': 'Sum((-1)**n, (n, 0, oo))'}),
+                                     {'status': 'error', 'message': 'the key could not be evaluated'})
+
+    def test_a_key_that_has_no_value_is_refused_when_the_page_is_built(self):
+        from ctm_checkers.math_exercise.authored import refused_keys
+        for key in ('Sum((-1)**n,(n,0,oo))', 'Integral(1/x,(x,-1,1))', 'Limit(sin(x),x,oo)'):
+            for mode in ('equivalent', 'exact', 'numeric'):
+                with self.subTest(key=key, mode=mode):
+                    self.assertEqual(refused_keys({'mode': mode}, [key]), [(key, 'error')])
+        self.assertEqual(refused_keys({'mode': 'set'}, ['Sum((-1)**n,(n,0,oo)), 1']), [('Sum((-1)**n,(n,0,oo)), 1', 'error')])
+        # a key that has a value, or tends to an infinity, or holds a variable, is kept
+        self.assertEqual(refused_keys({'mode': 'equivalent', 'vars': 'x'}, [
+            'Sum(1/2**n,(n,0,oo))', 'Integral(exp(-x**2),(x,0,oo))', 'Limit(sin(x)/x,x,0)', 'Integral(cos(t),(t,0,x))',
+            'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))']), [])
+
     def test_large_numbers_with_decplaces_count_places_from_the_decimal_point(self):
         # a place is an absolute place: 15 digits of a number of 400 digits say nothing about its integer part
         self.assertEqual(status('numeric', '3.33333333333333e400', '(10/3)*10**400', decplaces='0'), 'wrong')

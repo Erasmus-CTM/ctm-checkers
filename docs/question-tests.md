@@ -80,7 +80,9 @@ label and test name. Exercises without tests still need no native Python.
 The direct command also checks static answer keys on exercises without tests.
 It grades each key against itself with the exercise's options, including
 numeric precision, variable assumptions, domains and written form. An answer
-that cannot earn full credit stops the check. The variants adapter checks
+that cannot earn full credit stops the check. So does a key with a `Sum`,
+`Integral` or `Limit` that has no value, such as `Sum((-1)**n, (n, 0, oo))`:
+it matches its own text, but no other answer can be compared with it. The variants adapter checks
 resolved teacher answers when it generates the variants. Custom graders
 continue to use their own tests.
 
