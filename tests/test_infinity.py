@@ -180,16 +180,19 @@ class InfinityAsALimitTests(unittest.TestCase):
         import json
         import subprocess
         keys = ['Sum(sin(n)/n, (n, 1, oo))', 'Sum((-1)**n/sqrt(n), (n, 1, oo))', 'Sum((-1)**n/log(n), (n, 2, oo))',
-                'Sum((-1)**n/log(n), (n, 2, 10**6))']
+                'Sum((-1)**n/log(n), (n, 2, 10**6))',
+                # SymPy's own evaluation of these ran without end: their terms' ratio shows that they have a value
+                'Sum((-1)**n/(n+20), (n, 0, oo))', 'Sum(1/(n+20000)**2, (n, 1, oo))']
         # Sums whose terms do not tend to 0 have no value and are refused at the build, at once: SymPy's numerical reading of the
-        # first ran without end, and read the second as a number.
+        # first ran without end, and read the second as a number; its evaluation of the last two ran without end.
         no_value = ['Sum((-1)**n*n, (n, 1, oo))', 'Sum((-1)**n*n/(n+1), (n, 1, oo))', 'Sum((-1)**(n+1)*n, (n, 1, oo))',
-                    'Sum((-1)**n*(n+1), (n, 0, oo))', 'Sum((-1)**n*n**2, (n, 1, oo))']
+                    'Sum((-1)**n*(n+1), (n, 0, oo))', 'Sum((-1)**n*n**2, (n, 1, oo))', 'Sum((-1)**n*n/(n+1000), (n, 1, oo))',
+                    'Sum((-1)**n*(n+20001)/(n+20000), (n, 1, oo))']
         program = ('import json, sys, time\n'
                    'from ctm_checkers.math_exercise.checks import check\n'
                    'from ctm_checkers.math_exercise.authored import refused_keys\n'
-                   'base, keys, out = json.loads(sys.stdin.read()) + [[]]\n'
-                   'for key in keys:\n'
+                   'base, keys, no_value, out = json.loads(sys.stdin.read()) + [[]]\n'
+                   'for key in keys + no_value:\n'
                    '    start = time.perf_counter()\n'
                    '    blank = check(dict(base, mode="equivalent", student="", correct=key))["status"]\n'
                    '    wrong = check(dict(base, mode="equivalent", student="1e999999999", correct=key))["status"]\n'
@@ -198,7 +201,7 @@ class InfinityAsALimitTests(unittest.TestCase):
                    'print(json.dumps(out))')
         source = os.environ.get("CTM_CHECKERS_WHEEL") or str(ROOT / "src")
         try:
-            done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys + no_value]), capture_output=True,
+            done = subprocess.run([sys.executable, '-c', program], input=json.dumps([BASE, keys, no_value]), capture_output=True,
                                   text=True, timeout=60, env=dict(os.environ, PYTHONPATH=source))
         except subprocess.TimeoutExpired:
             self.fail('the checks took more than a minute')
@@ -224,7 +227,9 @@ class InfinityAsALimitTests(unittest.TestCase):
         # a key that has a value, or tends to an infinity, or holds a variable, is kept
         self.assertEqual(refused_keys({'mode': 'equivalent', 'vars': 'x'}, [
             'Sum(1/2**n,(n,0,oo))', 'Integral(exp(-x**2),(x,0,oo))', 'Limit(sin(x)/x,x,0)', 'Integral(cos(t),(t,0,x))',
-            'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))', 'Sum((-1)**n/n,(n,1,oo))', 'Sum((-1)**n*n/(n**2+1),(n,1,oo))']), [])
+            'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))', 'Sum((-1)**n/n,(n,1,oo))', 'Sum((-1)**n*n/(n**2+1),(n,1,oo))',
+            # (the terms keep one sign: these sums tend to an infinity, though SymPy cannot work them out)
+            'Sum(factorial(n),(n,0,oo))', 'Sum(binomial(2*n,n)/4**n,(n,0,oo))']), [])
 
     def test_large_numbers_with_decplaces_count_places_from_the_decimal_point(self):
         # a place is an absolute place: 15 digits of a number of 400 digits say nothing about its integer part

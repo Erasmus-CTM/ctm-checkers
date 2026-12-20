@@ -5,6 +5,7 @@ _math_* globals that the page set)."""
 import cmath
 import sys
 from decimal import Decimal
+from functools import lru_cache
 from math import isfinite
 
 from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, evaluate, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
@@ -641,9 +642,8 @@ def _read_at_once(expression):
     """False if the expression holds a sum that SymPy can only read numerically by adding up terms and estimating the rest
     (Euler-Maclaurin summation), which takes seconds or minutes (Sum(sin(n)/n, (n, 1, oo)), Sum((-1)**n/log(n), (n, 2, oo)),
     Sum((-1)**n/log(n), (n, 2, 10**6))) and never shows that a sum has no value. A sum of at most 10000 terms is read at
-    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n (Sum((-1)**n/n, (n, 1, oo)),
-    Sum(1/n**2, (n, 1, oo))), once _terms_stay_large has found that its terms tend to 0: for one whose terms do not
-    (Sum((-1)**n*n, (n, 1, oo))) the numerical reading can run without end."""
+    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n: has_no_value only reads one
+    that _ratio_verdict did not decide, such as Sum(1/(n - 5)**2, (n, 0, oo)), which has an infinite term."""
     from sympy import hypersimp
     for part in expression.atoms(Sum):
         if len(part.limits) != 1 or len(part.limits[0]) != 3:
@@ -656,68 +656,103 @@ def _read_at_once(expression):
     return True
 
 
+@lru_cache(maxsize=256)
+def _ratio_verdict(part):
+    """'no value', 'value' or None (not decided) for one Sum, from the ratio of its terms alone: SymPy's own evaluation is not
+    started, since for an ordinary key such as Sum((-1)**n/(n + 20), (n, 0, oo)) or Sum(1/(n + 20000)**2, (n, 1, oo)) it ran
+    without end, and so did its numerical reading of Sum((-1)**n*n, (n, 1, oo)), whose convergence test takes the sign of s
+    (below) wrongly when c = -1.
+
+    Only a sum to infinity, with no free symbol, whose terms have a ratio that is a rational function of n is decided. That
+    ratio is P(n)/Q(n) for polynomials P and Q. When Q has the higher degree, the terms fall like 1/factorial(n) and the sum
+    converges; when P has, they grow like factorial(n). When the degrees are equal, the ratio tends to c = (leading coefficient
+    of P)/(leading coefficient of Q) and is about c*(1 + s/n) with s = p1/p0 - q1/q0 (the first two coefficients of P and of
+    Q), so the terms behave like c**n*n**s: they tend to 0 only when |c| < 1, or |c| = 1 and re(s) < 0. Terms that tend to 0
+    give a number or, when they keep one sign (Sum(1/n, (n, 1, oo))), an infinity. Terms that do not tend to 0 give no value
+    (Sum((-1)**n*n, (n, 1, oo)), Sum((-1)**n*n/(n + 1), (n, 1, oo)), Sum((-1)**n, (n, 0, oo)), Sum((-2)**n, (n, 0, oo))),
+    unless they keep one sign from some n on (c is positive and P and Q are real): then the sum tends to an infinity
+    (Sum(factorial(n), (n, 0, oo)), Sum(n, (n, 1, oo))).
+
+    Beyond the last integer zero or pole of P/Q, the terms are either all 0 or none is. A sum whose terms are 0 there, that
+    has an infinite term, or that has more than 10000 terms before that point, is not decided."""
+    from sympy import Poly, hypersimp, nsimplify, re, roots
+    if part.free_symbols or len(part.limits) != 1 or len(part.limits[0]) != 3:
+        return None
+    n, a, b = part.limits[0]
+    if b is not S.Infinity or not a.is_Integer:
+        return None
+    try:
+        ratio = hypersimp(part.function, n)
+        if ratio is None:
+            return None
+        if ratio.has(Float):
+            ratio = nsimplify(ratio, rational=True)       # (so that the integer roots below are found)
+        numerator, denominator = (Poly(side, n) for side in ratio.as_numer_denom())
+        ends = roots(numerator * denominator, filter='Z')
+        start = max(ends) + 1 if ends else None
+        if start is not None and start - a > _FEW_TERMS:
+            return None
+        # Every n from start on shows whether the terms there are 0 or infinite. The one nearest to 0 has the smallest term
+        # to build (factorial(10**6) takes seconds). Before start, a term can only be infinite next to a zero or pole of P/Q:
+        # a sum with such a term (Sum(1/(n - 5)**2, (n, 0, oo))) is left to SymPy, as before.
+        at = 0 if start is None else max(start, 0)
+        near = {k for end in ends for k in (end, end + 1) if a <= k < start}
+        if at > _FEW_TERMS or any(abs(k) > _FEW_TERMS for k in near):
+            return None
+        for k in near | {at}:
+            term = part.function.subs(n, k)
+            if term.is_finite is not True or (k == at and term == 0):
+                return None
+        p, q = numerator.all_coeffs(), denominator.all_coeffs()
+        c = p[0] / q[0]
+        one_sign = bool(c.is_positive) and all(coefficient.is_extended_real for coefficient in p + q)
+        if numerator.degree() != denominator.degree():
+            if numerator.degree() < denominator.degree():
+                return 'value'
+            return 'value' if one_sign else 'no value'
+        above_one = Abs(c) - 1
+        if above_one.is_negative:
+            return 'value'
+        if above_one.is_positive:
+            return 'value' if one_sign else 'no value'
+        if above_one.is_zero:
+            s = (p[1] / p[0] if len(p) > 1 else 0) - (q[1] / q[0] if len(q) > 1 else 0)
+            if re(s).is_nonnegative:
+                return 'value' if one_sign else 'no value'
+            if re(s).is_negative and (c != 1 or s.is_real or re(s) < -1):
+                return 'value'      # (for c = 1 and a complex s, the sum may circle without end)
+    except Exception:
+        return None
+    return None
+
+
 def _terms_stay_large(expression):
-    """True if the expression holds a sum to infinity, with no free symbol, whose terms do not tend to 0, so that it has no value:
-    Sum((-1)**n*n, (n, 1, oo)), Sum((-1)**n*n/(n + 1), (n, 1, oo)), Sum((-1)**n, (n, 0, oo)), Sum((-2)**n, (n, 0, oo)).
-    Only a sum whose terms have a ratio that is a rational function of n is decided (see _read_at_once). That ratio is P(n)/Q(n)
-    for polynomials P and Q. When P has the higher degree, the terms grow like a factorial. When the degrees are equal, the ratio
-    tends to c = (leading coefficient of P)/(leading coefficient of Q) and is about c*(1 + s/n) with s = p1/p0 - q1/q0 (the
-    first two coefficients of P and of Q), so the terms grow like |c|**n*n**re(s): they tend to 0 only when |c| < 1, or
-    |c| = 1 and re(s) < 0. SymPy's own test (check_convergence) takes the sign of s wrongly when c = -1, so its numerical
-    reading of Sum((-1)**n*n, (n, 1, oo)) runs without end. A sum whose terms are 0 from some n on, or that cannot be decided
-    this way, is left to that reading."""
-    from sympy import Poly, hypersimp, re, roots
-    for part in expression.atoms(Sum):
-        if part.free_symbols or len(part.limits) != 1 or len(part.limits[0]) != 3:
-            continue
-        n, a, b = part.limits[0]
-        if b is not S.Infinity or not a.is_Integer:
-            continue
-        try:
-            ratio = hypersimp(part.function, n)
-            if ratio is None:
-                continue
-            numerator, denominator = (Poly(side, n) for side in ratio.as_numer_denom())
-            # Past the last integer zero or pole of the ratio, the terms are either all 0 or none is; with none, no term is 0.
-            ends = roots(numerator * denominator, filter='Z')
-            if ends:
-                past = max(ends) + 1
-                if abs(past) > _FEW_TERMS or part.function.subs(n, past) == 0:
-                    continue
-            if numerator.degree() != denominator.degree():
-                if numerator.degree() > denominator.degree():
-                    return True
-                continue
-            p, q = numerator.all_coeffs(), denominator.all_coeffs()
-            above_one = Abs(p[0] / q[0]) - 1
-            if above_one.is_positive:
-                return True
-            if above_one.is_zero:
-                s = (p[1] / p[0] if len(p) > 1 else 0) - (q[1] / q[0] if len(q) > 1 else 0)
-                if re(s).is_nonnegative:
-                    return True
-        except Exception:
-            continue
-    return False
+    """True if the expression holds a sum whose terms do not tend to 0 and do not keep one sign, so that it has no value
+    (_ratio_verdict): Sum((-1)**n*n, (n, 1, oo)). SymPy's numerical reading of such a sum can run without end."""
+    return any(_ratio_verdict(part) == 'no value' for part in expression.atoms(Sum)) if isinstance(expression, Basic) else False
 
 
 def has_no_value(expression):
-    """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: SymPy finds that it diverges without
-    tending to an infinity (Sum((-1)**n, (n, 0, oo))), its terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo)), see
-    _terms_stay_large), it runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval (Limit(sin(x), x, oo)). One that
-    SymPy only cannot evaluate is not counted, nor is a sum that it could only read by adding up many terms (see
-    _read_at_once)."""
+    """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: its terms do not tend to 0 and do
+    not keep one sign (Sum((-1)**n*n, (n, 1, oo)), see _ratio_verdict), SymPy finds that it diverges without tending to an
+    infinity, it runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval (Limit(sin(x), x, oo)). One that SymPy
+    only cannot evaluate is not counted, nor is a sum that it could only read by adding up many terms (see _read_at_once). A sum
+    that _ratio_verdict decides is never evaluated."""
     if not _has_limits(expression):
         return False
     for part in expression.atoms(Sum, Integral, Limit):
         if part.free_symbols or beyond_range(part):
             continue
+        if isinstance(part, Sum):
+            verdict = _ratio_verdict(part)
+            if verdict == 'no value':
+                return True
+            if verdict == 'value':
+                continue
         try:
             value = evaluated_if_unbounded(part)
             if not _read_at_once(value):
                 continue
-            if _terms_stay_large(value):
-                return True
             value = value.evalf()
         except Exception:
             return True
