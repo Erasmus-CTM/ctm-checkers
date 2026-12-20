@@ -105,15 +105,19 @@ def exact_value(expression, as_written=False):
     """The expression with every finite decimal that SymPy holds (from N(), sp.Float() and the like, which no literal
     reading reaches) replaced by the exact rational it holds, or None when one is beyond a size it can be built at.
     With as_written, each is the rational of the decimal digits it prints (N(2.675) is 107/40, a decimal to round half up),
-    not of its binary value (2.67499999999999982236431605997495353221893310546875)."""
+    not of its binary value (2.67499999999999982236431605997495353221893310546875).
+    Nothing else is evaluated: the callers give an unevaluated parse and build it once its size is known (too_big_power,
+    built), so that Float(10)**999999999 does not become the integer 10**999999999 here."""
     import sympy as sp
     floats = [f for f in expression.atoms(sp.Float) if f.is_finite]
     for f in floats:
         if abs(f._mpf_[2]) > 10 ** 5:
             return None
-    if as_written:
-        return expression.xreplace({f: sp.Rational(str(f)) for f in floats}) if floats else expression
-    return expression.xreplace({f: sp.Rational(f) for f in floats}) if floats else expression
+    if not floats:
+        return expression
+    exact = {f: sp.Rational(str(f)) if as_written else sp.Rational(f) for f in floats}
+    with sp.evaluate(False):
+        return expression.xreplace(exact)
 
 
 def built(expression):
@@ -140,7 +144,8 @@ CHEAP_CALL_BITS = 4 * 10 ** 5       # binomial, rf and ff take longer than their
 def held_back(local, bits=DECIMAL_BITS):
     """The names of the parse with the calls that would build a number of very many digits (binomial(1e6, 5e5), pow(1.000001,
     1000000), rf(1.5, 1e6), gamma(1e7), exp(1e6*log(1.000001)), root(1.000001, 1e-6)), or would take very long (zeta(1e6),
-    tribonacci(1e5)), changed to stay unevaluated when they would; too_big_power then reads them at a fixed number of digits."""
+    tribonacci(1e5), Max(9**9**9**9, 1), which compares its arguments), changed to stay unevaluated when they would;
+    too_big_power then reads them at a fixed number of digits."""
     import sympy as sp
     names = dict(local)
 
@@ -151,7 +156,7 @@ def held_back(local, bits=DECIMAL_BITS):
             return call(*args, **more)
         return unevaluated if too_big_power(unevaluated, bits) else call(*args, **more)
 
-    for name in _GROWING + _SLOW + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root'):
+    for name in _GROWING + _SLOW + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root', 'Max', 'Min'):
         if name in names:
             continue
         call = {'rf': sp.RisingFactorial, 'ff': sp.FallingFactorial, 'pow': sp.Pow}.get(name) or getattr(sp, name, None)
@@ -212,37 +217,34 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                     if base not in (0, 1, -1) else 0
             elif isinstance(e, sp.exp):
                 node = log_size(e.args[0])
-            elif type(e).__name__ == 'binomial' and all(a.is_number for a in e.args):
-                # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
-                n, k = [float(a.evalf(8)) for a in e.args]
-                m = min(abs(k), abs(n - k))
-                node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
-                node = float('inf') if node > CHEAP_CALL_BITS else node
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
-                x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
-                node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
-                node = float('inf') if node > CHEAP_CALL_BITS else node
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _GROWING and type(e).__name__ not in _FAST:
-                # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
-                limit = 10 ** 3 if type(e).__name__ in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
-                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _GROWING:
-                n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
-                node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _SLOW:
-                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
-                for a in e.args:
-                    size(a)
             else:
-                node = sum(size(a) for a in e.args)
+                # The size of each argument comes first: an argument beyond any size (9**9**9**9 in factorial(9**9**9**9)) is not
+                # read by the tests below, which would take hours.
+                grown = [size(a) for a in e.args]
+                name = type(e).__name__
+                if float('inf') in grown:
+                    node = float('inf')
+                elif name == 'binomial' and all(a.is_number for a in e.args):
+                    # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
+                    n, k = [float(a.evalf(8)) for a in e.args]
+                    m = min(abs(k), abs(n - k))
+                    node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
+                    node = float('inf') if node > CHEAP_CALL_BITS else node
+                elif name in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
+                    x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
+                    node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
+                    node = float('inf') if node > CHEAP_CALL_BITS else node
+                elif name in _GROWING and name not in _FAST:
+                    # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
+                    limit = 10 ** 3 if name in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
+                    node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
+                elif name in _GROWING:
+                    n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
+                    node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)
+                elif name in _SLOW:
+                    node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
+                else:
+                    node = sum(grown)
         except (TypeError, ValueError, OverflowError, AttributeError):
             node = float('inf')
         worst[0] = max(worst[0], node)

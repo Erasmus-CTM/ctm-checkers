@@ -364,6 +364,16 @@ class NumbersTooLargeToReadTests(QuickTestCase):
         cases += [('set', '9^9^9^9, 5', '5, 6', {})]
         self.assertQuick(cases, ['wrong'] * len(cases))
 
+    def test_a_power_tower_inside_a_function_is_wrong(self):
+        answers = ['factorial(9^9^9^9)', 'gamma(9^9^9^9)', 'zeta(9^9^9^9)', 'harmonic(9^9^9^9)', 'binomial(9^9^9^9, 2)',
+                   'rf(2, 9^9^9^9)', 'Max(9^9^9^9, 1)', 'Min(9^9^9^9, 1)', 'Float(10)**999999999']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent') for answer in answers]
+        cases += [('set', 'factorial(9^9^9^9), 5', '5, 6', {}), ('exact', 'Max(9^9^9^9, 1)', '5', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+        # (Max and Min of numbers that can be read are worked out as before)
+        self.assertQuick([('equivalent', 'Max(2, 5)', '5', {}), ('numeric', 'Min(9^9, 10^9)', '387420489', {}),
+                          ('equivalent', 'Max(x, 2)', 'Max(2, x)', {'vars': 'x'})], ['correct'] * 3)
+
     def test_such_a_number_is_right_only_written_as_the_key(self):
         cases = [(mode, '9^9^9^9', '9^9^9^9', {}) for mode in ('numeric', 'equivalent', 'exact')]
         cases += [('numeric', 'sin(10^(10^6))', 'sin(10^(10^6))', {}), ('numeric', '5', '9^9^9^9', {}),
