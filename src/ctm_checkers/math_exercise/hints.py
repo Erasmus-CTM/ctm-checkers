@@ -2,7 +2,7 @@
 wrong, with a field `hint` that the page turns into a sentence in the student's language (ctm-libs' math-exercise catalogue):
 
 - `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a variable (Euler's number is `E` or `exp(1)`), and the
-  exercise has no variable `e`: `e^x` for the key `exp(x)`.
+  exercise has no variable `e` or `E`: `e^x` for the key `exp(x)`.
 - `"hint": "missing-times", "name": "xsin"`: the answer has a name that is a variable of the exercise joined to a function
   (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to another variable that SymPy does not split off (`x_1x_2`, `rtheta`). SymPy reads
   `xsin(x)` as x*s*i*n*x. `name` is the name as the student typed it.
@@ -55,8 +55,9 @@ def _missing_times(name, declared):
 
 def _lone_e(name, declared, namespace):
     """True if the unknown name gives SymPy a lone e: `e` itself, or a name that SymPy splits into e and characters that are
-    variables, numbers or names of the namespace (xe, ex: x*e). Never when the exercise has a variable e."""
-    if 'e' in declared:
+    variables, numbers or names of the namespace (xe, ex: x*e). Never when the exercise has a variable e, or a variable E (an
+    energy): the hint would tell the student to write Euler's number as E."""
+    if 'e' in declared or 'E' in declared:
         return False
     if name == 'e':
         return True

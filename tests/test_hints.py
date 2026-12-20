@@ -69,6 +69,7 @@ def test_the_euler_hint_comes_first():
 
 def test_no_hint_where_the_teacher_meant_the_name():
     assert verdict('exp(x)', 'e^x', vars='x e') == {'status': 'wrong', 'score': 0.0}          # e is a variable of the exercise
+    assert verdict('E/m', 'e/m', vars='m E') == {'status': 'wrong', 'score': 0.0}             # E is a variable (an energy), not Euler's number
     assert verdict('e^x+1', 'e^x') == {'status': 'wrong', 'score': 0.0}                       # the key reads e the same way
     assert verdict('xsin(x)', 'xsin(x)+1') == {'status': 'wrong', 'score': 0.0}               # the key has the name
 

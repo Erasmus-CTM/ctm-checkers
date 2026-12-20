@@ -196,8 +196,9 @@ as a sentence in the student's language (ctm-libs' math-exercise catalogue,
 `hintEulerE` and `hintMissingTimes`). At most one:
 
 - `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a
-  variable, and the exercise has no variable `e` (`e^x` for `exp(x)`;
-  Euler's number is `E` or `exp(1)`).
+  variable, and the exercise has no variable `e` or `E` (`e^x` for `exp(x)`;
+  Euler's number is `E` or `exp(1)`; with a variable `E`, such as an energy,
+  the hint would be misleading).
 - `"hint": "missing-times", "name": "xsin"`: a name of the answer is a
   variable joined to a function (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to
   another variable that SymPy does not split off (`x_1x_2`, `rtheta`; `xy` is
