@@ -1,4 +1,4 @@
-"""S-05 (ctm-checkers 0.8.0): a numerical answer test (NumAbsolute, NumRelative,
+"""Since ctm-checkers 0.8.0, a numerical answer test (NumAbsolute, NumRelative,
 NumDecPlaces) that cannot be applied to an answer because it is not a number
 is false, and the response tree takes its false branch with the test's answer
 note, as in STACK (numericaltest.mac: StackBasicReturn(false, false,

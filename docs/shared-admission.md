@@ -148,7 +148,7 @@ CTM_ADMISSION_BROWSER=all pytest -q tests/stack/test_shared_admission.py
 ```
 
 Use `CTM_CHECKERS_WHEEL` as in the normal wheel test job to test installed
-wheel resources. `CTM_ADMISSION_REPORT=/path/to/results` writes audit JSON.
+wheel resources. `CTM_ADMISSION_REPORT=/path/to/results` writes a JSON summary of each platform's comparison.
 The default Python 3.12 source/wheel gate includes Node conformance; the
 additional runtime/browser acceptance follows `docs/ci-policy.md` and does
 not add an automatic compatibility matrix.

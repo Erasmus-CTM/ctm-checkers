@@ -1,6 +1,7 @@
 """Writes src/ctm_checkers/stack/stack_data.py, the data of STACK's own input
 rules that ctm_checkers.stack.student_input applies to students' answers
-(S-13), from a STACK checkout (the commit of native-stack.yml).
+(since ctm-checkers 0.6.0), and its sibling modules, from a STACK checkout
+(the commit of native-stack.yml).
 
     python tools/stack_native/stack_input_data.py --stack-source STACK          # write it
     python tools/stack_native/stack_input_data.py --stack-source STACK --check  # it is current (CI)
@@ -15,9 +16,9 @@ forbidden variables, and the spellings of each identifier by its lower case
 stack/maximaparser/unicode/symbols-stack.json and letters-stack.json: the
 characters STACK replaces before it parses an answer, in its order.
 
-Part of ctm-checkers, AGPL-3.0-or-later. The data it writes is STACK's (copyright
-and the pin in the header of each module and in NOTICE); the modules are
-licensed AGPL-3.0-or-later like the rest of ctm-checkers.
+This script is part of ctm-checkers, AGPL-3.0-or-later. The modules it writes
+hold STACK's data (copyright and the pin in the header of each module and in
+NOTICE) and are licensed AGPL-3.0-or-later AND GPL-3.0-or-later.
 """
 import argparse
 import json
@@ -105,8 +106,8 @@ def generate(source):
     replacements = list(symbols.items()) + list(letters.items())
     commit = commit_of(source)
     parts = [
-        '# SPDX-License-Identifier: AGPL-3.0-or-later',
-        '"""STACK\'s data for its input rules (S-13).',
+        '# SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later',
+        '"""STACK\'s data for its input rules.',
         '',
         'This is data of STACK (https://github.com/maths/moodle-qtype_stack), commit ' + commit[:12] + ':',
         'stack/cas/security-map.json, stack/maximaparser/unicode/symbols-stack.json and',
@@ -121,8 +122,9 @@ def generate(source):
         'STACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the',
         'repository, tests/stack/native_compliance/COPYING.txt.',
         '',
-        'This module is part of ctm-checkers and is licensed AGPL-3.0-or-later (LICENSE; NOTICE',
-        'lists the STACK files it comes from)."""',
+        'This module is part of ctm-checkers and holds data of STACK. It is licensed',
+        'AGPL-3.0-or-later AND GPL-3.0-or-later: the terms of both licences apply (LICENSE and',
+        'the GPL text named above). NOTICE lists the STACK files it comes from."""',
         '',
         f'STACK_COMMIT = {commit!r}',
         '',
@@ -153,18 +155,19 @@ def generate(source):
         '',
     ]
     text = '\n'.join(parts)
-    # The audit of the 4.14 migration compares stack_data.py with its earlier text: the identifiers that the star filters do not split are in a module of their own.
-    header = '\n'.join(parts[:parts.index('STACK_COMMIT = ' + repr(commit))]).replace("STACK's data for its input rules (S-13).", "STACK's data for its filters that insert stars (S-13).", 1)
+    # The check of the 4.14 migration (check_reference_migration.py) compares the data of stack_data.py with its earlier data:
+    # the identifiers that the star filters do not split are in a module of their own.
+    header = '\n'.join(parts[:parts.index('STACK_COMMIT = ' + repr(commit))]).replace("STACK's data for its input rules.", "STACK's data for its filters that insert stars.", 1)
     protected = '\n'.join([header, f'STACK_COMMIT = {commit!r}', '',
         '# The variables, constants and functions the filters that insert stars do not split (get_protected_identifiers).',
         f'PROTECTED_VARIABLES = frozenset({literal(protected_variables)})',
         f'PROTECTED_FUNCTIONS = frozenset({literal(protected_functions)})', ''])
-    forbidden = '\n'.join([header.replace("STACK's data for its filters that insert stars (S-13).", "STACK's data for the functions nobody may call (S-13).", 1),
+    forbidden = '\n'.join([header.replace("STACK's data for its filters that insert stars.", "STACK's data for the functions nobody may call.", 1),
         f'STACK_COMMIT = {commit!r}', '',
         '# Functions nobody may call (security "f"): not even one that an input allows.',
         f'FORBIDDEN_FUNCTIONS = frozenset({literal(forbidden_functions)})', ''])
     prefixes, units, plain, synonyms = units_data(source)
-    units_text = '\n'.join([header.replace("STACK's data for its filters that insert stars (S-13).", "STACK's data for scientific units (S-13).", 1)
+    units_text = '\n'.join([header.replace("STACK's data for its filters that insert stars.", "STACK's data for scientific units.", 1)
         .replace('stack/cas/security-map.json, stack/maximaparser/unicode/symbols-stack.json and\nletters-stack.json, changed into Python literals (sorted, one entry a line)',
                  'stack/cas/casstring.units.class.php (the prefixes, the units, the units without\na prefix and the synonyms), changed into Python literals (one entry a line)')
         .replace('STACK\'s Readme says: "The STACK source code is Licensed under the GNU General Public,\nLicense Version 3." (the JSON files carry no header of their own); the text is in the\nSTACK wheel, ctm_checkers_stack-*.dist-info/licenses/GPL-3.0-STACK.txt, and in the\nrepository, tests/stack/native_compliance/COPYING.txt.',

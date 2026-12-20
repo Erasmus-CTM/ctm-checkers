@@ -5,11 +5,14 @@ _math_* globals that the page set)."""
 import cmath
 import sys
 from decimal import Decimal
+from functools import lru_cache
 from math import isfinite
 
-from sympy import Abs, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Abs, AccumBounds, Add, Mul, Pow, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, evaluate, floor as sym_floor, log as sym_log, cancel, expand, factor, preorder_traversal, simplify, together
 
-from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
+from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
+from .calls import forbidden_call, forbidden_calls
+from .hints import hint
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
@@ -33,9 +36,14 @@ def non_finite(*exprs):
 
 def same_non_finite(a, b):
     """oo, -oo and zoo equal only themselves. The difference of two infinities
-    is not a number, so the difference tests below cannot decide these."""
+    is not a number, so the difference tests below cannot decide these. A sum
+    whose terms change sign and do not tend to 0 has no value and equals nothing
+    (SymPy's own evaluation of Sum((-1)**n*n/(n + 1000), (n, 1, oo)) runs without
+    end)."""
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         return False        # a matrix or a set is graded by the usual test only
+    if _terms_stay_large(a) or _terms_stay_large(b):
+        return False
     a, b = _evaluated(a), _evaluated(b)
     return bool(a == b) and not a.has(S.NaN)
 
@@ -140,6 +148,81 @@ def same_number(a, b, d, noise=_NOISE):
         return False
 
 
+# The points where two formulas are compared before simplify: a variable that is an integer takes whole numbers, one that is
+# positive (or nonnegative) positive numbers, any other these six. Each variable of a formula takes a different one.
+_POINTS = (Rational(3, 7), Rational(11, 13), Rational(-5, 9), Rational(17, 10), Rational(2, 3), Rational(-7, 4))
+_WHOLE_POINTS = (S(2), S(-3), S(5), S(-1), S(4), S(7))
+_SCREEN_DIFFERENCE = Rational(1, 10 ** 20)
+_SCREEN_PRECISION = 70          # bits of a value read at a point (of the 100 asked for) below which the point decides nothing
+
+
+def _points_for(symbol):
+    points = _WHOLE_POINTS if symbol.is_integer else _POINTS
+    if symbol.is_positive or symbol.is_nonnegative:
+        points = tuple(p for p in points if p > 0)
+    return points
+
+
+def _read_at(expression, at):
+    """The value of the expression at the point, read at 30 digits, or None when it is not a finite number read to at least
+    about 20 digits there (undefined, infinite, or a cancellation that the evaluation could not resolve).
+
+    The point is put in exactly, so that a factor that is 0 there (3*x - 2 at x = 2/3) is exactly 0 and the expression
+    undefined (zoo or nan). Read with the point as a decimal instead, such a factor is a tiny number that depends on the
+    working precision, and 3/(3*x - 2) and -3/(2 - 3*x) read as +1.2e147 and -1.2e147. Only where the exact value would be a
+    number of very many digits ((x**2 + 1)**10000 + 1)**10000) is the point put in as a decimal, and then the reading counts
+    only when it does not change with the working precision, as it does at a pole."""
+    if beyond_range(expression, at):
+        return None
+    try:
+        with evaluate(False):
+            exact = expression.xreplace(at)
+        if too_big_power(exact):
+            value = expression.evalf(30, subs=at)
+            if not (isinstance(value, Expr) and value.is_number):
+                return None
+            again = expression.evalf(30, subs=at, maxn=200)
+            if not (isinstance(again, Expr) and again.is_number) \
+                    or abs(value - again) > _SCREEN_DIFFERENCE * max(S.One, abs(value), abs(again)):
+                return None
+        else:
+            value = expression.xreplace(at).evalf(30)
+    except Exception:
+        return None
+    if not (isinstance(value, Expr) and value.is_number) \
+            or value.has(S.NaN, S.ComplexInfinity, S.Infinity, S.NegativeInfinity, AccumBounds):
+        return None
+    if any(f._prec < _SCREEN_PRECISION for f in value.atoms(Float) if f != 0):
+        return None
+    return value
+
+
+def differ_at_points(a, b):
+    """True if the formulas a and b clearly differ at one of six fixed points of their variables: then they are not the same
+    expression, and simplify, which can take seconds or run out of memory (cos(10**8*t)/101 against cos(10**8*t)/100 makes it
+    expand a power of a sum of 10**8 terms), is not needed. "Clearly" is by more than 1e-20 of the larger of 1 and the two
+    values, each read at 30 digits. A point where either is undefined or cannot be read well is skipped; formulas with no
+    variable, or with a Sum, Integral, Limit or Derivative, are left to simplify. False means only that no point told them apart."""
+    symbols = sorted(a.free_symbols | b.free_symbols, key=str)
+    if not symbols or any(e.has(Integral, Sum, Limit, Derivative) for e in (a, b)):
+        return False
+    choices = [_points_for(symbol) for symbol in symbols]
+    if not all(choices):
+        return False
+    for k in range(len(_POINTS)):
+        at = {symbol: points[(k + j) % len(points)] for j, (symbol, points) in enumerate(zip(symbols, choices))}
+        va = _read_at(a, at)
+        vb = _read_at(b, at) if va is not None else None
+        if vb is None:
+            continue
+        try:
+            if abs(va - vb) > _SCREEN_DIFFERENCE * max(S.One, abs(va), abs(vb)):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def _decimal_text(text):
     import re
     return bool(re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", text))
@@ -154,10 +237,27 @@ def same_form(a, b):
         return bool(a == b)
 
 
+_LARGEST_WRITTEN_EXPONENT = 10 ** 5
+
+
+def huge_exponent(text):
+    """True if the text writes a number with an exponent above 100000 (1e999999999, 2.5E-200000, 1e999_999_999). SymPy builds
+    such a number exactly, with as many digits as its exponent says: 1e1000000 takes half a minute, 1e999999999 hours."""
+    import re
+    for exponent in re.findall(r"(?<![\w.])(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)[eE]([+-]?\d[\d_]*)", text):
+        digits = exponent.lstrip("+-").replace("_", "").lstrip("0")
+        if len(digits) > 6 or int(digits or "0") > _LARGEST_WRITTEN_EXPONENT:
+            return True
+    return False
+
+
 def parse_checked(text, local, numeric=False):
     """The parse of an answer or key: as usual, except that a text with a power that would build a number of very many digits
-    ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits."""
+    ((1 + 1/10**6)**(10**6), pow(1.000001, 10**6)) stays unevaluated, so that it is read at a fixed number of digits.
+    A number written with an exponent above 100000 (1e999999999) raises CannotCheck: an answer with one is wrong."""
     from .parsing import EXACT_TRANSFORMATIONS
+    if huge_exponent(text):
+        raise CannotCheck("a number has an exponent outside the supported range")
     prefix = (long_literals,) if numeric and len(text) > 640 else ()
     try:
         # (an integer or a fraction is built up to about 10**7 bits, a number with a decimal in it up to 10**5)
@@ -211,9 +311,17 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         a - b                       # a list, a tuple or a set: the TypeError that tells the author it is not a number
         return False                # a matrix: graded as before, wrong
+    if beyond_range(a) or beyond_range(b):
+        return bool(a == b)         # an exponent or a function's argument beyond the range of a float (9^9^9^9): only the same expression
+    if _terms_stay_large(a) or _terms_stay_large(b):
+        # a sum whose terms change sign and do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value, and reading it can run
+        # without end: the callers grade an answer like this wrong, and a key like this is an error (only_answer_fails)
+        raise ValueError("a sum with no value")
     if not has_decimals(student, correct, a, b):
         if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
             return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
+        if differ_at_points(a, b):
+            return False                # (before simplify, which can take seconds)
         return same_number(a, b, simplify(a - b), noise)
     pair = _exact_pair(student, correct, local)
     if pair is None:
@@ -235,6 +343,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
         ar, br = built(ar), built(br)
         if ar.has(Limit, Derivative) or br.has(Limit, Derivative):
             ar, br = _evaluated(ar), _evaluated(br)
+        if differ_at_points(ar, br):
+            return False
         try:
             difference = simplify(ar - br)
             return bool(difference == 0) or (isinstance(difference, Expr) and same_number(ar, br, difference))
@@ -520,11 +630,189 @@ def _check_written_limits(request, plain):
                 not_in_lowest_terms(tree, strict=request["form"] == "lowest_terms")
 
 
-def ungraded_field(request, result):
+def _has_limits(e):
+    return isinstance(e, Basic) and e.has(Sum, Integral, Limit)
+
+
+def only_answer_fails(answer, key):
+    """True if an error raised while the answer and the key were compared comes from the answer: the answer holds a Sum,
+    Integral or Limit and the key holds none, or the answer has no value (has_no_value) and the key has one
+    (Sum((-1)**n, (n, 0, oo)) for the key Integral(exp(-x), (x, 0, oo))). Called only after such an error, since it
+    evaluates the sums, integrals and limits of both."""
+    if not _has_limits(answer):
+        return False
+    return not _has_limits(key) or (has_no_value(answer) and not has_no_value(key))
+
+
+_FEW_TERMS = 10 ** 4
+
+
+def _built_at_once(term, n):
+    """True if the term is built at once for any integer n, however large: it is made of n and numbers by sums, products,
+    powers with an exponent free of n, and powers of -1, such as (-1)**n*n/(n - 20000). A term with a factorial, gamma,
+    binomial, rf or ff, or with a power such as 2**n, is not: factorial(10**6) and 2**(10**9) take seconds to build, and
+    factorial(10**100) or 2**(10**12) does not finish."""
+    for part in preorder_traversal(term):
+        if part == n or not part.has(n) or isinstance(part, (Add, Mul)):
+            continue
+        if isinstance(part, Pow) and (part.base is S.NegativeOne or not part.exp.has(n)):
+            continue
+        return False
+    return True
+
+
+def _ratio_slow_to_find(term, n):
+    """True if SymPy takes long to find the ratio of two neighbouring terms (hypersimp): an argument of a factorial, gamma,
+    binomial, rf, ff, factorial2, catalan or beta in the term adds a number above 200 in absolute value, or has n times a
+    number above 20. Finding the ratio took 3 seconds for binomial(n, 1000) and half a minute or more for factorial(n + 3000)
+    or binomial(n, 3000); deciding Sum(1/factorial(100*n), (n, 0, oo)) took 9 seconds. Up to these bounds it takes less than
+    half a second (binomial(n, 200), binomial(20*n, n)/2**(20*n))."""
+    from sympy import FallingFactorial, RisingFactorial, beta, binomial, catalan, factorial, factorial2, gamma
+    for function in term.atoms(factorial, factorial2, gamma, binomial, RisingFactorial, FallingFactorial, catalan, beta):
+        for argument in function.args:
+            for summand in Add.make_args(argument):
+                number, rest = summand.as_coeff_Mul()
+                if abs(number) > (20 if rest.has(n) else 200):
+                    return True
+    return False
+
+
+def _read_at_once(expression):
+    """False if the expression holds a sum that SymPy can only read numerically by adding up terms and estimating the rest
+    (Euler-Maclaurin summation), which takes seconds or minutes (Sum(sin(n)/n, (n, 1, oo)), Sum((-1)**n/log(n), (n, 2, oo)),
+    Sum((-1)**n/log(n), (n, 2, 10**6))) and never shows that a sum has no value. A sum of at most 10000 terms is read at
+    once, and so is a sum to infinity whose terms have a ratio that is a rational function of n: has_no_value only reads one
+    that _ratio_verdict did not decide, such as Sum(1/(n - 5)**2, (n, 0, oo)), which has an infinite term."""
+    from sympy import hypersimp
+    for part in expression.atoms(Sum):
+        if len(part.limits) != 1 or len(part.limits[0]) != 3:
+            return False
+        n, a, b = part.limits[0]
+        if a.is_Integer and b.is_Integer and b - a <= _FEW_TERMS:
+            continue
+        if b is not S.Infinity or not a.is_Integer or hypersimp(part.function, n) is None:
+            return False
+    return True
+
+
+@lru_cache(maxsize=256)
+def _ratio_verdict(part):
+    """'no value', 'value', 'slow' (not decided, and slow to work out) or None (not decided) for one Sum, from the ratio of its
+    terms alone: SymPy's own evaluation is not started, since for an ordinary key such as Sum((-1)**n/(n + 20), (n, 0, oo)) or
+    Sum(1/(n + 20000)**2, (n, 1, oo)) it ran without end, and so did its numerical reading of Sum((-1)**n*n, (n, 1, oo)), whose
+    convergence test takes the sign of s (below) wrongly when c = -1.
+
+    Only a sum to infinity, with no free symbol, whose terms have a ratio that is a rational function of n is decided. That
+    ratio is P(n)/Q(n) for polynomials P and Q. When Q has the higher degree, the terms fall like 1/factorial(n) and the sum
+    converges; when P has, they grow like factorial(n). When the degrees are equal, the ratio tends to c = (leading coefficient
+    of P)/(leading coefficient of Q) and is about c*(1 + s/n) with s = p1/p0 - q1/q0 (the first two coefficients of P and of
+    Q), so the terms behave like c**n*n**s: they tend to 0 only when |c| < 1, or |c| = 1 and re(s) < 0. Terms that tend to 0
+    give a number or, when they keep one sign (Sum(1/n, (n, 1, oo))), an infinity. Terms that do not tend to 0 give no value
+    (Sum((-1)**n*n, (n, 1, oo)), Sum((-1)**n*n/(n + 1), (n, 1, oo)), Sum((-1)**n, (n, 0, oo)), Sum((-2)**n, (n, 0, oo))),
+    unless they keep one sign from some n on (c is positive and P and Q are real): then the sum tends to an infinity
+    (Sum(factorial(n), (n, 0, oo)), Sum(n, (n, 1, oo))).
+
+    Beyond the last integer zero or pole of P/Q, the terms are either all 0 or none is. A sum whose terms are 0 there, or that
+    has an infinite term, is not decided. A sum is 'slow' (not decided, and not to be evaluated: SymPy's own evaluation of it,
+    too, can run without end) when finding P/Q takes long (_ratio_slow_to_find), or when a term it must look at lies beyond
+    n = 10000 and either the terms are slow to build there (_built_at_once), as in
+    Sum((-1)**n*factorial(n)/(n - 20000), (n, 20001, oo)), or the sum is not decided, as Sum(1/(n - 20000)**2, (n, 0, oo))."""
+    from sympy import Poly, hypersimp, nsimplify, re, roots
+    if part.free_symbols or len(part.limits) != 1 or len(part.limits[0]) != 3:
+        return None
+    n, a, b = part.limits[0]
+    if b is not S.Infinity or not a.is_Integer:
+        return None
+    try:
+        if _ratio_slow_to_find(part.function, n):
+            return 'slow'
+        ratio = hypersimp(part.function, n)
+        if ratio is None:
+            return None
+        if ratio.has(Float):
+            ratio = nsimplify(ratio, rational=True)       # (so that the integer roots below are found)
+        numerator, denominator = (Poly(side, n) for side in ratio.as_numer_denom())
+        ends = roots(numerator * denominator, filter='Z')
+        start = max(ends) + 1 if ends else None
+        # Every n from start on shows whether the terms there are 0 or infinite. The one nearest to 0 has the smallest term
+        # to build (factorial(10**6) takes seconds). Before start, a term can only be infinite next to a zero or pole of P/Q:
+        # a sum with such a term (Sum(1/(n - 5)**2, (n, 0, oo))) is left to SymPy, as before, unless one of these points lies
+        # beyond n = 10000 (SymPy's evaluation of Sum(1/(n - 20000)**2, (n, 0, oo)) runs without end).
+        at = 0 if start is None else max(start, 0)
+        near = {k for end in ends for k in (end, end + 1) if a <= k < start}
+        far = any(abs(k) > _FEW_TERMS for k in near | {at})
+        if far and not _built_at_once(part.function, n):
+            return 'slow'
+        for k in near | {at}:
+            term = part.function.subs(n, k)
+            if term.is_finite is not True or (k == at and term == 0):
+                return 'slow' if far else None
+        p, q = numerator.all_coeffs(), denominator.all_coeffs()
+        c = p[0] / q[0]
+        one_sign = bool(c.is_positive) and all(coefficient.is_extended_real for coefficient in p + q)
+        if numerator.degree() != denominator.degree():
+            if numerator.degree() < denominator.degree():
+                return 'value'
+            return 'value' if one_sign else 'no value'
+        above_one = Abs(c) - 1
+        if above_one.is_negative:
+            return 'value'
+        if above_one.is_positive:
+            return 'value' if one_sign else 'no value'
+        if above_one.is_zero:
+            s = (p[1] / p[0] if len(p) > 1 else 0) - (q[1] / q[0] if len(q) > 1 else 0)
+            if re(s).is_nonnegative:
+                return 'value' if one_sign else 'no value'
+            if re(s).is_negative and (c != 1 or s.is_real or re(s) < -1):
+                return 'value'      # (for c = 1 and a complex s, the sum may circle without end)
+        return 'slow' if far else None
+    except Exception:
+        return None
+
+
+def _terms_stay_large(expression):
+    """True if the expression holds a sum whose terms do not tend to 0 and do not keep one sign, so that it has no value
+    (_ratio_verdict): Sum((-1)**n*n, (n, 1, oo)). SymPy's numerical reading of such a sum can run without end."""
+    return any(_ratio_verdict(part) == 'no value' for part in expression.atoms(Sum)) if isinstance(expression, Basic) else False
+
+
+def has_no_value(expression):
+    """True if a Sum, Integral or Limit in the expression, with no free symbol, has no value: its terms do not tend to 0 and do
+    not keep one sign (Sum((-1)**n*n, (n, 1, oo)), see _ratio_verdict), SymPy finds that it diverges without tending to an
+    infinity, it runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval (Limit(sin(x), x, oo)). One that SymPy
+    only cannot evaluate is not counted, nor is a sum that it could only read by adding up many terms (see _read_at_once). A sum
+    that _ratio_verdict decides, or finds slow, is never evaluated."""
+    if not _has_limits(expression):
+        return False
+    for part in expression.atoms(Sum, Integral, Limit):
+        if part.free_symbols or beyond_range(part):
+            continue
+        if isinstance(part, Sum):
+            verdict = _ratio_verdict(part)
+            if verdict == 'no value':
+                return True
+            if verdict in ('value', 'slow'):
+                continue
+        try:
+            value = evaluated_if_unbounded(part)
+            if not _read_at_once(value):
+                continue
+            value = value.evalf()
+        except Exception:
+            return True
+        if isinstance(value, Basic) and value.has(AccumBounds, S.NaN):
+            return True
+    return False
+
+
+def ungraded_field(request, result, key_value=False):
     """A blank or unreadable field still counts unless its key is itself unusable.
 
     Only inspect the authored text here. In particular the answer may have been refused
     before parsing. Generated practice has its own key validation and admission rules.
+    With key_value, a key in the equivalent, exact or set mode whose Sum, Integral or Limit
+    has no value (has_no_value) is unusable too. That evaluates them, so it is asked for
+    when the page is built and after a comparison raised, not for every blank answer.
     """
     mode = request["mode"]
     if mode in ("string", "string_ci") or request.get("generated"):
@@ -540,9 +828,13 @@ def ungraded_field(request, result):
         values = [parse_checked(text, local, numeric=mode == "numeric") for text in texts]
         if not values or any(value is S.NaN for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
-        if mode == "numeric":
+        if mode == "numeric" and not beyond_range(values[0]):
+            if _terms_stay_large(values[0]):
+                raise ValueError("a sum with no value")         # (whose numerical reading can run without end)
             complex(evaluated_if_unbounded(values[0]).evalf())
             _check_key_precision(request, local)
+        if key_value and mode != "numeric" and any(has_no_value(value) for value in values):
+            return {"status": "error", "message": "the key could not be evaluated"}
     except CannotCheck as problem:
         return {"status": "error", "message": "This answer cannot be checked: " + str(problem) + "."}
     except Exception:
@@ -551,6 +843,18 @@ def ungraded_field(request, result):
 
 
 def check(request):
+    """The grade of a typed answer. A wrong answer that SymPy read in another way than the student meant (a lone e, a missing *)
+    also carries a hint (hints.py); the grade is the same."""
+    result = _graded(request)
+    if result.get("status") == "wrong" and "domain" not in result and request.get("mode") not in ("string", "string_ci"):
+        try:
+            result.update(hint(request["student"], request["correct"], request["vars"]))
+        except Exception:
+            pass                # (a hint is never needed for the grade)
+    return result
+
+
+def _graded(request):
     if request.get("generated") is True:
         from .generated import admit_generated_check
         admit_generated_check(request)
@@ -573,10 +877,20 @@ def check(request):
             raise ValueError("unknown decimals '%s' (use close or exact)" % (decimals,))
         exact_only = decimals == "exact"
         check_domain = request.get("check_domain") is True
+        # forbid-calls: an answer that calls a listed function (diff(x^2, x) for 2*x) is refused before any comparison. The key
+        # is never checked against it.
+        forbidden = forbidden_calls(request.get("forbid_calls"))
+        if forbidden:
+            called = forbidden_call(request["student"], forbidden, parse_vars(request["vars"])[0])
+            if called is not None:
+                return ungraded_field(request, {"status": "rejected", "score": 0.0, "reason": "forbidden-call", "call": called})
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
-            s_items = [parse_checked(p, _local) for p in s_parts]
+            try:
+                s_items = [parse_checked(p, _local) for p in s_parts]
+            except CannotCheck:
+                return ungraded_field(request, {"status": "wrong", "score": 0.0})
             c_items = [parse_checked(p, _local) for p in c_parts]
             if not c_items or any(item is S.NaN for item in c_items):
                 return {"status": "error", "message": "the key could not be evaluated"}
@@ -585,7 +899,12 @@ def check(request):
             def same_item(index, position):
                 if (index, position) not in known:
                     si, ci = s_items[index], c_items[position]
-                    same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
+                    try:
+                        same = agree(s_parts[index], c_parts[position], si, ci, _local, noise=1e-8, exact_only=exact_only)
+                    except (TypeError, ValueError):
+                        if not only_answer_fails(si, ci):
+                            raise
+                        same = False
                     if not same and non_finite(si, ci):
                         same = same_non_finite(si, ci)
                     if same and check_domain and _same_domain_texts(s_parts[index], c_parts[position], _local, si, ci):
@@ -616,17 +935,37 @@ def check(request):
             return {"status": "error", "message": "the key could not be evaluated"}
 
         if mode == "numeric":
+            if beyond_range(_ms) or beyond_range(_mc):
+                # An exponent or a function's argument beyond the range of a float (9^9^9^9): its value would take hours to
+                # read, so only the same expression is the same number (as in the other modes).
+                ok = bool(_ms == _mc)
+                return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
-            # a key that diverges is the infinity it stands for.
-            _ms, _mc = evaluated_if_unbounded(_ms), evaluated_if_unbounded(_mc)
-            es, ec = _ms.evalf(), _mc.evalf()
+            # a key that diverges is the infinity it stands for. The key comes first: only a key that has no value is an error.
+            # A sum whose terms change sign and do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value; its numerical reading can
+            # run without end.
             try:
+                if _terms_stay_large(_mc):
+                    raise ValueError("a sum with no value")
+                _mc = evaluated_if_unbounded(_mc)
+                ec = _mc.evalf()
                 cv = complex(ec)
-            except (TypeError, ValueError):
+            except Exception:
                 return {"status": "error", "message": "the key could not be evaluated"}      # an integral, sum or limit SymPy cannot decide
+            try:
+                if _terms_stay_large(_ms):
+                    raise ValueError("a sum with no value")
+                _ms = evaluated_if_unbounded(_ms)
+                es = _ms.evalf()
+            except Exception:
+                # an answer with no value: a sum that diverges without tending to an infinity (Sum((-1)**n, (n, 0, oo))), an
+                # integral across a pole (Integral(1/x, (x, -1, 1)))
+                return ungraded_field(request, {"status": "wrong", "score": 0.0})
             try:
                 sv = complex(es)
             except (TypeError, ValueError):
+                if es.has(AccumBounds):
+                    return ungraded_field(request, {"status": "wrong", "score": 0.0})       # a limit that oscillates: Limit(sin(x), x, oo)
                 return ungraded_field(request, {"status": "error", "message": "the answer could not be evaluated"})
             try:
                 decided = exact_numeric(request, _local)
@@ -677,7 +1016,12 @@ def check(request):
                         ok = abs(sv.real - cv.real) <= 1e-8 * abs(cv.real) or agree(request["student"], request["correct"], _ms, _mc, _local)
             return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
 
-        _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
+        try:
+            _eq = agree(request["student"], request["correct"], _ms, _mc, _local, exact_only=exact_only)
+        except (TypeError, ValueError):
+            if not only_answer_fails(_ms, _mc):
+                raise
+            _eq = False         # an answer with no value (Sum((-1)**n, (n, 0, oo)) diverges): SymPy raises while comparing it
         if not _eq and non_finite(_ms, _mc):
             _eq = same_non_finite(_ms, _mc)
         if not _eq:
@@ -739,4 +1083,4 @@ def check(request):
     except Exception as _me:
         error = {"status": "error", "message": str(_me)}
         # Keep the low-level parser diagnostic when the request supplied no key at all.
-        return ungraded_field(request, error) if request.get("correct") else error
+        return ungraded_field(request, error, key_value=True) if request.get("correct") else error

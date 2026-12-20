@@ -22,9 +22,11 @@ one's `ctm_checkers/` to the package (`pkgutil.extend_path`); installed with
 pip, both land in one folder. The two engines never import each other (H2).
 
 `ctm_checkers.__version__` is the package version, `ctm_checkers.API` the
-contract level (now the string `"1.2"`). A major level marks an incompatible
+contract level (now the string `"1.3"`). A major level marks an incompatible
 change; a minor level adds contracts. ctm-libs accepts an API-1 consumer
-with 1.2, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`.
+with 1.3, while ctm-stack requires `ctm.checkers.require('ctm-stack', '1.1')`
+and math-exercise requires 1.2 for the options of that level, and must
+require 1.3 when a page sets `forbid-calls`.
 Python 3.9 or later; SymPy 1.13 or later (the tables are
 recorded with 1.13.3, the version Pyodide ships); NetworkX for graph answers.
 
@@ -162,11 +164,49 @@ their names without `_math_`:
 | — (API 1.2) | `var_kinds` (a string such as `x positive, n integer`: what is known about a variable, which `vars` may also say inline; only when set) |
 | — (API 1.2) | `check_domain` (a boolean, only when true: the answer must be defined at the same real points as the key; a refusal carries `domain`: `{"point": [["x", "1"]], "answer_defined": false}`; a text that starts with "≈ " is a decimal, as in `["x", "≈ 1.414"]`) |
 | — (API 1.2) | `decimals` (`"exact"`, only when set: no decimal allowance; the default is `"close"`) |
+| — (API 1.3) | `forbid_calls` (a string of names separated by commas, such as `"diff, integrate"`, or a list of names; only when set: an answer that calls one of these functions is refused before it is compared with the key, below) |
 | `_math_response_json` (JSON text) | `response` (the same JSON as a value) |
 | `_math_checker` | `checker` |
 
 `check` reads every field but `response` and `checker`; `check_custom` reads
 `checker`, `vars` and `response`.
+
+`forbid_calls` (math-exercise's option `forbid-calls: diff, integrate`)
+keeps SymPy from doing the student's work: without it `diff(x^2, x)` is the
+key `2*x`. In the set, numeric, equivalent and exact modes, an answer that
+calls a listed function gives `{"status": "rejected", "score": 0.0,
+"reason": "forbidden-call", "call": "diff"}` before it is compared with the
+key; `call` is the name as the request lists it. A call is the name of a
+function of the parser's namespace in the answer's text, with brackets or
+without (`diff x^2` is read as `diff(x^2)`). Each of these names also
+forbids SymPy's other spellings of the same operation: `diff`,
+`Derivative`, `idiff` and `differentiate_finite`; `integrate`, `Integral`
+and `line_integrate`; `limit`, `Limit` and `limit_seq`; `sum`, `summation`
+and `Sum`; `product` and `Product`. A listed name that is no
+function of the namespace never matches; a variable of the exercise is
+never a call. An entry that is not a name (`d/dx`) is an error. The key is
+never checked against `forbid_calls`, and the build's check of the author's
+own answers (`refused_keys`) ignores it. The string modes and `check_custom`
+do not read it.
+
+A `wrong` result of `check` (set, numeric, equivalent and exact modes) may
+carry a hint when SymPy read the answer in another way than the student
+probably meant (`hints.py`). The grade is the same; the page shows the hint
+as a sentence in the student's language (ctm-libs' math-exercise catalogue,
+`hintEulerE` and `hintMissingTimes`). At most one:
+
+- `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a
+  variable, and the exercise has no variable `e` or `E` (`e^x` for `exp(x)`;
+  Euler's number is `E` or `exp(1)`; with a variable `E`, such as an energy,
+  the hint would be misleading).
+- `"hint": "missing-times", "name": "xsin"`: a name of the answer is a
+  variable joined to a function (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to
+  another variable that SymPy does not split off (`x_1x_2`, `rtheta`; `xy` is
+  read as `x*y` for the variables `x` and `y`). `name` is the name as typed.
+
+`euler-e` comes first. A name that the key also has gives no hint. A
+result with `domain` (`check_domain`), and every other status, has none
+(in numeric mode `e^2` has no value: an `error`, without a hint).
 
 ## Python API
 
@@ -387,6 +427,11 @@ like every component.
 `math_exercise.compute_key(request)` (also the browser call of that name) accepts
 `{recipe, answer, vars, mode}` and returns `{key, computed: true}`. It raises on
 an invalid recipe, a missing component or disagreement with the model answer.
+A disagreement raises `KeyMismatch` (`ctm_checkers.math_exercise.keys`, a
+`ValueError`), whose message is the stable token `[ctm:key-mismatch] `
+followed by the English text `Computed key disagrees with model answer`: the
+page matches the token, not the text. Other errors of `compute_key` carry
+no token.
 Comparison uses the existing `math_exercise.check`; authored grading is unchanged.
 In `numeric` mode the request may carry the field's `tolerance`, `decplaces` or
 `sigfigs` (strings, as in `check`), and the model's answer is compared with the

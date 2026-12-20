@@ -105,15 +105,19 @@ def exact_value(expression, as_written=False):
     """The expression with every finite decimal that SymPy holds (from N(), sp.Float() and the like, which no literal
     reading reaches) replaced by the exact rational it holds, or None when one is beyond a size it can be built at.
     With as_written, each is the rational of the decimal digits it prints (N(2.675) is 107/40, a decimal to round half up),
-    not of its binary value (2.67499999999999982236431605997495353221893310546875)."""
+    not of its binary value (2.67499999999999982236431605997495353221893310546875).
+    Nothing else is evaluated: the callers give an unevaluated parse and build it once its size is known (too_big_power,
+    built), so that Float(10)**999999999 does not become the integer 10**999999999 here."""
     import sympy as sp
     floats = [f for f in expression.atoms(sp.Float) if f.is_finite]
     for f in floats:
         if abs(f._mpf_[2]) > 10 ** 5:
             return None
-    if as_written:
-        return expression.xreplace({f: sp.Rational(str(f)) for f in floats}) if floats else expression
-    return expression.xreplace({f: sp.Rational(f) for f in floats}) if floats else expression
+    if not floats:
+        return expression
+    exact = {f: sp.Rational(str(f)) if as_written else sp.Rational(f) for f in floats}
+    with sp.evaluate(False):
+        return expression.xreplace(exact)
 
 
 def built(expression):
@@ -140,7 +144,8 @@ CHEAP_CALL_BITS = 4 * 10 ** 5       # binomial, rf and ff take longer than their
 def held_back(local, bits=DECIMAL_BITS):
     """The names of the parse with the calls that would build a number of very many digits (binomial(1e6, 5e5), pow(1.000001,
     1000000), rf(1.5, 1e6), gamma(1e7), exp(1e6*log(1.000001)), root(1.000001, 1e-6)), or would take very long (zeta(1e6),
-    tribonacci(1e5)), changed to stay unevaluated when they would; too_big_power then reads them at a fixed number of digits."""
+    tribonacci(1e5), Max(9**9**9**9, 1), which compares its arguments), changed to stay unevaluated when they would;
+    too_big_power then reads them at a fixed number of digits."""
     import sympy as sp
     names = dict(local)
 
@@ -151,7 +156,7 @@ def held_back(local, bits=DECIMAL_BITS):
             return call(*args, **more)
         return unevaluated if too_big_power(unevaluated, bits) else call(*args, **more)
 
-    for name in _GROWING + _SLOW + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root'):
+    for name in _GROWING + _SLOW + ('rf', 'ff', 'exp', 'Pow', 'pow', 'root', 'Max', 'Min'):
         if name in names:
             continue
         call = {'rf': sp.RisingFactorial, 'ff': sp.FallingFactorial, 'pow': sp.Pow}.get(name) or getattr(sp, name, None)
@@ -182,7 +187,7 @@ def too_big_power(expression, bits=DECIMAL_BITS):
             logs = [f for f in factors if isinstance(f, sp.log)]
             if logs:
                 rest = sp.Mul(*[f for f in factors if f not in logs])
-                total += size(logs[0].args[0]) * float(abs(rest.evalf(5)))
+                total += float('inf') if size(rest) == float('inf') else size(logs[0].args[0]) * float(abs(rest.evalf(5)))
             else:
                 size(term)
         return total
@@ -190,13 +195,12 @@ def too_big_power(expression, bits=DECIMAL_BITS):
     def size(e):
         if e.free_symbols:
             node = 0
+            grown = [size(a) for a in e.args]
             if isinstance(e, sp.Pow) and e.args[1].is_number:
                 try:
-                    node = float('inf') if abs(e.args[1].evalf(5)) > 10 ** 4 else 0     # (x**1e9999: not even sampled)
+                    node = float('inf') if grown[1] == float('inf') or abs(e.args[1].evalf(5)) > 10 ** 4 else 0     # (x**1e9999: not even sampled)
                 except (TypeError, ValueError, OverflowError):
                     node = float('inf')
-            for a in e.args:
-                size(a)
             worst[0] = max(worst[0], node)
             return 0
         try:
@@ -206,43 +210,41 @@ def too_big_power(expression, bits=DECIMAL_BITS):
                 node = log_size(e.args[1])
             elif isinstance(e, sp.Pow):
                 base, exponent = e.args
-                width, count = size(base), abs(exponent.evalf(5))
-                size(exponent)
+                width, grown = size(base), size(exponent)
+                # (an exponent that is itself a power beyond any size, 9**9**9**9 in 2**(9**9**9**9), is not read: that takes hours)
+                count = sp.oo if grown == float('inf') else abs(exponent.evalf(5))
                 node = float('inf') if not count.is_finite else max(width, 64 if not base.is_Rational else 0) * float(count) \
                     if base not in (0, 1, -1) else 0
             elif isinstance(e, sp.exp):
                 node = log_size(e.args[0])
-            elif type(e).__name__ == 'binomial' and all(a.is_number for a in e.args):
-                # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
-                n, k = [float(a.evalf(8)) for a in e.args]
-                m = min(abs(k), abs(n - k))
-                node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
-                node = float('inf') if node > CHEAP_CALL_BITS else node
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
-                x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
-                node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
-                node = float('inf') if node > CHEAP_CALL_BITS else node
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _GROWING and type(e).__name__ not in _FAST:
-                # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
-                limit = 10 ** 3 if type(e).__name__ in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
-                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _GROWING:
-                n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
-                node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)
-                for a in e.args:
-                    size(a)
-            elif type(e).__name__ in _SLOW:
-                node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
-                for a in e.args:
-                    size(a)
             else:
-                node = sum(size(a) for a in e.args)
+                # The size of each argument comes first: an argument beyond any size (9**9**9**9 in factorial(9**9**9**9)) is not
+                # read by the tests below, which would take hours.
+                grown = [size(a) for a in e.args]
+                name = type(e).__name__
+                if float('inf') in grown:
+                    node = float('inf')
+                elif name == 'binomial' and all(a.is_number for a in e.args):
+                    # (it costs about min(k, n-k) multiplications of numbers of log2(n) bits)
+                    n, k = [float(a.evalf(8)) for a in e.args]
+                    m = min(abs(k), abs(n - k))
+                    node = float('inf') if m > 10 ** 4 else m * (math.log2(abs(n) + 2) + 1)
+                    node = float('inf') if node > CHEAP_CALL_BITS else node
+                elif name in ('RisingFactorial', 'FallingFactorial') and len(e.args) == 2 and all(a.is_number for a in e.args):
+                    x, k = [float(a.evalf(8)) for a in e.args]            # (k multiplications)
+                    node = float('inf') if abs(k) > 10 ** 4 else abs(k) * (math.log2(abs(x) + abs(k) + 2) + 1)
+                    node = float('inf') if node > CHEAP_CALL_BITS else node
+                elif name in _GROWING and name not in _FAST:
+                    # (harmonic, bell, subfactorial, catalan, polygamma, uppergamma take far longer than their size)
+                    limit = 10 ** 3 if name in ('bell', 'uppergamma', 'lowergamma') else 10 ** 4
+                    node = float('inf') if any(a.is_number and abs(a.evalf(5)) > limit for a in e.args) else 0
+                elif name in _GROWING:
+                    n = max([abs(a.evalf(5)) for a in e.args if a.is_number] + [0])
+                    node = float('inf') if not n.is_finite else float(n) * (math.log2(float(n) + 2) + 1)
+                elif name in _SLOW:
+                    node = float('inf') if any(a.is_number and abs(a.evalf(5)) > 10 ** 4 for a in e.args) else 0
+                else:
+                    node = sum(grown)
         except (TypeError, ValueError, OverflowError, AttributeError):
             node = float('inf')
         worst[0] = max(worst[0], node)
@@ -250,6 +252,42 @@ def too_big_power(expression, bits=DECIMAL_BITS):
 
     size(expression)
     return worst[0] > bits
+
+
+FLOAT_RANGE = 10 ** 308     # about the largest number a float holds
+
+
+def beyond_range(expression, at=None):
+    """True if the expression has an exponent, or the argument of a function other than log, that is a number beyond the range
+    of a float (above 10**308 in size): 9**9**9**9, exp(10**400), sin(10**(10**6)). SymPy's evalf multiplies such an exponent
+    out, or reduces such an argument modulo pi to all its digits, and runs for hours. Each exponent and argument is read at 15
+    digits, and only after its own parts passed this test, so that the test itself never builds a number of very many digits.
+    A part with a symbol, a Sum, an Integral, a Limit or a Derivative in it is left to the usual rules; with `at`, values for
+    the symbols, the test is made at that point instead (cos(x**1000*(x + 1)**1000) at x = 17/10)."""
+    import sympy as sp
+
+    def huge(value):
+        if not isinstance(value, sp.Basic) or value.has(sp.Integral, sp.Sum, sp.Limit, sp.Derivative) \
+                or (value.free_symbols and not at):
+            return False
+        try:
+            size = abs(value.evalf(15, subs=at))
+            return bool(size.is_Number and size.is_finite and size > FLOAT_RANGE)
+        except Exception:
+            return False
+
+    def beyond(e):
+        if not isinstance(e, sp.Basic) or not e.args:
+            return False
+        if any(beyond(a) for a in e.args):
+            return True
+        if isinstance(e, sp.Pow):
+            return huge(e.exp)
+        if isinstance(e, sp.Function) and not isinstance(e, sp.log):
+            return any(huge(a) for a in e.args)        # (exp(x) is a Function too)
+        return False
+
+    return beyond(expression)
 
 
 _READ_LIMIT = 10000         # decimal digits of a typed number or a decimal-place reading

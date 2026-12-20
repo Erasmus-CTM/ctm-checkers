@@ -1,6 +1,6 @@
 """Question tests compute their inputs as STACK does (questiontest.php,
 compute_response; STACK 10d3233) and the computed value is a student's answer
-(S-13, AC's decision of 21 Oct 2026):
+(since ctm-checkers 0.6.0; AC's decision of 21 Oct 2026):
 
 1. the question variables, then every input's name bound to its teacher's
    answer (`ans1: ta`): `ans1-x^2+x^2` is `ta`, `ans1+1` is `ta+1`;

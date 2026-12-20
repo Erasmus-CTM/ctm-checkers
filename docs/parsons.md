@@ -63,6 +63,14 @@ and each chain in order; partial credit `1 - problems / steps`.
 `row-sets`, `set-columns`, `set-rows` (the matchlib helpers of the same names; the `set-*` ways are all or nothing).
 Partial credit is keys in the right place less keys in a wrong place, over the keys of the model.
 
+**The model answer at build time.** Before the `#| tests:` of a question run, the model answer of each input is checked as a
+learner's answer: `learner_json` places its keys as the widget would, and `check` grades them with the request the page sends
+(`require_model_answers` in `authored.py`). An answer that is not graded correct, or that the checker refuses (a key used twice
+without `clone`, an unknown key, the wrong number of columns, more cells than rows, an order that breaks `depends`), stops the build
+with the input's name. An input with only `depends` has no model answer to check. A question in mode custom is not checked this
+way: its checker grades, and the author's tests are the check. A question without tests runs no native Python when the page is
+built, so its model answers are checked only when a caller passes it to the question command (`question-tests.py --stdin`).
+
 ## Notation of an answer (`syntax.py`)
 
 ```

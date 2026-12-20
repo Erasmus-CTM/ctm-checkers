@@ -316,6 +316,154 @@ class BeyondTheRangeOfAFloatTests(unittest.TestCase):
         self.assertEqual(status('numeric', '1.001e20000', '1e20000', sigfigs='2'), 'wrong')
 
 
+def timed_results(cases, seconds):
+    """(result, seconds taken) for each check (mode, student, key, more), run one after the other in a process of its own. The
+    process is stopped when the checks together take longer than `seconds` each: ({'status': 'timeout'}, seconds) for every
+    case then."""
+    requests = [{**BASE, 'mode': mode, 'student': student, 'correct': correct, **more} for mode, student, correct, more in cases]
+    program = ('import json, sys, time; from ctm_checkers.math_exercise.checks import check; out = []\n'
+               'for r in json.load(sys.stdin):\n'
+               '    start = time.perf_counter(); s = check(r); out.append([s, time.perf_counter() - start])\n'
+               'print(json.dumps(out))')
+    try:
+        done = subprocess.run([sys.executable, '-c', program], input=json.dumps(requests), capture_output=True, text=True,
+                              timeout=30 + seconds * len(cases), env=dict(os.environ, PYTHONPATH=SOURCE))
+    except subprocess.TimeoutExpired:
+        return [({'status': 'timeout'}, seconds)] * len(cases)
+    try:
+        return [tuple(pair) for pair in json.loads(done.stdout)]
+    except ValueError:
+        return [({'status': done.stderr.strip()[-200:]}, 0)] * len(cases)
+
+
+class QuickTestCase(unittest.TestCase):
+    def assertQuick(self, cases, expected):
+        """Each check gives its expected status in less than 2 seconds; returns the results."""
+        done = timed_results(cases, 2)
+        self.assertEqual([result['status'] for result, _ in done], expected, done)
+        for (_, seconds), case in zip(done, cases):
+            self.assertLess(seconds, 2, case)
+        return [result for result, _ in done]
+
+
+class NumbersTooLargeToReadTests(QuickTestCase):
+    """An answer whose value would take hours to compute is graded at once: a number written with an exponent above 100000 is
+    wrong, and a power whose exponent (or a function whose argument) is beyond the range of a float is right only when it is
+    written as the key is."""
+
+    def test_a_number_with_a_huge_written_exponent_is_wrong(self):
+        answers = ['1e999999999', '1e999_999_999', '-2.5E-200000', '1e100001 + 1', '2e99999999j', '1.e999999999']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent', 'exact') for answer in answers]
+        cases += [('set', '1e999999999, 5', '5, 6', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+
+    def test_a_power_tower_is_wrong(self):
+        answers = ['9^9^9^9', '9^9^9^9^9', '2^(9^9^9^9)', '1^(9^9^9^9)', 'exp(9^9^9^9)', '9^(10^(10^4))', 'exp(10^(10^4))',
+                   'sin(10^(10^6))', '9^9^9^9 + 0.5']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent', 'exact') for answer in answers]
+        cases += [('set', '9^9^9^9, 5', '5, 6', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+
+    def test_a_power_tower_inside_a_function_is_wrong(self):
+        answers = ['factorial(9^9^9^9)', 'gamma(9^9^9^9)', 'zeta(9^9^9^9)', 'harmonic(9^9^9^9)', 'binomial(9^9^9^9, 2)',
+                   'rf(2, 9^9^9^9)', 'Max(9^9^9^9, 1)', 'Min(9^9^9^9, 1)', 'Float(10)**999999999']
+        cases = [(mode, answer, '5', {}) for mode in ('numeric', 'equivalent') for answer in answers]
+        cases += [('set', 'factorial(9^9^9^9), 5', '5, 6', {}), ('exact', 'Max(9^9^9^9, 1)', '5', {})]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+        # (Max and Min of numbers that can be read are worked out as before)
+        self.assertQuick([('equivalent', 'Max(2, 5)', '5', {}), ('numeric', 'Min(9^9, 10^9)', '387420489', {}),
+                          ('equivalent', 'Max(x, 2)', 'Max(2, x)', {'vars': 'x'})], ['correct'] * 3)
+
+    def test_such_a_number_is_right_only_written_as_the_key(self):
+        cases = [(mode, '9^9^9^9', '9^9^9^9', {}) for mode in ('numeric', 'equivalent', 'exact')]
+        cases += [('numeric', 'sin(10^(10^6))', 'sin(10^(10^6))', {}), ('numeric', '5', '9^9^9^9', {}),
+                  ('numeric', '9^9^9^9', '9^9^9^9 + 1', {})]
+        self.assertQuick(cases, ['correct'] * 4 + ['wrong'] * 2)
+
+    def test_large_numbers_that_can_be_read_keep_their_rules(self):
+        cases = [('numeric', '1e100000', '5', {}), ('numeric', '1e20000', '1e20000', {}), ('numeric', '9^387420489', '9^(9^9)', {}),
+                 ('numeric', '2^(10^7)', '2^10000000', {}), ('numeric', 'log(10^500)', '1151.29', {'tolerance': '0.01'}),
+                 ('numeric', 'sin(10^300)', 'sin(10^300)', {'tolerance': '1%'})]
+        self.assertQuick(cases, ['wrong'] + ['correct'] * 5)
+
+    def test_a_key_with_a_huge_written_exponent_is_an_author_error(self):
+        cases = [(mode, student, '1e999999999', {}) for student in ('5', '') for mode in ('numeric', 'equivalent')]
+        for result in self.assertQuick(cases, ['error'] * len(cases)):
+            self.assertEqual(result['message'], 'This answer cannot be checked: a number has an exponent outside the supported range.')
+
+    def test_names_and_other_bases_are_not_read_as_exponents(self):
+        from ctm_checkers.math_exercise.checks import huge_exponent
+        for text in ('x1e999999999', '0x1e999999999', 'e999999999', '1e100000', '1e-100000', '2*10^999999999'):
+            with self.subTest(text=text):
+                self.assertFalse(huge_exponent(text))
+        for text in ('1e100001', '1E+999999999', '.5e-999999999', '3*1e999999999', '1e0000999999999'):
+            with self.subTest(text=text):
+                self.assertTrue(huge_exponent(text))
+
+
+class ScreeningTests(QuickTestCase):
+    """Two formulas that differ at one of a few fixed points of their variables are different: simplify is not started. With a
+    large whole number in a trigonometric function, simplify took 35 seconds and ran out of memory."""
+
+    def test_formulas_with_a_large_frequency_that_differ_are_wrong_at_once(self):
+        pairs = [('cos(10**8*t)/101', 'cos(10**8*t)/100'), ('cos(10**6*t)/101', 'cos(10**6*t)/100'),
+                 ('sin(10**8*t)/100', 'cos(10**8*t)/100'), ('cos(10**8*t + 1)/100', 'cos(10**8*t)/100')]
+        cases = [('equivalent', answer, key, {'vars': 't'}) for answer, key in pairs]
+        cases += [('equivalent', answer, key, {'vars': 't', 'decimals': 'exact'}) for answer, key in pairs[:2]]
+        cases += [('exact', answer, key, {'vars': 't'}) for answer, key in pairs[:2]]
+        cases += [('set', answer + ', 1', key + ', 1', {'vars': 't'}) for answer, key in pairs[:2]]
+        self.assertQuick(cases, ['wrong'] * len(cases))
+
+    def test_the_same_formula_in_another_form_is_still_right(self):
+        import sympy
+        expanded = str(sympy.expand((sympy.Symbol('x') - 1) ** 60))
+        cases = [('equivalent', 'sin(9*t)*cos(9*t)', 'sin(18*t)/2', {'vars': 't'}),
+                 ('equivalent', 'cos(10**8*t)/100', 'cos(10**8*t)/100', {'vars': 't'}),
+                 ('equivalent', expanded, '(x - 1)**60', {'vars': 'x'}),
+                 ('equivalent', '(x**2 - 1)/(x - 1)', 'x + 1', {'vars': 'x'}),
+                 ('equivalent', 'tan(x)', 'sin(x)/cos(x)', {'vars': 'x'})]
+        self.assertQuick(cases, ['correct'] * len(cases))
+
+    # Formulas undefined at one of the points (3*x - 2 is 0 at x = 2/3, 4*x + 7 at x = -7/4, 10*x - 17 at x = 17/10)
+    UNDEFINED_AT_A_POINT = [
+        ('1/(x - 2/3)', '3/(3*x - 2)', 'x'), ('-3/(2 - 3*x)', '3/(3*x - 2)', 'x'), ('2 + 7/(3*x - 2)', '(6*x + 3)/(3*x - 2)', 'x'),
+        ('1/(9*x^2 - 12*x + 4)', '1/(3*x - 2)^2', 'x'), ('1/4 - 7/(4*(4*x + 7))', 'x/(4*x + 7)', 'x'),
+        ('2*cos(x)/(8*x + 14)', 'cos(x)/(4*x + 7)', 'x'), ('-exp(x)/(2 - 3*x)', 'exp(x)/(3*x - 2)', 'x'),
+        ('2*sin(t)/(6*t - 4)', 'sin(t)/(3*t - 2)', 't'), ('sin(10*x - 17)/(10*x - 17)', 'sin(17 - 10*x)/(17 - 10*x)', 'x'),
+        ('tan(3*x - 2)/(3*x - 2)', 'sin(3*x - 2)/(cos(3*x - 2)*(3*x - 2))', 'x')]
+
+    def test_a_point_where_the_formula_is_undefined_decides_nothing(self):
+        cases = [('equivalent', answer, key, {'vars': v}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        cases += [('set', answer + ', 1', key + ', 1', {'vars': v}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        cases += [('equivalent', answer, key, {'vars': v, 'decimals': 'exact'}) for answer, key, v in self.UNDEFINED_AT_A_POINT]
+        # (with a decimal in it, `decimals: exact` compares the rationals the decimals are written as)
+        cases += [('equivalent', '1.5/(1.5*x - 1)', '3/(3*x - 2)', {'vars': 'x', 'decimals': 'exact'}),
+                  ('equivalent', '-0.5/(2/3 - x)', '1.5/(3*x - 2)', {'vars': 'x', 'decimals': 'exact'}),
+                  ('equivalent', '1.5/(1.5*x - 1)', '3/(3*x - 2)', {'vars': 'x'})]
+        self.assertQuick(cases, ['correct'] * len(cases))
+
+    def test_a_formula_of_very_many_digits_at_a_point_is_still_read_quickly(self):
+        tower = '((x**2 + 1)**10000 + 1)**10000'
+        cases = [('equivalent', tower + '/(3*x - 2)', '-' + tower + '/(2 - 3*x)', {'vars': 'x'}),
+                 ('equivalent', tower + '/(3*x - 2)', 'x', {'vars': 'x'}), ('equivalent', tower, 'x', {'vars': 'x'})]
+        self.assertQuick(cases, ['correct', 'wrong', 'wrong'])
+
+    def test_the_points_respect_what_is_known_about_a_variable(self):
+        cases = [('equivalent', 'x', 'sqrt(x**2)', {'vars': 'x positive'}), ('equivalent', 'Abs(x)', 'sqrt(x**2)', {'vars': 'x real'}),
+                 ('equivalent', '1', '(-1)**(2*n)', {'vars': 'n integer'}), ('equivalent', '0', 'sin(pi*n)', {'vars': 'n integer'}),
+                 ('equivalent', 'x', 'sqrt(x**2)', {'vars': 'x'}), ('equivalent', 'x', 'sqrt(x**2)', {'vars': 'x real'})]
+        self.assertQuick(cases, ['correct'] * 4 + ['wrong'] * 2)
+
+    def test_points_that_decide_nothing_are_skipped(self):
+        from sympy import Symbol, cos, expand, sqrt
+        from ctm_checkers.math_exercise.checks import differ_at_points
+        x = Symbol('x')
+        self.assertFalse(differ_at_points(expand((x - 1) ** 200), (x - 1) ** 200))       # a cancellation of 60 digits
+        self.assertFalse(differ_at_points((x ** 2 - 1) / (x - 1), x + 1))
+        self.assertFalse(differ_at_points(sqrt(x ** 2), abs(x)))         # (no real point tells these apart: simplify decides)
+        self.assertFalse(differ_at_points(cos(10 ** 400 * x) + 1, cos(10 ** 400 * x) + 2))       # an argument too large to read
+        self.assertTrue(differ_at_points(x * (1 + Symbol('y') / 10 ** 15), x))
+
 VARS = dict(vars='m r v E t q x')
 
 

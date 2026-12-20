@@ -80,12 +80,33 @@ label and test name. Exercises without tests still need no native Python.
 The direct command also checks static answer keys on exercises without tests.
 It grades each key against itself with the exercise's options, including
 numeric precision, variable assumptions, domains and written form. An answer
-that cannot earn full credit stops the check. The variants adapter checks
-resolved teacher answers when it generates the variants. Custom graders
-continue to use their own tests.
+that cannot earn full credit stops the check. So does a key with a `Sum`,
+`Integral` or `Limit` that has no value, such as `Sum((-1)**n, (n, 0, oo))`:
+it matches its own text, but no other answer can be compared with it. (A sum that
+SymPy could only read by adding up many terms, such as `Sum(sin(n)/n, (n, 1, oo))`, is not
+worked out for this check, and is kept.) `forbid-calls` is the one option
+this check ignores: a key may call `integrate` while students may not. Question tests grade with it, so a
+test answer such as `raw("diff(x^2, x)")` under `forbid-calls: diff` expects `rejected` for its field (or
+`wrong` for the question). The variants adapter checks
+resolved teacher answers when it generates the variants.
+
+The check of the teacher's own answers covers the modes equivalent, exact,
+numeric, set, string and string_ci, and drag-and-drop inputs
+(docs/parsons.md). The model answer of each drag-and-drop input is checked
+as a student's answer, with the request the page sends, before the
+question's tests run. An answer that repeats an item without `clone`, uses a
+key that is not an item, or breaks `depends` stops the build. An input with
+only `depends` has no model answer to check. A question without tests runs
+no native Python, so give it at least one test to have its model answers
+checked when the page is built. Mode custom is excluded: its checker decides
+what is right, so the author's tests are the only check.
 
 For an exact answer, keep the key within the learner input limits of 4,096
 characters and 2,048 tokens. Numeric key literals support up to 10,000 digits.
+A number written with an exponent above 100000 (`1e100001`) cannot be checked:
+such a key stops the build. A power whose exponent is beyond the range of a
+floating-point number (`9^9^9^9`) is not computed, so it matches only an answer
+with the same expression.
 For `lowest_terms` and exact answers, sparse polynomials can be checked against an integer divisor by combining
 coefficients. A linear divisor can be tested by substitution. If a common factor cannot
 be checked within the expansion limit, simplify the fraction in the key.

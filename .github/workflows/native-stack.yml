@@ -57,7 +57,7 @@ jobs:
           cache: pip
           cache-dependency-path: ci/requirements.txt
       - run: python -m pip install -r ci/requirements.txt
-      # 15 s a case: since S-13 (0.6.0) the inverse trigonometric functions bring STACK's
+      # 15 s a case: since 0.6.0 the inverse trigonometric functions bring STACK's
       # fixture row with nested acos and atan into scope, which takes about 3 s alone.
       - run: python tools/stack_native/run_compliance_python.py --jobs 4 --timeout 15
       - uses: actions/upload-artifact@v7
@@ -95,9 +95,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y maxima maxima-share
           python -m pip install -r ci/requirements.txt
-      - name: The data of STACK's input rules is STACK's (S-13)
+      - name: The data of STACK's input rules is STACK's (since 0.6.0)
         run: python tools/stack_native/stack_input_data.py --stack-source .stack-upstream-reference --check
-      - name: Audit the STACK 4.14 reference migration against original source
+      - name: Check the STACK 4.14 reference migration against original source
         run: |
           git fetch --no-tags --depth=1 origin aae41a65ad29cf7db50e3381a6b3a8e962da2fa6
           git -C .stack-upstream-reference fetch --no-tags --depth=1 origin 10d323311b7f39fb7b092dd10ce75f7d8632f525
@@ -108,7 +108,7 @@ jobs:
           name: stack-reference-migration
           path: test-results/compliance/reference-migration.json
           if-no-files-found: warn
-      - name: The golden answers against STACK's own input validation (S-01, S-13; PHP, no Maxima)
+      - name: The golden answers against STACK's own input validation (since 0.3.0 and 0.6.0; PHP, no Maxima)
         run: python tools/stack_native/check_validation.py --stack-source .stack-upstream-reference --out test-results/compliance/validation.json
       - uses: actions/upload-artifact@v7
         if: always()

@@ -1,7 +1,8 @@
-"""Audit the STACK 4.13.1 -> 4.14.0 reference migration against Git blobs.
+"""Check the STACK 4.13.1 -> 4.14.0 reference migration against Git blobs.
 
-This is a provenance/structural audit. Fresh PHP/Maxima observations and golden
-replay are separate gates; this script never substitutes recorded CAS results.
+This checks provenance and structure only. Fresh PHP/Maxima observations and
+golden replay are separate gates; this script never substitutes recorded CAS
+results.
 """
 import argparse
 import hashlib
@@ -31,7 +32,7 @@ def structure(element):
             [structure(child) for child in element if child.tag not in {'metadata', 'prescribedmetadata'}])
 
 
-def audit(stack):
+def check(stack):
     sys.path.insert(0, str(ROOT / 'src'))
     from ctm_checkers.stack.importer import import_xml
     from ctm_checkers.stack.stack_data import STACK_COMMIT
@@ -104,7 +105,7 @@ if __name__ == '__main__':
     parser.add_argument('--stack-source', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
-    result = audit(args.stack_source)
+    result = check(args.stack_source)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2) + '\n')
-    print('Migration audited: 4 identical sources, 2303 unchanged fixture rows, 35 metadata-only XMLs and unchanged corpus replay.')
+    print('Migration checked: 4 identical sources, 2303 unchanged fixture rows, 35 metadata-only XMLs and unchanged corpus replay.')

@@ -1,4 +1,4 @@
-"""S-10 (ctm-checkers 0.9.0): `checkanswertype` refuses an answer of another type than the teacher's answer, as STACK does
+"""Since ctm-checkers 0.9.0, `checkanswertype` refuses an answer of another type than the teacher's answer, as STACK does
 (validator.mac:52: stack_validate calls ATSameTypefun, which is AlgEquiv's applicability; its message is the validation
 error). Before, only a collection of another kind than the teacher's was refused: the answer `2*x+1` for the teacher's
 answer `y=2*x+1` was valid and graded 0.

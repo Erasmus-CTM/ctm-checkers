@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later AND GPL-3.0-or-later
 """The forbidden words of a STACK input, as STACK reads them.
 
 An input's "forbidden words" is a comma separated list. STACK turns it into a
@@ -22,8 +22,10 @@ space in the pinned list, `\\,` becomes the item `COMMA_TAG`).
 Copyright of STACK: the University of Edinburgh (Chris Sangwin and others),
 Aalto University and the other contributors named in STACK's
 doc/en/About/Credits.md. STACK states its licence as GPL version 3 or (at your
-option) any later version. This module is part of ctm-checkers and is licensed
-AGPL-3.0-or-later (LICENSE; NOTICE lists the STACK files it comes from).
+option) any later version. This module is part of ctm-checkers and carries
+STACK's work. It is licensed AGPL-3.0-or-later AND GPL-3.0-or-later: the terms
+of both licences apply (LICENSE, and STACK's licence text in the STACK wheel,
+GPL-3.0-STACK.txt). NOTICE lists the STACK files it comes from.
 """
 
 from __future__ import annotations

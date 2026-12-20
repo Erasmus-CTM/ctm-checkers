@@ -9,6 +9,9 @@ name = "ctm-checkers"
 dynamic = ["version", "description"]
 readme = "README.md"
 requires-python = ">=3.9"
+# The licence of this development package only. The modules in ctm_checkers/stack/ that hold STACK's data or a port of
+# its code are AGPL-3.0-or-later AND GPL-3.0-or-later (NOTICE lists them); the release wheels, and the licence of each,
+# come from tools/build.py.
 license = {text = "AGPL-3.0-or-later"}
 authors = [{name = "CTM team"}]
 dependencies = ["sympy>=1.13"]

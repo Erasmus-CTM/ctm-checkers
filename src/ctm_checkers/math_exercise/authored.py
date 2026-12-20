@@ -158,6 +158,11 @@ def _grading_options(options):
         defaults["check_domain"] = True
     if str(options.get("decimals", "")).strip() not in ("", "close"):
         defaults["decimals"] = str(options["decimals"]).strip()
+    # (a text of names separated by commas, or a YAML list; a name that is not one stops the build here)
+    from .calls import forbidden_calls
+    forbidden = forbidden_calls(options.get("forbid-calls"))
+    if forbidden:
+        defaults["forbid_calls"] = ", ".join(forbidden)
     return defaults
 
 
@@ -166,15 +171,22 @@ def _key_errors(options, keys):
     mode = options.get("mode", "equivalent")
     if options.get("parsons") or mode not in ("equivalent", "exact", "numeric", "set", "string", "string_ci"):
         return
-    from .checks import check
+    from .checks import check, ungraded_field
     from ..testing import input_text
     defaults = _grading_options(options)
+    # The author's own answer may use the functions that `forbid-calls` refuses in an answer (integrate(x^2, (x, 0, 1))).
+    defaults.pop("forbid_calls", None)
     for key in keys:
         key = (key if isinstance(key, str) else input_text(key)).strip()
         if not key:
             yield key, "empty", "the answer is blank"
             continue
-        result = check(dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5))
+        request = dict(defaults, student=key, correct=key, mode=mode, partial_credit=False, form_credit=0.5)
+        result = check(request)
+        if result["status"] == "correct":
+            # The key alone, as for a blank answer, with its sums, integrals and limits evaluated: a key with no value
+            # (Sum((-1)**n, (n, 0, oo))) is the same text as itself, but every other answer would give an error.
+            result = ungraded_field(request, result, key_value=True)
         if result["status"] != "correct":
             yield key, result["status"], result.get("message", "")
 
@@ -431,7 +443,10 @@ def run(argv):
             if 'tests' not in options or (isinstance(options['tests'], str) and not options['tests'].strip()):
                 if options.get('mode') == 'custom':
                     untested += 1
-                elif not options.get("parsons"):
+                elif options.get("parsons"):
+                    from ..parsons.authored import require_model_answers
+                    require_model_answers(json.loads(options["parsons"]))
+                else:
                     keys = options.get("teacher")
                     if keys is None:
                         keys = _teacher_fields(options.get('question', ''))

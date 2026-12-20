@@ -22,4 +22,4 @@ refer to the unmodified upstream exports.
 
 On 2026-10-17 CTM added `7-3-26-(Write-sim-eqns-with-matrices).xml` as a presentation teaching copy: remove the unsupported `style="list-style-type:none;"` attribute from its `<ul>`, close the unclosed list, and label the question name as a derivative. No mathematical content, variables, answers, PRT scores or original qtests were changed. The unchanged original remains blocked in the corpus baseline. Its single original qtest passes for deployed seeds 1930245414, 812684119 and 1827462946 in this teaching copy. This copy retains the same CC BY-SA 4.0 license and the original attribution recorded in the corpus manifest.
 
-On 27 October 2026 the copies received the new upstream metadata while retaining every teaching correction. The reference-pin migration audit and golden replay record the unchanged grading behavior.
+On 27 October 2026 the copies received the new upstream metadata while retaining every teaching correction. The check of the reference-pin migration and the golden replay record the unchanged grading behavior.

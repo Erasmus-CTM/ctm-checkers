@@ -223,7 +223,8 @@ LEGACY_STACK = os.environ.get('CTM_LEGACY_STACK_SYMPY')
 def reference_migration_receipt():
     data = (golden.ROOT / 'tests/stack/native_compliance/reference-migration.json').read_bytes()
     # A frozen before/after allowance, not a general exemption for metadata or
-    # source changes. The native audit binds every entry to exact Git blobs.
+    # source changes. The native migration check (check_reference_migration.py)
+    # binds every entry to exact Git blobs.
     assert hashlib.sha256(data).hexdigest() == 'fbef378def0d45b237b71f5de63366fdc60c6f454ffe1c667dbe2dbfd2d83a27'
     result = json.loads(data)
     assert result['before'] == '10d323311b7f39fb7b092dd10ce75f7d8632f525'

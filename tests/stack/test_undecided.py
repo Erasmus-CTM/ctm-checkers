@@ -1,12 +1,13 @@
-"""S-11 (ctm-checkers 0.10.0): a valid answer that an answer test does not compare or cannot decide is not an error of the
+"""Since ctm-checkers 0.10.0, a valid answer that an answer test does not compare or cannot decide is not an error of the
 question. Before, `answer_test` raised `Unsupported` (or the number code raised `OverflowError` and `decimal`'s errors),
 the engine raised `UnsupportedQuestion` and the page showed "Could not check this answer" (or a Python traceback): the
 answers `x=1` and `a and b` for a SameType node, and `exp(exp(exp(exp(10))))` for NumAbsolute. Now the test is false and
 not applicable (`cas_valid` false) and the response tree takes its false branch:
 
-* SameType is STACK's ATSameTypefun (AlgEquiv applicable to the pair, the rule of S-10); EqualComAss, FacForm and SingleFrac
-  give STACK's note `ATFacForm_SA_not_expression`, `ATSingleFrac_SA_not_expression`, `ATAlgEquiv_SA_not_expression` and
-  `ATAlgEquiv_TA_not_equation` for an answer that is not an expression (native STACK 10d3233: tools/stack_native/dual.py);
+* SameType is STACK's ATSameTypefun (AlgEquiv applicable to the pair, the rule that `checkanswertype` follows since
+  0.9.0); EqualComAss, FacForm and SingleFrac give STACK's note `ATFacForm_SA_not_expression`,
+  `ATSingleFrac_SA_not_expression`, `ATAlgEquiv_SA_not_expression` and `ATAlgEquiv_TA_not_equation` for an answer
+  that is not an expression (native STACK 10d3233: tools/stack_native/dual.py);
 * a bound of the engine or a type the test does not compare gives the note `<test>_undecided`;
 * an error of the author (an option, a teacher's answer, a test the engine does not have) still raises `Unsupported`."""
 from pathlib import Path

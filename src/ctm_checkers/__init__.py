@@ -2,10 +2,10 @@
 
 # The package root imports no SymPy, so a component can read the version
 # without loading it.
-__version__ = "0.22.0.dev0"
+__version__ = "0.23.0.dev0"
 # Major levels describe incompatibilities; a string preserves an additive
 # minor level exactly (1.10 must not become the floating-point number 1.1).
-API = "1.2"
+API = "1.3"
 
 # The STACK engine (ctm_checkers.stack) comes in a wheel of its own
 # (ctm_checkers_stack-<version>-py3-none-any.whl), so that pages with

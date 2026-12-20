@@ -77,6 +77,23 @@ def test_disagreement_never_becomes_an_unverified_key():
         compute('diff', '3*x', expr='x^2', var='x')
 
 
+def test_disagreement_carries_a_stable_token_for_the_page():
+    # The page tells a disagreement from other errors by the token at the start of the message, not by the English text.
+    from ctm_checkers.math_exercise.keys import KEY_MISMATCH, KeyMismatch
+    assert KEY_MISMATCH == '[ctm:key-mismatch] '
+    with pytest.raises(KeyMismatch) as raised:
+        compute('diff', '3*x', expr='x^2', var='x')
+    assert isinstance(raised.value, ValueError)
+    assert str(raised.value) == '[ctm:key-mismatch] Computed key disagrees with model answer'
+    request = {'recipe': {'op': 'diff', 'expr': 'x^2', 'var': 'x'}, 'answer': '3*x', 'vars': 'x'}
+    with pytest.raises(KeyMismatch, match=r'^\[ctm:key-mismatch\] Computed key disagrees with model answer$'):
+        call('math_exercise.compute_key', {'_ctm_request': json.dumps(request)})
+    # Other errors of a recipe carry no token.
+    with pytest.raises(ValueError) as other:
+        compute_key({'recipe': {'op': 'exec', 'expr': '1'}, 'answer': '1', 'vars': 'x'})
+    assert not isinstance(other.value, KeyMismatch) and not str(other.value).startswith('[ctm:')
+
+
 def test_generated_admission_covers_both_sides_and_variables_without_changing_authored_strings():
     request = dict(student='1',correct='1',vars='',mode='equivalent',reject='',tolerance='',decplaces='',sigfigs='',form='',partial_credit=False,form_credit=.5,generated=True)
     for changed in ({'student':'x.subs(x,1)'},{'correct':'__import__("os")'},{'vars':'__builtins__'},{'reject':'x.subs(x,1)'}):

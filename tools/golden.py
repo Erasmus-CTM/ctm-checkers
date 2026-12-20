@@ -590,7 +590,7 @@ EXCLUDED = GOLDEN / 'stack' / 'excluded.json'
 def stack_inputs(engine, folder, probes, wanted, out=print):
     """The inputs of the STACK tables for which wanted(suite) is true, as
     {suite: [(call, value, tags, extra)]} (golden_stack.py): the fixtures, the
-    supplement, the audit's probes (`probes`, its folder) and the questions,
+    supplement, the earlier probes (`probes`, their folder) and the questions,
     generated with `engine` and the site pages of the stack-sympy checkout
     `folder`."""
     inputs = {}
@@ -991,7 +991,7 @@ def write_provenance():
              'the one table of course material is STACK\'s `stack/questions-course.jsonl` (below).',
              'Inputs: each captured request is what a rendered page of math-exercise\'s example site sent to the checker library;',
              'the answers typed into the pages come from math-exercise itself (answer keys, authored tests, variant fixtures) or',
-             'were written for the harness in the umbrella under AGPL-3.0-or-later (probe sets and boundary probes, the audit\'s',
+             'were written for the harness in the umbrella under AGPL-3.0-or-later (probe sets and boundary probes,',
              'challenge answers, teacher answers). The inputs of the recorded suites are written here (`tools/golden.py`).',
              'Recorded suites and the per-version results of Python versions without a Pyodide build were recorded with',
              f'math-exercise\'s own code at `{manifest["legacy"]["math-exercise"]}`.', '',
@@ -1104,7 +1104,7 @@ def main(argv=None):
     upd = commands.add_parser('update', help='after a grading change: run every row with ctm_checkers from src/ and write the results')
     upd.add_argument('--change', required=True, help='the grading change, as the CHANGELOG names it (e.g. S-01)')
     upd.add_argument('--stack-sympy', help='stack-sympy checkout (the commit in tools/pins.json): the questions\' seeds, from its site pages')
-    upd.add_argument('--stack-probes', help="the stack-sympy audit's probes (to regenerate stack/probes too)")
+    upd.add_argument('--stack-probes', help="the earlier answer-test probes of stack-sympy (to regenerate stack/probes too)")
     upd.add_argument('--suite', action='append', default=[], help='regular expression on the table path (repeatable)')
     upd.add_argument('--drop-stale', action='store_true',
                      help="remove the STACK rows that today's inputs no longer give (the CHANGELOG names them; check-changelog)")

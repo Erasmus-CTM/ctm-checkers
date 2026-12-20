@@ -199,7 +199,7 @@ TABLES = {
     'stack/reference': ("stack-sympy's reference cases for the native comparison (tests/stack/reference_cases.json)",
                         'AGPL-3.0-or-later'),
     'stack/questions-project': ("stack-sympy's own example questions (examples/stack/*.xml) with their checker files, "
-                                "and the answers of the stack-sympy audit's leak.py (S-01)",
+                                "and the answers of an earlier probe of forbidden variables (leak.py)",
                                 'the questions CC-BY-SA-4.0 as each file states (determinant-one.xml AGPL-3.0-or-later); '
                                 'the checker files and the answers AGPL-3.0-or-later'),
     'stack/questions-library': ('STACK sample questions: the corpus (examples/stack/corpus), the corrected teaching '
@@ -215,10 +215,10 @@ TABLES = {
                                'the questions CC-BY-SA-4.0 (course material, Andrey Chesnokov; '
                                'examples/stack/course-examples-provenance.json); the checker file '
                                'examples/stack/matrix-checkers.py and the answers AGPL-3.0-or-later'),
-    'stack/probes': ('answer-test probes of the stack-sympy audit (ctm-assessment docs/consolidation/stack-sympy-audit-2026-10/'
+    'stack/probes': ('an earlier set of answer-test probes (ctm-assessment docs/consolidation/stack-sympy-audit-2026-10/'
                      'probes: cases1-4.json, perf*.py) with the native verdicts of STACK 10d3233 and Maxima 5.46 (out1-4.json)',
                      'AGPL-3.0-or-later; the "native" values are output of STACK (GPL-3.0-or-later) and Maxima'),
-    'stack/probe-questions': ('question probes of the stack-sympy audit (examples/stack/probes/*.xml with the answers of its '
+    'stack/probe-questions': ('an earlier set of question probes (examples/stack/probes/*.xml with the answers of its '
                               'qprobe.py, crash.py and overflow.cjs)', 'AGPL-3.0-or-later'),
     'stack/supplement': ('inputs written for these tables (tools/golden_stack.py SUPPLEMENT, examples/stack/supplement/): '
                          'rules that no other row reached (the reviews of C3 and S-01)', 'AGPL-3.0-or-later'),
@@ -366,8 +366,8 @@ def _answer_sets(engine, question, variant, full):
 _INPUT_RULES = {'ans1': 'x', 'ans2': '1/2', 'ans3': '2/3', 'ans4': 'a or b and c', 'ans5': 'matrix([1,2],[3,4])'}
 
 
-# Extra answer sets of the audit's question probes (qprobe.py, crash.py,
-# overflow.cjs) and leak.py (S-01), by file.
+# Extra answer sets of the earlier question probes (qprobe.py, crash.py,
+# overflow.cjs) and leak.py (the forbidden variables), by file.
 PROBE_ANSWERS = {
     'examples/stack/probes/quiet.xml': [{'ans1': '(x+2)*(x-1)'}, {'ans1': 'x^2+x-2'}],
     'examples/stack/probes/thirds.xml': [{'a': '1', 'b': '2', 'c': '3'}],
@@ -444,7 +444,7 @@ def question_inputs(engine, folder, out=print):
     """The question rows' inputs, by table (question_table): every XML file
     of examples/stack with the seeds stack-sympy's site and the corpus replay
     use (CTM's own and the course's questions also 1 to 3), the cards of
-    stack-sympy's site, and the audit's question probes."""
+    stack-sympy's site, and the earlier question probes."""
     blocks = site_blocks(folder)
     corpus = corpus_seeds(folder)
     files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'examples' / 'stack').rglob('*.xml'))
@@ -570,7 +570,7 @@ def case_inputs(fixture):
 
 
 def probe_inputs(probes):
-    """The audit's answer-test probes with their native verdicts, and the
+    """The earlier answer-test probes with their native verdicts, and the
     performance probes (perf*.py)."""
     out = []
     for number in range(1, 5):
