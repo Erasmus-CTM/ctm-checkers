@@ -316,23 +316,24 @@ class BeyondTheRangeOfAFloatTests(unittest.TestCase):
         self.assertEqual(status('numeric', '1.001e20000', '1e20000', sigfigs='2'), 'wrong')
 
 
-def timed_statuses(cases, seconds):
-    """(status, seconds taken) for each check (mode, student, key, more), run one after the other in a process of its own. The
-    process is stopped when the checks together take longer than `seconds` each: ('timeout', seconds) for every case then."""
+def timed_results(cases, seconds):
+    """(result, seconds taken) for each check (mode, student, key, more), run one after the other in a process of its own. The
+    process is stopped when the checks together take longer than `seconds` each: ({'status': 'timeout'}, seconds) for every
+    case then."""
     requests = [{**BASE, 'mode': mode, 'student': student, 'correct': correct, **more} for mode, student, correct, more in cases]
     program = ('import json, sys, time; from ctm_checkers.math_exercise.checks import check; out = []\n'
                'for r in json.load(sys.stdin):\n'
-               '    start = time.perf_counter(); s = check(r)["status"]; out.append([s, time.perf_counter() - start])\n'
+               '    start = time.perf_counter(); s = check(r); out.append([s, time.perf_counter() - start])\n'
                'print(json.dumps(out))')
     try:
         done = subprocess.run([sys.executable, '-c', program], input=json.dumps(requests), capture_output=True, text=True,
                               timeout=30 + seconds * len(cases), env=dict(os.environ, PYTHONPATH=SOURCE))
     except subprocess.TimeoutExpired:
-        return [('timeout', seconds)] * len(cases)
+        return [({'status': 'timeout'}, seconds)] * len(cases)
     try:
         return [tuple(pair) for pair in json.loads(done.stdout)]
     except ValueError:
-        return [(done.stderr.strip()[-200:], 0)] * len(cases)
+        return [({'status': done.stderr.strip()[-200:]}, 0)] * len(cases)
 
 
 class NumbersTooLargeToReadTests(unittest.TestCase):
@@ -341,10 +342,11 @@ class NumbersTooLargeToReadTests(unittest.TestCase):
     written as the key is."""
 
     def assertQuick(self, cases, expected):
-        done = timed_statuses(cases, 2)
-        self.assertEqual([status for status, _ in done], expected, done)
-        for (status, seconds), case in zip(done, cases):
+        done = timed_results(cases, 2)
+        self.assertEqual([result['status'] for result, _ in done], expected, done)
+        for (_, seconds), case in zip(done, cases):
             self.assertLess(seconds, 2, case)
+        return [result for result, _ in done]
 
     def test_a_number_with_a_huge_written_exponent_is_wrong(self):
         answers = ['1e999999999', '1e999_999_999', '-2.5E-200000', '1e100001 + 1', '2e99999999j', '1.e999999999']
@@ -372,12 +374,9 @@ class NumbersTooLargeToReadTests(unittest.TestCase):
         self.assertQuick(cases, ['wrong'] + ['correct'] * 5)
 
     def test_a_key_with_a_huge_written_exponent_is_an_author_error(self):
-        for student in ('5', ''):
-            for mode in ('numeric', 'equivalent'):
-                with self.subTest(student=student, mode=mode):
-                    result = check({**BASE, 'mode': mode, 'student': student, 'correct': '1e999999999'})
-                    self.assertEqual(result['status'], 'error')
-                    self.assertEqual(result['message'], 'This answer cannot be checked: a number has an exponent outside the supported range.')
+        cases = [(mode, student, '1e999999999', {}) for student in ('5', '') for mode in ('numeric', 'equivalent')]
+        for result in self.assertQuick(cases, ['error'] * len(cases)):
+            self.assertEqual(result['message'], 'This answer cannot be checked: a number has an exponent outside the supported range.')
 
     def test_names_and_other_bases_are_not_read_as_exponents(self):
         from ctm_checkers.math_exercise.checks import huge_exponent
