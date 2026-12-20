@@ -10,6 +10,7 @@ from math import isfinite
 from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
+from .calls import forbidden_call, forbidden_calls
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
@@ -683,6 +684,13 @@ def check(request):
             raise ValueError("unknown decimals '%s' (use close or exact)" % (decimals,))
         exact_only = decimals == "exact"
         check_domain = request.get("check_domain") is True
+        # forbid-calls: an answer that calls a listed function (diff(x^2, x) for 2*x) is refused before any comparison. The key
+        # is never checked against it.
+        forbidden = forbidden_calls(request.get("forbid_calls"))
+        if forbidden:
+            called = forbidden_call(request["student"], forbidden, parse_vars(request["vars"])[0])
+            if called is not None:
+                return ungraded_field(request, {"status": "rejected", "score": 0.0, "reason": "forbidden-call", "call": called})
 
         if mode == "set":
             s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])

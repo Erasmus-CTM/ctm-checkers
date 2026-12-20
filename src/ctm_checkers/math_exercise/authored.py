@@ -158,6 +158,11 @@ def _grading_options(options):
         defaults["check_domain"] = True
     if str(options.get("decimals", "")).strip() not in ("", "close"):
         defaults["decimals"] = str(options["decimals"]).strip()
+    # (a text of names separated by commas, or a YAML list; a name that is not one stops the build here)
+    from .calls import forbidden_calls
+    forbidden = forbidden_calls(options.get("forbid-calls"))
+    if forbidden:
+        defaults["forbid_calls"] = ", ".join(forbidden)
     return defaults
 
 
@@ -169,6 +174,8 @@ def _key_errors(options, keys):
     from .checks import check, ungraded_field
     from ..testing import input_text
     defaults = _grading_options(options)
+    # The author's own answer may use the functions that `forbid-calls` refuses in an answer (integrate(x^2, (x, 0, 1))).
+    defaults.pop("forbid_calls", None)
     for key in keys:
         key = (key if isinstance(key, str) else input_text(key)).strip()
         if not key:
