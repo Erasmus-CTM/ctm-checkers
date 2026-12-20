@@ -140,6 +140,63 @@ def same_number(a, b, d, noise=_NOISE):
         return False
 
 
+# The points where two formulas are compared before simplify: a variable that is an integer takes whole numbers, one that is
+# positive (or nonnegative) positive numbers, any other these six. Each variable of a formula takes a different one.
+_POINTS = (Rational(3, 7), Rational(11, 13), Rational(-5, 9), Rational(17, 10), Rational(2, 3), Rational(-7, 4))
+_WHOLE_POINTS = (S(2), S(-3), S(5), S(-1), S(4), S(7))
+_SCREEN_DIFFERENCE = Rational(1, 10 ** 20)
+_SCREEN_PRECISION = 70          # bits of a value read at a point (of the 100 asked for) below which the point decides nothing
+
+
+def _points_for(symbol):
+    points = _WHOLE_POINTS if symbol.is_integer else _POINTS
+    if symbol.is_positive or symbol.is_nonnegative:
+        points = tuple(p for p in points if p > 0)
+    return points
+
+
+def _read_at(expression, at):
+    """The value of the expression at the point, read at 30 digits, or None when it is not a finite number read to at least
+    about 20 digits there (undefined, infinite, or a cancellation that the evaluation could not resolve)."""
+    if beyond_range(expression, at):
+        return None
+    try:
+        value = expression.evalf(30, subs=at)
+    except Exception:
+        return None
+    if not (isinstance(value, Expr) and value.is_number) or value.has(S.NaN, S.ComplexInfinity, S.Infinity, S.NegativeInfinity):
+        return None
+    if any(f._prec < _SCREEN_PRECISION for f in value.atoms(Float) if f != 0):
+        return None
+    return value
+
+
+def differ_at_points(a, b):
+    """True if the formulas a and b clearly differ at one of six fixed points of their variables: then they are not the same
+    expression, and simplify, which can take seconds or run out of memory (cos(10**8*t)/101 against cos(10**8*t)/100 makes it
+    expand a power of a sum of 10**8 terms), is not needed. "Clearly" is by more than 1e-20 of the larger of 1 and the two
+    values, each read at 30 digits. A point where either is undefined or cannot be read well is skipped; formulas with no
+    variable, or with a Sum, Integral, Limit or Derivative, are left to simplify. False means only that no point told them apart."""
+    symbols = sorted(a.free_symbols | b.free_symbols, key=str)
+    if not symbols or any(e.has(Integral, Sum, Limit, Derivative) for e in (a, b)):
+        return False
+    choices = [_points_for(symbol) for symbol in symbols]
+    if not all(choices):
+        return False
+    for k in range(len(_POINTS)):
+        at = {symbol: points[(k + j) % len(points)] for j, (symbol, points) in enumerate(zip(symbols, choices))}
+        va = _read_at(a, at)
+        vb = _read_at(b, at) if va is not None else None
+        if vb is None:
+            continue
+        try:
+            if abs(va - vb) > _SCREEN_DIFFERENCE * max(S.One, abs(va), abs(vb)):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def _decimal_text(text):
     import re
     return bool(re.search(r"\b(N|Float|evalf)\b|\d\.|\.\d|\d[eE][+-]?\d", text))
@@ -233,6 +290,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     if not has_decimals(student, correct, a, b):
         if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
             return bool(a == b)         # a number of very many digits: only the same expression (no decimal gives it noise)
+        if differ_at_points(a, b):
+            return False                # (before simplify, which can take seconds)
         return same_number(a, b, simplify(a - b), noise)
     pair = _exact_pair(student, correct, local)
     if pair is None:
@@ -254,6 +313,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
         ar, br = built(ar), built(br)
         if ar.has(Limit, Derivative) or br.has(Limit, Derivative):
             ar, br = _evaluated(ar), _evaluated(br)
+        if differ_at_points(ar, br):
+            return False
         try:
             difference = simplify(ar - br)
             return bool(difference == 0) or (isinstance(difference, Expr) and same_number(ar, br, difference))

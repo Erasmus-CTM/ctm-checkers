@@ -255,19 +255,21 @@ def too_big_power(expression, bits=DECIMAL_BITS):
 FLOAT_RANGE = 10 ** 308     # about the largest number a float holds
 
 
-def beyond_range(expression):
+def beyond_range(expression, at=None):
     """True if the expression has an exponent, or the argument of a function other than log, that is a number beyond the range
     of a float (above 10**308 in size): 9**9**9**9, exp(10**400), sin(10**(10**6)). SymPy's evalf multiplies such an exponent
     out, or reduces such an argument modulo pi to all its digits, and runs for hours. Each exponent and argument is read at 15
     digits, and only after its own parts passed this test, so that the test itself never builds a number of very many digits.
-    A part with a symbol, a Sum, an Integral, a Limit or a Derivative in it is left to the usual rules."""
+    A part with a symbol, a Sum, an Integral, a Limit or a Derivative in it is left to the usual rules; with `at`, values for
+    the symbols, the test is made at that point instead (cos(x**1000*(x + 1)**1000) at x = 17/10)."""
     import sympy as sp
 
     def huge(value):
-        if not isinstance(value, sp.Basic) or value.free_symbols or value.has(sp.Integral, sp.Sum, sp.Limit, sp.Derivative):
+        if not isinstance(value, sp.Basic) or value.has(sp.Integral, sp.Sum, sp.Limit, sp.Derivative) \
+                or (value.free_symbols and not at):
             return False
         try:
-            size = abs(value.evalf(15))
+            size = abs(value.evalf(15, subs=at))
             return bool(size.is_Number and size.is_finite and size > FLOAT_RANGE)
         except Exception:
             return False
