@@ -37,8 +37,9 @@ def non_finite(*exprs):
 def same_non_finite(a, b):
     """oo, -oo and zoo equal only themselves. The difference of two infinities
     is not a number, so the difference tests below cannot decide these. A sum
-    whose terms do not tend to 0 has no value and equals nothing (SymPy's own
-    evaluation of Sum((-1)**n*n/(n + 1000), (n, 1, oo)) runs without end)."""
+    whose terms change sign and do not tend to 0 has no value and equals nothing
+    (SymPy's own evaluation of Sum((-1)**n*n/(n + 1000), (n, 1, oo)) runs without
+    end)."""
     if not (isinstance(a, Expr) and isinstance(b, Expr)):
         return False        # a matrix or a set is graded by the usual test only
     if _terms_stay_large(a) or _terms_stay_large(b):
@@ -313,8 +314,8 @@ def agree(student, correct, a, b, local, noise=_NOISE, exact_only=False):
     if beyond_range(a) or beyond_range(b):
         return bool(a == b)         # an exponent or a function's argument beyond the range of a float (9^9^9^9): only the same expression
     if _terms_stay_large(a) or _terms_stay_large(b):
-        # a sum whose terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value, and reading it can run without end: the
-        # callers grade an answer like this wrong, and a key like this is an error (only_answer_fails)
+        # a sum whose terms change sign and do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value, and reading it can run
+        # without end: the callers grade an answer like this wrong, and a key like this is an error (only_answer_fails)
         raise ValueError("a sum with no value")
     if not has_decimals(student, correct, a, b):
         if too_big_power(a, DECIMAL_FREE_BITS) or too_big_power(b, DECIMAL_FREE_BITS):
@@ -906,7 +907,8 @@ def _graded(request):
                 return {"status": "correct" if ok else "wrong", "score": 1.0 if ok else 0.0}
             # A Sum, Integral or Limit that reaches infinity is evaluated first, as in the other modes, so that
             # a key that diverges is the infinity it stands for. The key comes first: only a key that has no value is an error.
-            # A sum whose terms do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value; its numerical reading can run without end.
+            # A sum whose terms change sign and do not tend to 0 (Sum((-1)**n*n, (n, 1, oo))) has no value; its numerical reading can
+            # run without end.
             try:
                 if _terms_stay_large(_mc):
                     raise ValueError("a sum with no value")
