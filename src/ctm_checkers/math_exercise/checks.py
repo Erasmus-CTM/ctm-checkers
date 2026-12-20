@@ -8,7 +8,7 @@ from decimal import Decimal
 from functools import lru_cache
 from math import isfinite
 
-from sympy import Abs, AccumBounds, Add, Mul, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, evaluate, floor as sym_floor, log as sym_log, cancel, expand, factor, simplify, together
+from sympy import Abs, AccumBounds, Add, Mul, Pow, Derivative, Number, Integral, Limit, Sum, Basic, Expr, Float, Rational, S, evaluate, floor as sym_floor, log as sym_log, cancel, expand, factor, preorder_traversal, simplify, together
 
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .calls import forbidden_call, forbidden_calls
@@ -647,6 +647,36 @@ def only_answer_fails(answer, key):
 _FEW_TERMS = 10 ** 4
 
 
+def _built_at_once(term, n):
+    """True if the term is built at once for any integer n, however large: it is made of n and numbers by sums, products,
+    powers with an exponent free of n, and powers of -1, such as (-1)**n*n/(n - 20000). A term with a factorial, gamma,
+    binomial, rf or ff, or with a power such as 2**n, is not: factorial(10**6) and 2**(10**9) take seconds to build, and
+    factorial(10**100) or 2**(10**12) does not finish."""
+    for part in preorder_traversal(term):
+        if part == n or not part.has(n) or isinstance(part, (Add, Mul)):
+            continue
+        if isinstance(part, Pow) and (part.base is S.NegativeOne or not part.exp.has(n)):
+            continue
+        return False
+    return True
+
+
+def _ratio_slow_to_find(term, n):
+    """True if SymPy takes long to find the ratio of two neighbouring terms (hypersimp): an argument of a factorial, gamma,
+    binomial, rf, ff, factorial2, catalan or beta in the term adds a number above 200 in absolute value, or has n times a
+    number above 20. Finding the ratio took 3 seconds for binomial(n, 1000) and half a minute or more for factorial(n + 3000)
+    or binomial(n, 3000); deciding Sum(1/factorial(100*n), (n, 0, oo)) took 9 seconds. Up to these bounds it takes less than
+    half a second (binomial(n, 200), binomial(20*n, n)/2**(20*n))."""
+    from sympy import FallingFactorial, RisingFactorial, beta, binomial, catalan, factorial, factorial2, gamma
+    for function in term.atoms(factorial, factorial2, gamma, binomial, RisingFactorial, FallingFactorial, catalan, beta):
+        for argument in function.args:
+            for summand in Add.make_args(argument):
+                number, rest = summand.as_coeff_Mul()
+                if abs(number) > (20 if rest.has(n) else 200):
+                    return True
+    return False
+
+
 def _read_at_once(expression):
     """False if the expression holds a sum that SymPy can only read numerically by adding up terms and estimating the rest
     (Euler-Maclaurin summation), which takes seconds or minutes (Sum(sin(n)/n, (n, 1, oo)), Sum((-1)**n/log(n), (n, 2, oo)),
@@ -667,10 +697,10 @@ def _read_at_once(expression):
 
 @lru_cache(maxsize=256)
 def _ratio_verdict(part):
-    """'no value', 'value' or None (not decided) for one Sum, from the ratio of its terms alone: SymPy's own evaluation is not
-    started, since for an ordinary key such as Sum((-1)**n/(n + 20), (n, 0, oo)) or Sum(1/(n + 20000)**2, (n, 1, oo)) it ran
-    without end, and so did its numerical reading of Sum((-1)**n*n, (n, 1, oo)), whose convergence test takes the sign of s
-    (below) wrongly when c = -1.
+    """'no value', 'value', 'slow' (not decided, and slow to work out) or None (not decided) for one Sum, from the ratio of its
+    terms alone: SymPy's own evaluation is not started, since for an ordinary key such as Sum((-1)**n/(n + 20), (n, 0, oo)) or
+    Sum(1/(n + 20000)**2, (n, 1, oo)) it ran without end, and so did its numerical reading of Sum((-1)**n*n, (n, 1, oo)), whose
+    convergence test takes the sign of s (below) wrongly when c = -1.
 
     Only a sum to infinity, with no free symbol, whose terms have a ratio that is a rational function of n is decided. That
     ratio is P(n)/Q(n) for polynomials P and Q. When Q has the higher degree, the terms fall like 1/factorial(n) and the sum
@@ -682,8 +712,11 @@ def _ratio_verdict(part):
     unless they keep one sign from some n on (c is positive and P and Q are real): then the sum tends to an infinity
     (Sum(factorial(n), (n, 0, oo)), Sum(n, (n, 1, oo))).
 
-    Beyond the last integer zero or pole of P/Q, the terms are either all 0 or none is. A sum whose terms are 0 there, that
-    has an infinite term, or that has more than 10000 terms before that point, is not decided."""
+    Beyond the last integer zero or pole of P/Q, the terms are either all 0 or none is. A sum whose terms are 0 there, or that
+    has an infinite term, is not decided. A sum is 'slow' (not decided, and not to be evaluated: SymPy's own evaluation of it,
+    too, can run without end) when finding P/Q takes long (_ratio_slow_to_find), or when a term it must look at lies beyond
+    n = 10000 and either the terms are slow to build there (_built_at_once), as in
+    Sum((-1)**n*factorial(n)/(n - 20000), (n, 20001, oo)), or the sum is not decided, as Sum(1/(n - 20000)**2, (n, 0, oo))."""
     from sympy import Poly, hypersimp, nsimplify, re, roots
     if part.free_symbols or len(part.limits) != 1 or len(part.limits[0]) != 3:
         return None
@@ -691,6 +724,8 @@ def _ratio_verdict(part):
     if b is not S.Infinity or not a.is_Integer:
         return None
     try:
+        if _ratio_slow_to_find(part.function, n):
+            return 'slow'
         ratio = hypersimp(part.function, n)
         if ratio is None:
             return None
@@ -699,19 +734,19 @@ def _ratio_verdict(part):
         numerator, denominator = (Poly(side, n) for side in ratio.as_numer_denom())
         ends = roots(numerator * denominator, filter='Z')
         start = max(ends) + 1 if ends else None
-        if start is not None and start - a > _FEW_TERMS:
-            return None
         # Every n from start on shows whether the terms there are 0 or infinite. The one nearest to 0 has the smallest term
         # to build (factorial(10**6) takes seconds). Before start, a term can only be infinite next to a zero or pole of P/Q:
-        # a sum with such a term (Sum(1/(n - 5)**2, (n, 0, oo))) is left to SymPy, as before.
+        # a sum with such a term (Sum(1/(n - 5)**2, (n, 0, oo))) is left to SymPy, as before, unless one of these points lies
+        # beyond n = 10000 (SymPy's evaluation of Sum(1/(n - 20000)**2, (n, 0, oo)) runs without end).
         at = 0 if start is None else max(start, 0)
         near = {k for end in ends for k in (end, end + 1) if a <= k < start}
-        if at > _FEW_TERMS or any(abs(k) > _FEW_TERMS for k in near):
-            return None
+        far = any(abs(k) > _FEW_TERMS for k in near | {at})
+        if far and not _built_at_once(part.function, n):
+            return 'slow'
         for k in near | {at}:
             term = part.function.subs(n, k)
             if term.is_finite is not True or (k == at and term == 0):
-                return None
+                return 'slow' if far else None
         p, q = numerator.all_coeffs(), denominator.all_coeffs()
         c = p[0] / q[0]
         one_sign = bool(c.is_positive) and all(coefficient.is_extended_real for coefficient in p + q)
@@ -730,9 +765,9 @@ def _ratio_verdict(part):
                 return 'value' if one_sign else 'no value'
             if re(s).is_negative and (c != 1 or s.is_real or re(s) < -1):
                 return 'value'      # (for c = 1 and a complex s, the sum may circle without end)
+        return 'slow' if far else None
     except Exception:
         return None
-    return None
 
 
 def _terms_stay_large(expression):
@@ -746,7 +781,7 @@ def has_no_value(expression):
     not keep one sign (Sum((-1)**n*n, (n, 1, oo)), see _ratio_verdict), SymPy finds that it diverges without tending to an
     infinity, it runs across a pole (Integral(1/x, (x, -1, 1))), or it is an interval (Limit(sin(x), x, oo)). One that SymPy
     only cannot evaluate is not counted, nor is a sum that it could only read by adding up many terms (see _read_at_once). A sum
-    that _ratio_verdict decides is never evaluated."""
+    that _ratio_verdict decides, or finds slow, is never evaluated."""
     if not _has_limits(expression):
         return False
     for part in expression.atoms(Sum, Integral, Limit):
@@ -756,7 +791,7 @@ def has_no_value(expression):
             verdict = _ratio_verdict(part)
             if verdict == 'no value':
                 return True
-            if verdict == 'value':
+            if verdict in ('value', 'slow'):
                 continue
         try:
             value = evaluated_if_unbounded(part)

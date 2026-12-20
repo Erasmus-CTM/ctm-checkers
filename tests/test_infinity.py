@@ -182,12 +182,20 @@ class InfinityAsALimitTests(unittest.TestCase):
         keys = ['Sum(sin(n)/n, (n, 1, oo))', 'Sum((-1)**n/sqrt(n), (n, 1, oo))', 'Sum((-1)**n/log(n), (n, 2, oo))',
                 'Sum((-1)**n/log(n), (n, 2, 10**6))',
                 # SymPy's own evaluation of these ran without end: their terms' ratio shows that they have a value
-                'Sum((-1)**n/(n+20), (n, 0, oo))', 'Sum(1/(n+20000)**2, (n, 1, oo))']
-        # Sums whose terms do not tend to 0 have no value and are refused at the build, at once: SymPy's numerical reading of the
-        # first ran without end, and read the second as a number; its evaluation of the last two ran without end.
+                'Sum((-1)**n/(n+20), (n, 0, oo))', 'Sum(1/(n+20000)**2, (n, 1, oo))',
+                # (and of these: a term is built at n = 0 or past the last zero or pole of the ratio, never at n = 10**100)
+                'Sum((-1)**n*n/((n-20000)*(n+20)), (n, 20001, oo))', 'Sum(1/2**n, (n, 10**100, oo))',
+                # These are kept without being worked out, as before the build checked keys: SymPy's evaluation of the first two
+                # ran without end, and working out the ratio of the terms of the last two took more than half a minute and 9 seconds.
+                'Sum((-1)**n*factorial(n)/(n-20000), (n, 20001, oo))', 'Sum(1/(n-20000)**2, (n, 0, oo))',
+                'Sum((-1)**n*binomial(n, 3000), (n, 0, oo))', 'Sum(1/factorial(100*n), (n, 0, oo))']
+        # Sums whose terms change sign and do not tend to 0 have no value and are refused at the build, at once: SymPy's
+        # numerical reading of the first ran without end, and read the second as a number; its evaluation of the next four ran
+        # without end; and the last would not finish if its term were built at n = 10**100, where the sum starts.
         no_value = ['Sum((-1)**n*n, (n, 1, oo))', 'Sum((-1)**n*n/(n+1), (n, 1, oo))', 'Sum((-1)**(n+1)*n, (n, 1, oo))',
                     'Sum((-1)**n*(n+1), (n, 0, oo))', 'Sum((-1)**n*n**2, (n, 1, oo))', 'Sum((-1)**n*n/(n+1000), (n, 1, oo))',
-                    'Sum((-1)**n*(n+20001)/(n+20000), (n, 1, oo))']
+                    'Sum((-1)**n*(n+20001)/(n+20000), (n, 1, oo))', 'Sum((-1)**n*n/(n-20000), (n, 20001, oo))',
+                    'Sum((-1)**n*(n-20000), (n, 0, oo))', 'Sum(factorial(n)*(-1)**n, (n, 10**100, oo))']
         program = ('import json, sys, time\n'
                    'from ctm_checkers.math_exercise.checks import check\n'
                    'from ctm_checkers.math_exercise.authored import refused_keys\n'
@@ -225,14 +233,16 @@ class InfinityAsALimitTests(unittest.TestCase):
                     self.assertEqual(refused, [])
                     self.assertLess(seconds, 2)
         # a sum of few terms, or one to infinity whose terms have a rational ratio, is still read (Sum((-1)**n*n, (n, 0, oo)) has
-        # no value: its terms do not tend to 0)
+        # no value: its terms change sign and do not tend to 0)
         from ctm_checkers.math_exercise.authored import refused_keys
         self.assertEqual(refused_keys({'mode': 'equivalent'}, ['Sum(1/(n - 5), (n, 0, 10))', 'Sum((-1)**n*n, (n, 0, oo))']),
                          [('Sum(1/(n - 5), (n, 0, 10))', 'error'), ('Sum((-1)**n*n, (n, 0, oo))', 'error')])
 
     def test_a_key_that_has_no_value_is_refused_when_the_page_is_built(self):
         from ctm_checkers.math_exercise.authored import refused_keys
-        for key in ('Sum((-1)**n,(n,0,oo))', 'Integral(1/x,(x,-1,1))', 'Limit(sin(x),x,oo)'):
+        # (the last two have an infinite term, 1/0 at n = 5 and at n = 20)
+        for key in ('Sum((-1)**n,(n,0,oo))', 'Integral(1/x,(x,-1,1))', 'Limit(sin(x),x,oo)', 'Sum(1/(n-5)**2,(n,0,oo))',
+                    'Sum((-1)**n/(n-20),(n,0,oo))'):
             for mode in ('equivalent', 'exact', 'numeric'):
                 with self.subTest(key=key, mode=mode):
                     self.assertEqual(refused_keys({'mode': mode}, [key]), [(key, 'error')])
@@ -241,8 +251,13 @@ class InfinityAsALimitTests(unittest.TestCase):
         self.assertEqual(refused_keys({'mode': 'equivalent', 'vars': 'x'}, [
             'Sum(1/2**n,(n,0,oo))', 'Integral(exp(-x**2),(x,0,oo))', 'Limit(sin(x)/x,x,0)', 'Integral(cos(t),(t,0,x))',
             'Sum(n,(n,1,oo))', 'Integral(1/x,(x,1,oo))', 'Sum((-1)**n/n,(n,1,oo))', 'Sum((-1)**n*n/(n**2+1),(n,1,oo))',
+            'Sum(1/n**2,(n,1,oo))',
             # (the terms keep one sign: these sums tend to an infinity, though SymPy cannot work them out)
             'Sum(factorial(n),(n,0,oo))', 'Sum(binomial(2*n,n)/4**n,(n,0,oo))']), [])
+        # The terms of the first sum tend to 0 like n**(I - 1), and its partial sums circle without end; those of the second
+        # fall like n**(I - 2), and it has a value.
+        self.assertEqual(refused_keys({'mode': 'equivalent'}, ['Sum(binomial(n+I-1,n),(n,0,oo))', 'Sum(binomial(n+I-2,n),(n,0,oo))']),
+                         [('Sum(binomial(n+I-1,n),(n,0,oo))', 'error')])
 
     def test_large_numbers_with_decplaces_count_places_from_the_decimal_point(self):
         # a place is an absolute place: 15 digits of a number of 400 digits say nothing about its integer part
