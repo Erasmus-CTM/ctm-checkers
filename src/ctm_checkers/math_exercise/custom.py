@@ -54,7 +54,7 @@ def check_custom(request):
         response = copy.deepcopy(request["response"])
         if isinstance(response, dict) and response.get("kind") == "expressions":
             raw_values = response.get("raw", [])
-            response["expressions"] = [parse_expr(v, local_dict=_local, transformations=TRANSFORMATIONS) for v in raw_values]
+            response["expressions"] = [parse_expr(v, local_dict=dict(_local), transformations=TRANSFORMATIONS) for v in raw_values]
             for name, item in response.get("inputs", {}).items():
                 if isinstance(item, dict) and item.get("type") == "parsons":
                     _read_parsons(item)
@@ -67,7 +67,7 @@ def check_custom(request):
                 matrix_raw = item.get("raw", [])
                 if len(matrix_raw) != rows * cols:
                     raise ValueError(f"Matrix {name} has inconsistent dimensions")
-                matrix_expressions = [parse_expr(v, local_dict=_local, transformations=TRANSFORMATIONS) for v in matrix_raw]
+                matrix_expressions = [parse_expr(v, local_dict=dict(_local), transformations=TRANSFORMATIONS) for v in matrix_raw]
                 item["expressions"] = matrix_expressions
                 item["matrix"] = Matrix(rows, cols, matrix_expressions)
         checker_symbols = {k: v for k, v in _local.items() if isinstance(v, Symbol)}

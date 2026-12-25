@@ -1,4 +1,4 @@
-"""Hints for a wrong answer that SymPy read in another way than the student meant: a lone `e` (Euler's number is `E`) and a
+"""Hints for a wrong answer that SymPy read in another way than the student meant: a
 variable joined to a function without `*` (`xsin(x)`). The grade never changes. Inputs authored here: AGPL-3.0-or-later.
 SymPy 1.13.3."""
 import json
@@ -17,7 +17,7 @@ def verdict(key, student, **options):
     return check({**BASE, **options, 'correct': key, 'student': student})
 
 
-EULER = {'status': 'wrong', 'score': 0.0, 'hint': 'euler-e'}
+EULER = {'status': 'correct', 'score': 1.0}
 
 
 def times(name):
@@ -31,7 +31,7 @@ def times(name):
     ('x*exp(x)', 'xe^x', 'x'),                  # SymPy reads xe as x*e
     ('E', 'e', ''),
 ])
-def test_a_lone_e_gives_the_euler_hint(key, answer, variables):
+def test_a_lone_e_is_euler_without_a_hint(key, answer, variables):
     assert verdict(key, answer, vars=variables) == EULER
     # Written with E, the same answer is right.
     assert verdict(key, answer.replace('e', 'E').replace('Ex', 'E*x'), vars=variables)['status'] == 'correct'
@@ -63,8 +63,8 @@ def test_names_that_sympy_reads_as_meant_give_no_hint():
     assert verdict('exp(x)', 'exp(2*x)') == {'status': 'wrong', 'score': 0.0}
 
 
-def test_the_euler_hint_comes_first():
-    assert verdict('exp(x)+x*sin(x)', 'e^x+xsin(x)') == EULER
+def test_euler_does_not_hide_a_missing_product():
+    assert verdict('exp(x)+x*sin(x)', 'e^x+xsin(x)') == times('xsin')
 
 
 def test_no_hint_where_the_teacher_meant_the_name():
@@ -75,16 +75,16 @@ def test_no_hint_where_the_teacher_meant_the_name():
 
 
 def test_only_a_wrong_answer_has_a_hint():
-    assert verdict('e*x', 'e*x', vars='x') == {'status': 'correct', 'score': 1.0}
+    assert verdict('e*x', 'E*x', vars='x') == {'status': 'correct', 'score': 1.0}
     assert verdict('x*sin(x), 1, 2', 'xsin(x), 1, 2', mode='set', partial_credit=True)['status'] == 'partial'
     assert 'hint' not in verdict('x*sin(x), 1, 2', 'xsin(x), 1, 2', mode='set', partial_credit=True)
-    assert verdict('exp(2)', 'e^2', mode='numeric', vars='') == {'status': 'error', 'message': 'the answer could not be evaluated'}
+    assert verdict('exp(2)', 'e^2', mode='numeric', vars='') == EULER
     assert verdict('exp(x)', '') == {'status': 'empty', 'score': 0.0}
     assert verdict('exp(x)', 'e^x', mode='string') == {'status': 'wrong', 'score': 0.0}
     assert verdict('exp(x)', 'diff(e^x, x)', forbid_calls='diff') == {
         'status': 'rejected', 'score': 0.0, 'reason': 'forbidden-call', 'call': 'diff'}
     assert verdict('exp(x)', 'e^x+', vars='x')['status'] == 'error'
-    # A wrong answer in the set and exact modes.
+    # A set can contain Euler’s number. A missing product in exact mode is still wrong.
     assert verdict('E, 1', 'e, 1', mode='set') == EULER
     assert verdict('x*sin(x)', 'xsin(x)', mode='exact') == times('xsin')
 
@@ -95,7 +95,7 @@ def test_the_hint_reaches_the_page():
 
 
 def test_hint_reads_text_only():
-    assert hint('e^x', 'exp(x)', 'x') == {'hint': 'euler-e'}
+    assert hint('e^x', 'exp(x)', 'x') == {}
     assert hint('xsin(x)', 'x*sin(x)', 'x') == {'hint': 'missing-times', 'name': 'xsin'}
     assert hint('x+1', 'x', 'x') == {}
     assert hint('(e^x', 'exp(x)', 'x') == {}           # (text that does not tokenize: no hint)

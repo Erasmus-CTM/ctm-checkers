@@ -15,6 +15,10 @@ _SPELLINGS = (
     frozenset(("limit", "Limit", "limit_seq")),
     frozenset(("sum", "summation", "Sum")),
     frozenset(("product", "Product")),
+    frozenset(("log", "ln", "lg", "log_10")),
+    frozenset(("csc", "cosec")),
+    frozenset(("Matrix", "matrix")),
+    frozenset(("root", "sqrt")),
 )
 
 
@@ -63,9 +67,11 @@ def forbidden_call(text, names, variables=()):
     namespace = _namespace_names()
     declared = set(variables)
     for token in tokens:
-        if token.type != tokenize.NAME or token.string in declared or token.string not in namespace:
+        if token.type != tokenize.NAME or token.string in declared:
             continue
-        if not callable(getattr(sympy, token.string, getattr(builtins, token.string, None))):
+        if token.string not in namespace and token.string not in ('lg', 'log_10', 'cosec', 'matrix'):
+            continue
+        if token.string in namespace and not callable(getattr(sympy, token.string, getattr(builtins, token.string, None))):
             continue
         for name in names:
             if token.string in _spellings(name):

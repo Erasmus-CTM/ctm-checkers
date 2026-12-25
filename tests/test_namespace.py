@@ -62,7 +62,9 @@ def test_names_and_request_values():
     assert scope['floor'] is math.floor and scope['gcd'] is math.gcd and scope['log10'] is math.log10
     assert scope['Matrix'] is sympy.Matrix and scope['simplify'] is sympy.simplify
     assert scope['_math_vars'] == 'x y' and scope['_math_checker'] == 'pass' and scope['_math_response_json'] == '{"raw":["1"]}'
-    assert sorted(scope['_build_locals']()) == ['inf', 'x', 'y']
+    local = scope['_build_locals']()
+    assert local == {'x': sympy.Symbol('x'), 'y': sympy.Symbol('y'), 'inf': sympy.oo,
+                     'e': sympy.E, 'i': sympy.I, 'j': sympy.I}
     assert scope['__name__'] == '_ctm_math_exercise'
     assert {'assess_basis', 'graph_from_response', 'parse_expr', 'standard_transformations',
             'implicit_multiplication_application', 'convert_xor'} <= set(scope)

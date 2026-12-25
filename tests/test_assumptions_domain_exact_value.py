@@ -131,7 +131,7 @@ def test_parse_vars_reads_the_old_spellings_as_before():
     assert parse_vars('alpha, theta_1, r2, Delta') == (['alpha', 'theta_1', 'r2', 'Delta'], {})
     assert parse_vars('x real, y positive,z') == (['x', 'y', 'z'], {'x': 'real', 'y': 'positive'})
     assert normalized_kinds({'x': 'real', 'n': 'integer'}) == 'x real, n integer'
-    assert sorted(build_locals('x real, y')) == ['inf', 'x', 'y']
+    assert sorted(build_locals('x real, y')) == ['e', 'i', 'inf', 'j', 'x', 'y']
     assert build_locals('x real, y')['x'].is_real and build_locals('x real, y')['y'].is_real is None
 
 
