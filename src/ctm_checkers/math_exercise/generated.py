@@ -20,6 +20,8 @@ _FUNCTIONS = {name: getattr(sp, name) for name in (
     'conjugate re im Min Max Eq Rational Matrix').split()}
 _CONSTANTS = {'pi': sp.pi, 'e': sp.E, 'E': sp.E, 'I': sp.I, 'oo': sp.oo, 'inf': sp.oo}
 _CONSTANTS.update(dict.fromkeys(IMAGINARY, sp.I))
+# New answer spellings must not reserve an author's variable or given.
+_RESERVED = (_FUNCTIONS.keys() | _CONSTANTS.keys()) - {'e', 'E', 'I', *IMAGINARY, 'root'}
 _MODES = {'equivalent', 'exact', 'numeric', 'string', 'string_ci', 'set'}
 
 
@@ -30,7 +32,7 @@ def symbols(text=''):
     if len(names) > 16 or len(names) != len(set(names)):
         raise ValueError('Invalid generated variables')
     for name in names:
-        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name) or '__' in name or name in _FUNCTIONS or (name in _CONSTANTS and name not in ('e', 'E', 'I', *IMAGINARY)):
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name) or '__' in name or name in _RESERVED:
             raise ValueError('Invalid generated variable name')
     return {name: sp.Symbol(name) for name in names}
 
@@ -84,7 +86,7 @@ def parse_math(text, variables=''):
             if isinstance(node.op, ast.Sub): return left - right
             if isinstance(node.op, ast.Mult): return left * right
             return left / right
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCTIONS and not node.keywords and len(node.args) <= 16:
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCTIONS and node.func.id not in local and not node.keywords and len(node.args) <= 16:
             values = [child(value) for value in node.args]
             name = node.func.id
             if name == 'Matrix':
@@ -188,7 +190,7 @@ def parse_givens(text):
         name, equals, value = line.partition('=')
         name = name.strip()
         if (not equals or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name) or '__' in name
-                or name in givens or name in _FUNCTIONS or name in _CONSTANTS or not value.strip()):
+                or name in givens or name in _RESERVED or not value.strip()):
             raise ValueError('givens: write one "name = expression" per line with distinct names: ' + line.strip())
         givens[name] = value.strip()
     if not 1 <= len(givens) <= 16:

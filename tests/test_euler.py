@@ -183,3 +183,12 @@ def test_wrapped_sets_through_page():
 def test_generated_keys_round_trip_constants(expr, answer, names):
     result = compute_key(dict(recipe={'op': 'value', 'expr': expr}, answer=answer, vars=names, mode='equivalent'))
     assert grade(answer, result['key'], vars=names)['status'] == 'correct'
+
+
+def test_aliases_do_not_reserve_names_in_generated_questions():
+    from ctm_checkers.math_exercise.generated import parse_givens
+
+    for name in ['e', 'i', 'j', 'root', 'lg', 'cosec', 'log_10', 'matrix']:
+        assert parse_givens(f'{name} = 3') == {name: '3'}
+        assert parse_math(f'{name}*x', f'{name} x') == sp.Symbol(name) * sp.Symbol('x')
+        assert grade(name + '(x)', name + '*x', vars=name + ' x', generated=True, learner=True)['status'] == 'correct'
