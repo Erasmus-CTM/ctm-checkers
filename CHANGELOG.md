@@ -6,6 +6,12 @@ release. Every grading change is listed under "Grading changes" with the
 finding or decision it implements, its test and the summary of its golden
 diff (docs/goldens.md).
 
+## 0.24.0 (Unreleased)
+
+### Grading changes
+
+- **ANSWER-NOTATION.** Mathematics fields accept Euler's number as `e`, the imaginary unit as `i` or `j`, explicit `%e`, `%i` and `%pi`, `lg`, `log_10`, `cosec`, one-argument `root`, wrapped sets and matrix notation. Declared variables keep their meaning. Scientific literals and existing `E`, `I` and `exp` still work. Removed the misleading Euler hint. See `tests/test_euler.py` and `tests/test_hints.py`. One golden row changed in `math_exercise/requests-math-exercise.jsonl`. Row `b70f4c942d0afc74` now awards 1 instead of 0 for `3e^(3x)` against `3*exp(3*x)`. No rows were added or removed. STACK verdicts are unchanged.
+
 ## 0.23.0 (Unreleased)
 
 ### Grading changes

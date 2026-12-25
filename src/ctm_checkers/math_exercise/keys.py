@@ -1,5 +1,6 @@
 """Fixed SymPy key recipes for AI-generated practice. Arguments are data."""
 import sympy as sp
+from sympy.printing.str import StrPrinter
 
 from .generated import parse_math, symbols, admit_generated_check
 from .checks import check
@@ -33,6 +34,19 @@ def _tree(value):
     if isinstance(value, dict): return {str(k): _tree(v) for k, v in value.items()}
     if isinstance(value, (tuple, list)): return [_tree(v) for v in value]
     return value
+
+
+class _KeyPrinter(StrPrinter):
+    """A generated key must round-trip even when E or I is a declared variable."""
+    def __init__(self, local):
+        super().__init__()
+        self.local = local
+
+    def _print_Exp1(self, expr):
+        return 'exp(1)' if 'E' in self.local else 'E'
+
+    def _print_ImaginaryUnit(self, expr):
+        return 'sqrt(-1)' if 'I' in self.local else 'I'
 
 
 def compute_key(request):
@@ -85,6 +99,7 @@ def compute_key(request):
             value = [{'value': val, 'multiplicity': count} for val, count in sorted(matrix.eigenvals().items(), key=lambda item: sp.default_sort_key(item[0]))]
         else: value = getattr(matrix, {'inv': 'inv', 'det': 'det', 'transpose': 'transpose', 'rank': 'rank', 'nullspace': 'nullspace', 'norm': 'norm'}[op])()
     value = _tree(value)
+    render = _KeyPrinter(local).doprint
     selection = recipe.get('select', [])
     if not isinstance(selection, list) or len(selection) > 8: raise ValueError('Invalid component selector')
     for component in selection:
@@ -92,10 +107,10 @@ def compute_key(request):
         elif isinstance(value, dict) and isinstance(component, str) and component in value: value = value[component]
         else: raise ValueError('Missing or invalid result component')
     if isinstance(value, list) and request.get('mode') == 'set' and all(not isinstance(v, (list, dict)) for v in value):
-        key = ', '.join(str(v) for v in value)
+        key = ', '.join(render(v) for v in value)
     elif isinstance(value, (list, dict)):
         raise ValueError('Select a scalar component for this answer field')
-    else: key = str(value)
+    else: key = render(value)
     admitted = dict(student=request.get('answer'), correct=key, vars=variables, mode=request.get('mode', 'equivalent'))
     admit_generated_check(admitted)
     # A numeric field compares the model's answer with the computed key under

@@ -1,13 +1,11 @@
 """Hints for a wrong answer that SymPy read in another way than the student meant. They change no grade: a wrong answer stays
 wrong, with a field `hint` that the page turns into a sentence in the student's language (ctm-libs' math-exercise catalogue):
 
-- `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a variable (Euler's number is `E` or `exp(1)`), and the
-  exercise has no variable `e` or `E`: `e^x` for the key `exp(x)`.
 - `"hint": "missing-times", "name": "xsin"`: the answer has a name that is a variable of the exercise joined to a function
   (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to another variable that SymPy does not split off (`x_1x_2`, `rtheta`). SymPy reads
   `xsin(x)` as x*s*i*n*x. `name` is the name as the student typed it.
 
-At most one hint; `euler-e` comes first. A name that the key itself has gives no hint (the teacher meant it). The text is
+A name that the key itself has gives no hint (the teacher meant it). The text is
 tokenized as the parser reads it, never evaluated."""
 import unicodedata
 
@@ -53,47 +51,18 @@ def _missing_times(name, declared):
     return False
 
 
-def _lone_e(name, declared, namespace):
-    """True if the unknown name gives SymPy a lone e: `e` itself, or a name that SymPy splits into e and characters that are
-    variables, numbers or names of the namespace (xe, ex: x*e). Never when the exercise has a variable e, or a variable E (an
-    energy): the hint would tell the student to write Euler's number as E."""
-    if 'e' in declared or 'E' in declared:
-        return False
-    if name == 'e':
-        return True
-    return 'e' in name and _splits(name) and all(char == 'e' or char.isdigit() or char in declared or char in namespace for char in name)
-
-
-def _reading(text, declared, namespace):
-    """(lone e, the first name that misses a *) in the text, or None when it does not tokenize."""
-    names = _names(text)
-    if names is None:
-        return None
-    lone_e, joined = False, None
-    for name in names:
-        if name in declared or name in namespace:
-            continue
-        if _missing_times(name, declared):
-            joined = joined or name
-        elif _lone_e(name, declared, namespace):
-            lone_e = True
-    return lone_e, joined
-
-
 def hint(student, correct, variables):
-    """The hint for a wrong answer, as the fields to add to the result ({} for none)."""
+    """Explain a missing multiplication sign only on a name absent from the key."""
     from .inputs import _namespace_names
     from .parsing import parse_vars
     declared = set(parse_vars(variables)[0])
     namespace = _namespace_names()
-    answer = _reading(student, declared, namespace)
-    if answer is None:
-        return {}
-    key = _reading(correct, declared, namespace) or (False, None)
     key_names = set(_names(correct) or ())
-    lone_e, joined = answer
-    if lone_e and not key[0]:
-        return {"hint": "euler-e"}
-    if joined is not None and joined not in key_names:
-        return {"hint": "missing-times", "name": joined}
+    for name in _names(student) or ():
+        if name in declared or name in namespace:
+            continue
+        if _missing_times(name, declared):
+            if name in key_names:
+                return {}
+            return {"hint": "missing-times", "name": name}
     return {}

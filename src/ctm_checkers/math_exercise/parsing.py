@@ -3,13 +3,15 @@
 from math import gcd
 import re
 
-from sympy import oo, symbols
+from sympy import E, I, oo, symbols
 from sympy.parsing.sympy_parser import (
     parse_expr, standard_transformations,
     implicit_multiplication_application, convert_xor
 )
 
-TRANSFORMATIONS = standard_transformations + (
+from .notation import IMAGINARY, notation
+
+TRANSFORMATIONS = (notation,) + standard_transformations + (
     implicit_multiplication_application, convert_xor,
 )
 
@@ -135,5 +137,10 @@ def build_locals(vars, kinds="", plain=False):
         given = {}
     for _v in names:
         _local[_v] = symbols(_v, **KINDS[given[_v]]) if _v in given else symbols(_v)
+    # Local names take precedence, including e for a variable and E for energy.
+    # The parser tokenizes scientific numbers before splitting implicit products.
+    _local.setdefault("e", E)
+    for name in IMAGINARY:
+        _local.setdefault(name, I)
     _local.setdefault("inf", oo)
     return _local

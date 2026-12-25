@@ -63,6 +63,13 @@
   "umbrella": "10f8c9d01d519e81e61ec99fdf2cc78333824d24"
  },
  "changes": {
+  "ANSWER-NOTATION": {
+   "python": "3.12",
+   "version": "0.24.0",
+   "versions": [
+    "0.24.0"
+   ]
+  },
   "BASIS-FEEDBACK": {
    "python": "3.13",
    "version": "0.16.0",

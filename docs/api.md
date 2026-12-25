@@ -189,24 +189,33 @@ never checked against `forbid_calls`, and the build's check of the author's
 own answers (`refused_keys`) ignores it. The string modes and `check_custom`
 do not read it.
 
-A `wrong` result of `check` (set, numeric, equivalent and exact modes) may
-carry a hint when SymPy read the answer in another way than the student
-probably meant (`hints.py`). The grade is the same; the page shows the hint
-as a sentence in the student's language (ctm-libs' math-exercise catalogue,
-`hintEulerE` and `hintMissingTimes`). At most one:
+### Mathematics answer notation
 
-- `"hint": "euler-e"`: the answer has a lone `e`, which SymPy reads as a
-  variable, and the exercise has no variable `e` or `E` (`e^x` for `exp(x)`;
-  Euler's number is `E` or `exp(1)`; with a variable `E`, such as an energy,
-  the hint would be misleading).
-- `"hint": "missing-times", "name": "xsin"`: a name of the answer is a
-  variable joined to a function (`xsin(x)`, `tcos(t)`, `xexp(x)`) or to
-  another variable that SymPy does not split off (`x_1x_2`, `rtheta`; `xy` is
-  read as `x*y` for the variables `x` and `y`). `name` is the name as typed.
+The answer, the key and refused forms use the same mathematical vocabulary.
+Declared variables take precedence, including `e`, `E`, `i`, `I` and `j`.
+Letter case matters. A bound index in a sum or integral stays local.
 
-`euler-e` comes first. A name that the key also has gives no hint. A
-result with `domain` (`check_domain`), and every other status, has none
-(in numeric mode `e^2` has no value: an `error`, without a hint).
+| Input | Meaning |
+| --- | --- |
+| `e`, `E`, `%e` | Euler's number, also written `exp(1)` |
+| `e^x`, `e**x` | `exp(x)`. A scientific literal such as `2e-3` is one number. |
+| `i`, `I`, `%i`, `j` | Imaginary unit. The engineering alias is set by `ENGINEERING_UNIT` in `notation.py`. |
+| `%pi` | `pi` |
+| `lg(x)`, `log_10(x)` | `log(x,10)` |
+| `lg(x,a)` | `log(x,a)`. A comma separates arguments. |
+| `cosec(x)` | `csc(x)` |
+| `root(x)` | `sqrt(x)`. The second argument in `root(x,n)` still selects the degree. |
+| `{1,2,3}`, `set(1,2,3)` | `1,2,3` in set mode |
+| `[1,2,2]`, `matrix([1,2],[3,4])` | List and matrix values for a custom expression checker |
+
+Separate vector and matrix cells still take one entry each. String fields
+compare text. These spellings do not change Python programs or STACK cards.
+
+A wrong answer can carry `{"hint": "missing-times", "name": "xsin"}`
+when a variable runs into a function or another name, as in `xsin(x)`
+or `rtheta`. A name in the key gets no hint. A result with `domain`
+or any status other than `wrong` gets no hint. The page uses the
+`hintMissingTimes` message in the student's language.
 
 ## Python API
 

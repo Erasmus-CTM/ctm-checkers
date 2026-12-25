@@ -18,6 +18,7 @@ from sympy.parsing.sympy_parser import (
     repeated_decimals,
 )
 from .numeric import CannotCheck
+from .notation import notation
 
 _MARK = "#"            # no typed name can start with it: the symbols that stand for the numbers as typed
 
@@ -36,7 +37,7 @@ def _literal_numbers(tokens, local_dict, global_dict):
 
 
 _TRANSFORMATIONS = (
-    lambda_notation, auto_symbol, repeated_decimals, _literal_numbers, factorial_notation,
+    notation, lambda_notation, auto_symbol, repeated_decimals, _literal_numbers, factorial_notation,
     implicit_multiplication_application, convert_xor,
 )
 

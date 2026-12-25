@@ -13,6 +13,7 @@ from sympy import Abs, AccumBounds, Add, Mul, Pow, Derivative, Number, Integral,
 from .numeric import evaluated as _evaluated, exact_value, exact_numbers, default_within, rounded_number, has_imaginary, CannotCheck, held_back, too_big_power, DECIMAL_BITS, DECIMAL_FREE_BITS, unreadable_power, built, beyond_range, evaluated_if_unbounded, exact_within_tolerance, round_exact, round_places, sigfigs_round, within_tolerance, long_literals
 from .calls import forbidden_call, forbidden_calls
 from .hints import hint
+from .notation import set_body
 from .parsing import TRANSFORMATIONS, build_locals, parse_vars, numeric_not_reduced, parse_expr, split_top
 from .written import written, constant_term, exact_same, form_problem, same_coefficient_terms, same_trivially, same_written
 
@@ -823,7 +824,7 @@ def ungraded_field(request, result, key_value=False):
         return {"status": "error", "message": str(problem)}
     try:
         _check_written_limits(request, build_locals(request["vars"], plain=True))
-        texts = split_top(request["correct"]) if mode == "set" else [request["correct"]]
+        texts = split_top(set_body(request["correct"], request["vars"])) if mode == "set" else [request["correct"]]
         values = [parse_checked(text, local, numeric=mode == "numeric") for text in texts]
         if not values or any(value is S.NaN for value in values):
             return {"status": "error", "message": "the key could not be evaluated"}
@@ -842,21 +843,17 @@ def ungraded_field(request, result, key_value=False):
 
 
 def check(request):
-    """The grade of a typed answer. A wrong answer that SymPy read in another way than the student meant (a lone e, a missing *)
-    also carries a hint (hints.py); the grade is the same."""
-    parsed = []
-    result = _graded(request, parsed)
+    """Grade a typed answer, explaining missing multiplication on a wrong answer."""
+    result = _graded(request)
     if result.get("status") == "wrong" and "domain" not in result and request.get("mode") not in ("string", "string_ci"):
         try:
-            note = hint(request["student"], request["correct"], request["vars"])
-            if note.get("hint") != "euler-e" or any(str(symbol) == "e" for item in parsed for symbol in item.free_symbols):
-                result.update(note)
+            result.update(hint(request["student"], request["correct"], request["vars"]))
         except Exception:
             pass                # (a hint is never needed for the grade)
     return result
 
 
-def _graded(request, parsed):
+def _graded(request):
     if request.get("generated") is True:
         from .generated import admit_generated_check
         admit_generated_check(request)
@@ -888,10 +885,9 @@ def _graded(request, parsed):
                 return ungraded_field(request, {"status": "rejected", "score": 0.0, "reason": "forbidden-call", "call": called})
 
         if mode == "set":
-            s_parts, c_parts = split_top(request["student"]), split_top(request["correct"])
+            s_parts, c_parts = split_top(set_body(request["student"], request["vars"])), split_top(set_body(request["correct"], request["vars"]))
             try:
                 s_items = [parse_checked(p, _local) for p in s_parts]
-                parsed.extend(s_items)
             except CannotCheck:
                 return ungraded_field(request, {"status": "wrong", "score": 0.0})
             c_items = [parse_checked(p, _local) for p in c_parts]
@@ -931,7 +927,6 @@ def _graded(request, parsed):
         _check_written_limits(request, _plain)
         try:
             _ms = parse_checked(request["student"], _local, numeric=mode == "numeric")
-            parsed.append(_ms)
         except CannotCheck:
             return ungraded_field(request, {"status": "wrong", "score": 0.0})
         _mc = _ms if request["student"] == request["correct"] else parse_checked(request["correct"], _local, numeric=mode == "numeric")

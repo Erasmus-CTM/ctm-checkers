@@ -7,7 +7,11 @@ globals)."""
 def learner_strings(request):
     # Only what this request brought.
     if "student" in request and request.get("mode") not in ("string", "string_ci"):
-        yield request["student"] or ""  # string answers are never evaluated
+        text = request["student"] or ""  # string answers are never evaluated
+        if request.get('mode') == 'set' and isinstance(text, str) and len(text) <= 4096:
+            from .notation import set_body
+            text = set_body(text, request.get('vars') or '')
+        yield text
     response = request.get("response")
     if isinstance(response, dict):
         yield from response.get("raw", []) or []

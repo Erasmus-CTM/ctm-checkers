@@ -12,12 +12,14 @@ import re
 import sympy as sp
 
 from .parsing import split_top
+from .notation import generated_text, IMAGINARY, set_body
 
 _FUNCTIONS = {name: getattr(sp, name) for name in (
     'sin cos tan cot sec csc asin acos atan acot asec acsc atan2 sinh cosh tanh asinh acosh atanh '
-    'exp log ln sqrt Abs sign floor ceiling factorial binomial gamma erf '
+    'exp log ln sqrt root Abs sign floor ceiling factorial binomial gamma erf '
     'conjugate re im Min Max Eq Rational Matrix').split()}
-_CONSTANTS = {'pi': sp.pi, 'E': sp.E, 'I': sp.I, 'oo': sp.oo, 'inf': sp.oo}
+_CONSTANTS = {'pi': sp.pi, 'e': sp.E, 'E': sp.E, 'I': sp.I, 'oo': sp.oo, 'inf': sp.oo}
+_CONSTANTS.update(dict.fromkeys(IMAGINARY, sp.I))
 _MODES = {'equivalent', 'exact', 'numeric', 'string', 'string_ci', 'set'}
 
 
@@ -28,7 +30,7 @@ def symbols(text=''):
     if len(names) > 16 or len(names) != len(set(names)):
         raise ValueError('Invalid generated variables')
     for name in names:
-        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name) or '__' in name or name in _FUNCTIONS or name in _CONSTANTS:
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,31}', name) or '__' in name or name in _FUNCTIONS or (name in _CONSTANTS and name not in ('e', 'E', 'I', *IMAGINARY)):
             raise ValueError('Invalid generated variable name')
     return {name: sp.Symbol(name) for name in names}
 
@@ -39,7 +41,7 @@ def parse_math(text, variables=''):
         raise ValueError('Unsupported generated mathematics')
     local = symbols(variables)
     try:
-        tree = ast.parse(text.replace('^', '**').strip(), mode='eval')
+        tree = ast.parse(generated_text(text, local).replace('^', '**').strip(), mode='eval')
     except (SyntaxError, RecursionError) as error:
         raise ValueError('Unsupported generated mathematics') from error
     if sum(1 for _ in ast.walk(tree)) > 512:
@@ -67,6 +69,9 @@ def parse_math(text, variables=''):
             if isinstance(left, list) or isinstance(right, list):
                 raise ValueError('Use Matrix for matrix arithmetic')
             if isinstance(node.op, ast.Pow):
+                # A symbolic power of Euler's number is the already admitted exp.
+                if left == sp.E and not right.is_number:
+                    return sp.exp(right)
                 if not right.is_number or abs(right) > 100:
                     raise ValueError('Generated exponent is out of bounds')
                 # Each exponent is bounded, but nested powers of exact numbers
@@ -112,6 +117,7 @@ def admit_learner(text, variables=''):
     if not isinstance(text, str) or not text.strip() or len(text) > 4096 or '__' in text:
         raise ValueError('Unsupported learner mathematics')
     local = symbols(variables)
+    text = generated_text(text, local)
     names = set(local) | set(_FUNCTIONS) | set(_CONSTANTS)
     names |= {name for name in dir(sp) if isinstance(getattr(sp, name), sp.FunctionClass)}
     try:
@@ -121,7 +127,7 @@ def admit_learner(text, variables=''):
     if len(tokens) > 512: raise ValueError('Learner expression is too large')
     for token in tokens:
         if token.type == tokenize.NAME:
-            if token.string not in names and not all(char in local for char in token.string):
+            if token.string not in names and not all(char in local or char in ('e', 'E', 'I', *IMAGINARY) for char in token.string):
                 raise ValueError('Unsupported mathematical name')
         elif token.type == tokenize.OP:
             if token.string not in ('+', '-', '*', '/', '**', '^', '(', ')', '[', ']', ',', '!'):
@@ -146,7 +152,7 @@ def admit_generated_check(request):
         if not isinstance(text, str) or len(text) > 4096:
             raise ValueError('Invalid generated answer')
         if mode not in ('string', 'string_ci'):
-            for part in split_top(text) if mode == 'set' else [text]:
+            for part in split_top(set_body(text, variables)) if mode == 'set' else [text]:
                 (admit_learner if key == 'student' and request.get('learner') is True else parse_math)(part, variables)
     # Saved options are data too: the legacy reject rule also parses mathematics.
     if mode not in ('string', 'string_ci') and request.get('reject'):
@@ -243,9 +249,6 @@ def bind_data(request):
         value = parse_math(text, variables)
         if not isinstance(value, sp.Expr):
             raise ValueError(name + ' must be one number or expression')
-        # In a given, e is Euler's number, also where the exercise declares e
-        # as a variable so that learners may type it.
-        value = value.xreplace({s: sp.E for s in value.free_symbols if s.name == 'e'})
         if original.free_symbols:
             if not value.free_symbols or not value.free_symbols <= local:
                 raise ValueError(name + ' must be an expression in ' + (variables or 'the declared variables'))
